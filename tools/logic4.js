@@ -24,6 +24,18 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     let k = mk('knight', -5, -2);
     let r = S(-5, -2); log.push(['knight armour off', r.armor === 1 && k.armor === 0 && !gone(k)]);
     k.z = -2; S(-5, -2); log.push(['knight knocked down', k.mode === 'down']); S(k.x, k.z); log.push(['knight dead', gone(k)]);
+    // v8: a plain skeleton is flung back twice, falls apart on the third stomp, and the heap is smashed by the fourth
+    { E.clear(); const sk = mk('skeleton', 3, -1); sk.elite = false; sk.knocks = 0; sk.m.root.scale.setScalar(1);
+      S(sk.x, sk.z); const f1 = sk.mode === 'flung'; const z0 = sk.z; step(20); const back = sk.mode === 'walk' && Math.hypot(sk.x - 3, sk.z + 1) > 0.8;
+      S(sk.x, sk.z); step(20); const f2 = sk.knocks === 2 && !gone(sk);
+      S(sk.x, sk.z); const down = sk.mode === 'down'; S(sk.x, sk.z);
+      log.push(['skeleton: flung twice, down on the 3rd stomp, smashed on the 4th', f1 && back && f2 && down && gone(sk)]); }
+    // v8: climbing out of the grave: a stomp whacks it back down; three whacks smash it
+    { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); const climbs = c.climb && c.mode === 'rise' && c.y < -1;
+      c.mt = c.riseT * 0.3; S(c.x, c.z); const backDown = c.mode === 'rise' && c.mt <= c.riseT * 0.06;
+      c.mt = c.riseT * 0.3; S(c.x, c.z); c.mt = c.riseT * 0.3; S(c.x, c.z);
+      const c2 = E.spawn('skeleton', { x: -4, z: -3 }, 1); for (let i = 0; i < 60; i++) step(1);
+      log.push(['climb: whacked back into the grave, 3 whacks smash it, otherwise it climbs out', climbs && backDown && gone(c) && c2.mode === 'walk' && c2.y >= 0]); }
     // big bones: 4 hits at damage 1, then splits into 2 bonelings
     E.clear(); let bg = mk('big', 0, -2); const before = E.list.length;
     for (let i = 0; i < 4; i++) { bg.z = -2; bg.x = 0; S(0, -2, 0.6); }
@@ -85,8 +97,8 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     // v6: rider: first stomp knocks off the rider (spawns a skeleton), hound remains
     E.clear(); { const rd = mk('rider', 2, -2); rd.speed = 0; rd.mode = 'walk'; S(2, -2); log.push(['rider knocked off', rd.type === 'hound' && E.list.some(e => e.type === 'skeleton')]); }
     // v6: super stomp: fill meter, next stomp clears a big area
-    E.clear(); { G.run.superReady = false; G.run.superK = 0; G.chargeSuper(1.1); const ready = G.run.superReady; G.aimAt(0, 0); G.activateSuper(); const far = [mk('skeleton', 2.6, 0), mk('skeleton', -2.5, 0.5), mk('skeleton', 0, -2.6)]; far.forEach(e => e.mode = 'walk');
-      G.impact(0, 0); step(30); log.push(['super stomp ready and clears a big area', ready && !G.run.superReady && far.every(gone)]); }
+    E.clear(); { G.run.superReady = false; G.run.superK = 0; G.chargeSuper(1.1); const ready = G.run.superReady; const SX = G.world.home.x + 4.5, SZ = G.world.home.z - 0.5; G.aimAt(SX, SZ); G.foot().root.position.x = SX; G.foot().root.position.z = SZ; G.activateSuper(); const far = [mk('skeleton', SX + 2.6, SZ), mk('skeleton', SX - 2.5, SZ + 0.5), mk('skeleton', SX, SZ - 2.6)]; far.forEach(e => e.mode = 'walk');
+      G.impact(SX, SZ); step(30); log.push(['super stomp ready and clears a big area', ready && !G.run.superReady && far.every(gone)]); }
     // v6: perk cards open, pick one, stats change
     { const r0 = G.st().radius; G.run.perks = []; G.offerCards(); const cards = [...document.querySelectorAll('#cardRow .pcard')]; const open = G.run.cardsOpen && cards.length === 3;
       const idx = cards.findIndex(c => c.textContent.includes('Thick soles')); (cards[idx >= 0 ? idx : 0]).click();
@@ -96,7 +108,7 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     E.clear(); { const v = mk('viking', 2, -2); S(2, -2); S(2, -2); const shieldGone = v.shield === 0 && E.list.includes(v); S(v.x, v.z); S(v.x, v.z); step(30); log.push(['viking: shield blocks 2, then squashed', shieldGone && gone(v)]); }
     E.clear(); { const br = mk('barrel', 0, -3); S(0, -3); const broke = !br.barrel && E.list.includes(br); S(br.x, br.z); S(br.x, br.z); step(30); log.push(['barrel: breaks, then squashed', broke && gone(br)]); }
     E.clear(); { const pg = mk('pogo', 1, -2); pg.pogoPh = 1.57; step(1); const r1 = S(pg.x, pg.z); log.push(['pogo: can\'t be hit mid-air', r1.air === 1 && E.list.includes(pg)]); }
-    E.clear(); { const nj = mk('ninja', -1, -2); let dodged = false; for (let k = 0; k < 14 && E.list.includes(nj); k++) { const x0 = nj.x; S(nj.x, nj.z); step(10); if (nj.dodgeCD > 0) dodged = true; if (k >= 5) nj.dodgeCD = 9; } step(30); log.push(['ninja: dodges, but goes down eventually', dodged && gone(nj)]); }
+    E.clear(); { const nj = mk('ninja', -5, -4); let dodged = false; for (let k = 0; k < 14 && E.list.includes(nj); k++) { const x0 = nj.x; const R0 = Math.random; if (k === 0) Math.random = () => 0.01; S(nj.x, nj.z); Math.random = R0; step(10); if (nj.dodgeCD > 0) dodged = true; if (k >= 5) nj.dodgeCD = 9; } step(30); log.push(['ninja: dodges, but goes down eventually', dodged && gone(nj)]); }
     E.clear(); { const tt = mk('totem', 0, -2); S(0, -2); const nb = E.list.filter(e => e.type === 'boneling').length; S(tt.x, tt.z, 0.3); log.push(['totem: each stomp knocks one off', tt.stack === 1 && nb === 1]); }
     E.clear(); { const fr = mk('frost', 0, -1); const n1 = mk('skeleton', 1, -1), n2 = mk('skeleton', -1.2, -0.6); S(0, -1); step(2); log.push(['frost: bursts and freezes neighbours', gone(fr) && n1.frozen > 0 && n2.frozen > 0]); }
     E.clear(); { const fp = G.foot().root.position; const cn = mk('cannon', fp.x, fp.z - 2.5); cn.shootT = 0.3; const vic = mk('skeleton', fp.x, fp.z); vic.speed = 0; for (let i = 0; i < 80; i++) step(1); log.push(['cannon: ball lands at the foot and flattens skeletons there', !E.list.includes(vic) || vic.mode === 'down']); }

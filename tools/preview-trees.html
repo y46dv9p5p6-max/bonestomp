@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Trees preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:linear-gradient(180deg,#9fd8f0,#e2f2e6)} body.lava{background:linear-gradient(180deg,#3a1a14,#8a3a1c)} canvas{display:block;width:100%;height:100%}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// v8 vegetation lineup (blender/world_trees.py). #lava shows the burned set.
+import * as THREE from 'three';
+import { loadGLB } from '../src/glb.js';
+const lava = location.hash.includes('lava');
+if (lava) document.body.classList.add('lava');
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight, false); renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+cam.position.set(0, 7.5, 12.5); cam.lookAt(0, 0.9, 0);
+const sun = new THREE.DirectionalLight(0xffeacc, 2.6); sun.position.set(-6, 12, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
+scene.add(sun, new THREE.HemisphereLight(0xd2e6f5, 0x5f8f3f, 0.8));
+const gnd = new THREE.Mesh(new THREE.PlaneGeometry(30, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: lava ? 0x2a2626 : 0x6aae3e }));
+gnd.receiveShadow = true; scene.add(gnd);
+const gl = await loadGLB(import('../assets/blender/world_trees.glb.js'));
+const names = lava ? ['tree_burnt_a', 'tree_burnt_b', 'tree_burnt_pine', 'shrub_burnt', 'rock_ember', 'obsidian', 'ash_tuft'] : ['tree_oak', 'tree_apple', 'tree_pine', 'tree_birch', 'bush_leafy', 'bush_berry', 'bush_flower'];
+names.forEach((n, i) => {
+  const o = gl.scene.getObjectByName(n).clone();
+  o.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; if (m.material.name.startsWith('glow')) { m.material = m.material.clone(); m.material.emissive = m.material.color.clone(); m.material.emissiveIntensity = 2; } } });
+  o.position.set(-5.4 + i * 1.8, 0, i % 2 ? -0.6 : 0.4);
+  scene.add(o);
+});
+renderer.render(scene, cam);
+window.done = true;
+</script></body></html>

@@ -7,7 +7,7 @@ import * as sfx from './sfx.js';
 import * as WORLD from './world.js';
 import { makeBubble, KINDS, BUBBLE_R } from './bubble.js';
 const { buildWorld, W, D, LINE_Z } = WORLD;
-const HOARD = () => world?.hoard || WORLD.HOARD || { x: 0, z: 3.7, r: 0.95 };
+const HOARD = () => world?.hoard || WORLD.HOARD || { x: 0, z: 0, r: 1.3 };
 import { createFoot } from './models/foot.js';
 import { createEnemies, loadModels } from './enemies.js';
 import { stats, renderTree, normalizeOwned } from './tree.js';
@@ -430,6 +430,13 @@ function setGfx(v) {
   $('gfx').textContent = v === 'fancy' ? 'Graphics: fancy' : 'Graphics: fast';
   try { localStorage.setItem('bonestomp-gfx', v); } catch { /* no storage */ }
 }
+// v8: map theme (experimental lava map is the default; the meadow stays one click away)
+function mapPref() { try { const v = localStorage.getItem('bonestomp-map'); if (v) return v; } catch { /* no storage */ } return 'lava'; }
+function setMap(v) {
+  world.setTheme?.(v);
+  $('mapBtn').textContent = v === 'lava' ? 'Map: lava' : 'Map: meadow';
+  try { localStorage.setItem('bonestomp-map', v); } catch { /* no storage */ }
+}
 function hurtFlash() { if (reduced) return; const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); }
 
 // ---------------------------------------------------------------- day and night
@@ -560,6 +567,8 @@ function waveList(n, mod) {
   while (rest.length < count - 2) rest.push(slot(roll()));
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
+  // v8 randomness: sometimes a whole grave party bursts out at once
+  if (n >= 2 && Math.random() < 0.35) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
   return q;
@@ -569,7 +578,7 @@ const graveCount = n => Math.min(world.graves.length, 3 + n);
 function startWave(n) {
   const boss = n % 8 === 0;
   const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
-  run.mod = !boss && n >= 3 && Math.random() < 0.45 ? pick(pool) : null;
+  run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
   run.finisher = false;
   run.wave = n; run.queue = waveList(n, run.mod); run.spawnT = 1.4; run.fenceLeft = st.fence; run.iceUsed = false;
   world.setGraves(graveCount(n));
@@ -594,7 +603,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); hoardLevel();
   state = 'run';
 
@@ -748,7 +757,7 @@ const PERKS = [
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
   { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); } },
-  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: ['CASTLE_ICONS', 'castle'], rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
+  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: ['CASTLE_ICONS', 'walls'], rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
   { id: 'midas', name: 'Midas toe', desc: 'All coins ×1.5 for this run.', icon: 'gold', rare: true, apply: s => { s.coinMult *= 1.5; } },
@@ -816,7 +825,7 @@ function onKill(e, pos, how, tag) {
   run.combo = now - run.lastKill < st.comboWindow ? run.combo + 1 : 1;
   run.lastKill = now;
   run.bestCombo = Math.max(run.bestCombo, run.combo);
-  let gain = e.T.coins + st.bounty + Math.min(run.combo - 1, st.comboCap);
+  let gain = e.T.coins * (e.elite ? 3 : 1) + st.bounty + Math.min(run.combo - 1, st.comboCap);
   if (tag === 'strike') { gain += 6; pow(['STRIKE!'], pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'big'); }
   gain *= coinBoost();
   if (e.T.golden && st.goldrush) gain *= 2;
@@ -873,6 +882,8 @@ function onHit(e, pos, kind) {
   if (kind === 'phased') { pow(['WHOOSH!'], pos, 'small'); if (run.phaseHints++ < 2) floater('Wait until it\'s solid!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
+  else if (kind === 'fling') { pow(['WHAM!', 'YEET!', 'KAPOW!', 'BOING!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
   else if (kind === 'flip') pow(['FLIP!', 'TOPPLE!'], pos);
   else if (kind === 'squash') pow(['SPLAT!', 'SQUISH!', 'SPLOOT!'], pos);
@@ -1279,6 +1290,7 @@ canvas.addEventListener('pointercancel', () => { pointerOn = false; });
 $('start').addEventListener('click', () => { sfx.initAudio(); sfx.playClick(); startRun(); });
 $('again').addEventListener('click', () => { sfx.playClick(); startRun(); });
 $('gfx').addEventListener('click', () => { sfx.playClick(); setGfx(post.enabled ? 'fast' : 'fancy'); });
+$('mapBtn').addEventListener('click', () => { sfx.playClick(); setMap(mapPref() === 'lava' ? 'meadow' : 'lava'); });
 $('mute').addEventListener('click', () => { sfx.initAudio(); sfx.setMuted(!sfx.isMuted()); $('mute').textContent = sfx.isMuted() ? 'Sound off' : 'Sound on'; });
 document.addEventListener('pointerover', e => { if (e.target.closest?.('button')) call('playHover'); });
 
@@ -1567,9 +1579,10 @@ async function start(data) {
   sky = createSky(scene);
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   post = createPost(renderer, scene, camera);
-  setGfx(gfxPref());
+  setGfx(gfxPref()); setMap(mapPref());
   run.clinkHints = 0; run.phaseHints = 0; run.fuseHints = 0;
   // icons in the HUD pills
+  { const c3 = IC.coin3d?.(); const sym = document.getElementById('i-coin'); if (c3 && sym) sym.innerHTML = `<image href="${c3}" x="-2" y="-2" width="24" height="24"/>`; }   // v8: the rendered coin everywhere
   if (HUD_ICONS.energy) $('eIco').innerHTML = HUD_ICONS.energy;
   if (HUD_ICONS.wave) $('wIco').innerHTML = HUD_ICONS.wave;
   captureLight();
@@ -1581,7 +1594,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });
   window.__game = { foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
-    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); } };
+    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget };
 }
 const hot = window.claude?.hot;
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});

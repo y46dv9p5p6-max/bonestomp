@@ -1,6 +1,6 @@
 # Bonestomp
 
-A cartoon browser game. A giant foot follows your pointer and stomps by itself, and toy skeletons climb out of their graves to steal gold from your treasure pile. Squash them before they run off the edge with it.
+A cartoon browser game. A giant foot follows your pointer and stomps by itself, and toy skeletons climb out of the graves around your little castle to smash it. Three hits and the castle falls.
 
 Made with [three.js](https://threejs.org/). The toys, the foot and the world props are modelled in Blender, and every sound is synthesised in the browser.
 
@@ -12,27 +12,39 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 ## How it plays
 
 - Point at the skeletons. The foot stomps on its own.
-- Skeletons steal gold from your treasure. Stomp a thief to get the gold back.
-- Fill the **Super Stomp** meter by squashing skeletons. When it's full, your next stomp shakes the whole area.
+- Skeletons climb out of graves in a ring around your **castle**, hand over hand. Stomp one while it climbs to whack it back into its grave (three whacks smash it).
+- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three the run is over.
+- Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
-- When your foot runs out of energy, spend your coins in the **skill tree**, which grows upward and reveals new nodes as you unlock them.
+- When the run ends (castle fallen or foot worn out), spend your coins in the **skill tree**. Most upgrades have 3 ranks; bars show your progress per upgrade and per category.
+- Two maps: the experimental **lava** map and the **meadow** (button in the top bar).
 
 ### The skeleton crew
 
 | Enemy | From wave | How to beat it |
 |---|---|---|
-| Skeleton | 1 | Two stomps: knock it down, then smash it |
-| Boneling | 3 | Tiny and comes in packs; one stomp each |
+| Skeleton | 1 | Tough: the first two stomps fling it back toward its grave, the third knocks it apart, the fourth smashes the heap. Some are big elites |
+| Boneling | 2 | Tiny and comes in packs; one stomp each |
+| Barrel Roller | 3 | Rolls in fast; the first stomp smashes the barrel |
 | Bone Knight | 4 | The first stomp knocks off its helmet and shield |
-| Archer | 6 | Shoots arrows at your foot; keep moving to dodge them |
-| Bone Hound | 7 | Fast and zig-zags; aim ahead of it |
-| Bomb skeleton | 9 | Blows up everything nearby when stomped, and bombs go off in chains |
-| Big Bones | 10 | Takes four stomps, and bonelings burst out of the heap |
-| Digger | 12 | Can't be hit while tunnelling; wait for it to pop up |
-| Skull Mage | 14 | Teleports forward; stomp it while it's charging |
-| Bone Rider | 16 | The first stomp knocks the rider off the hound |
+| Archer | 5 | Shoots arrows at your foot; keep moving |
+| Balloon Bones | 6 | Floats on 3 balloons; each stomp pops one |
+| Bone Hound | 7 | Fast and zig-zags |
+| Pogo Bones | 8 | Only hittable when it touches the ground |
+| Bomb skeleton | 9 | Blows up everything nearby when stomped |
+| Shieldbeard | 10 | Its shield blocks two stomps |
+| Shadow Bones | 11 | Dodges with a cartwheel |
+| Big Bones | 12 | Takes four stomps, and bonelings burst out of the heap |
+| Bone Tower | 13 | Three stacked skeletons; each stomp knocks one off |
+| Digger | 14 | Can't be hit while tunnelling |
+| War Drummer | 15 | Makes nearby skeletons faster |
+| Cannoneer | 16 | Lobs cannonballs at your foot; leave the red ring |
+| Bone Priest | 17 | Raises bonelings from the ground |
+| Frost Bones | 18 | Freezes everything around it when stomped; then shatter them |
+| Skull Mage | 19 | Teleports forward; stomp it while it's charging |
+| Bone Rider | 20 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
-| Bone Brute and Skeleton King | bosses, waves 8 and 16 | |
+| Bone Brute and Skeleton King | bosses every 8 and 16 waves | |
 
 ## Project layout
 
@@ -46,7 +58,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 | `src/sfx.js` | Synthesised sound effects and music |
 | `src/tree.js` | Skill tree nodes, prices and stats |
 | `src/bubble.js` | 3D pop bubbles for power-ups |
-| `src/icons.js` | Glossy SVG icons |
+| `src/icons.js`, `src/icons3d.js` | Icons: Blender-rendered 3D icons (`blender/icons3d.py`, packed by `tools/icons3d_pack.py`) with SVG fallbacks |
 | `blender/` | Python scripts that build the Blender models |
 | `assets/` | Generated models (`.glb` plus `.glb.js` base64 modules), HDRI and textures; see `assets/CREDITS.md` |
 | `tools/` | Build script, tests and preview pages |

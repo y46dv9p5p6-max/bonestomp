@@ -70,7 +70,7 @@ export const NODES = [
   { id: 'scare', b: 'garden', name: 'Scarecrow', desc: 'Skeletons near your castle walk 30% slower.', cost: 120, x: 268, lv: 3.4, req: 'fence' },
   { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Skeletons at your castle take 40% longer to bash it, per rank. More time to stomp them!', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
   { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts skeletons away from your castle.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
-  { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'castle'], desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
+  { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'walls'], desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
   { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the skeleton closest to your castle every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
 ];
 // v6 economy: progress has to be earned. Every price is 1.6x (rounded to a friendly number).
@@ -244,12 +244,21 @@ export function renderTree(el, owned, coins, onBuy, onDeny) {
     const fi = fresh.indexOf(n);
     if (fi >= 0) cls.push('reveal');
     if (bought.includes(n)) cls.push('pop');
-    const pips = max > 1 ? `<i class="pips">${Array.from({ length: max }, (_, i) => `<u class="${i < r ? 'f' : ''}"></u>`).join('')}</i>` : '';
+    // v8: a visible rank bar (2/3) under every upgrade that can be bought more than once
+    const pips = max > 1 ? `<i class="rk${full ? ' max' : ''}"><i class="rbar">${Array.from({ length: max }, (_, i) => `<u class="${i < r ? 'f' : ''}"></u>`).join('')}</i><i class="rtxt">${full ? 'MAX' : `${r}/${max}`}</i></i>` : '';
     const price = full ? '' : `<span class="price">${COIN}${cost.toLocaleString()}</span>`;
     return `<button type="button" class="${cls.filter(Boolean).join(' ')}" data-id="${n.id}" style="${style};--d:${(0.42 + 0.12 * fi).toFixed(2)}s"
       aria-label="${esc(n.name)}. ${esc(n.desc)}${full ? ' Owned.' : ` Costs ${cost} coins.`}"><i class="bud"><i class="ico">${iconOf(n)}</i></i><b class="nm">${esc(n.name)}</b>${pips}${price}</button>`;
   }).join('');
 
+  // v8: progress per category: upgrades bought / all upgrades in it, bar = ranks bought / all ranks
+  const bp = document.getElementById('bprog');
+  if (bp) bp.innerHTML = Object.entries(BRANCHES).map(([k, B]) => {
+    const ns = NODES.filter(n => n.b === k && n.id !== 'bare');
+    if (!ns.length) return '';
+    const got = ns.filter(n => rank(n.id) > 0).length, rk = ns.reduce((a, n) => a + Math.min(rank(n.id), maxRank(n)), 0), all = ns.reduce((a, n) => a + maxRank(n), 0);
+    return `<span class="bp${got === ns.length && rk === all ? ' done' : ''}" style="--c:${B.color}" title="${esc(B.name)}: ${got} of ${ns.length} upgrades, ${rk} of ${all} ranks"><b>${esc(B.name)}</b><i><u style="width:${(rk / all * 100).toFixed(1)}%"></u></i><em>${got}/${ns.length}</em></span>`;
+  }).join('');
   // keep the scroll position and keyboard focus across the redraw
   const focusId = el.contains(document.activeElement) ? document.activeElement.dataset?.id : null;
   const st0 = el.scrollTop, sl0 = el.scrollLeft;

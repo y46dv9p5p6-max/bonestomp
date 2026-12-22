@@ -7,6 +7,9 @@ import * as THREE from 'three';
 import * as WORLD from './world.js';
 const { LINE_Z, W } = WORLD;
 const HOARD = () => WORLD.HOARD || { x: 0, z: 3.7, r: 0.95 };
+// v8: the field grew; everything clamps to the world's play area (PLAY = { x0, x1, z0, z1 })
+const PL = () => WORLD.PLAY || { x0: -6.6, x1: 6.6, z0: -5, z1: 3.6 };
+const cx = (x, m = 0) => clamp(x, PL().x0 - m, PL().x1 + m), cz = (z, m = 0) => clamp(z, PL().z0 - m, PL().z1 + m);
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
@@ -81,11 +84,23 @@ export const TYPES = {
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
 };
+// v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
+// whacks them back down into the grave, and three whacks there smash them for good
+const CLIMB = new Set(['skeleton', 'knight', 'big', 'mage', 'archer', 'bomber', 'digger', 'viking', 'priest', 'ninja', 'drummer', 'frost', 'pogo', 'golden']);
+const CLIMB_T = 2.0;
+const ss01 = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
+function climbY(p, H0) {          // how deep the figure is at climb progress p (matches climbPose)
+  if (p < 0.34) return -H0 + 0.025 * Math.sin(p * 90);
+  if (p < 0.42) return -H0 + 0.08 * ss01((p - 0.34) / 0.08);
+  if (p < 0.8) { const q = (p - 0.42) / 0.38, v = 0.55 * ss01(q * 2) + 0.45 * ss01(q * 2 - 1); return (-H0 + 0.08) * (1 - v); }
+  return 0.13 * Math.sin((p - 0.8) / 0.2 * Math.PI);
+}
+const SKEL_HITS = 3;       // v8: a plain skeleton shrugs off this many stomps (each knocks it back toward its grave) before it falls apart
 const DOWN_TIME = 3.0;     // skeleton heap before it pulls itself back together
 const STUN_TIME = 2.4;     // mole knocked out of its tunnel
 const GHOST_CYCLE = 4.4, GHOST_SOLID = 2.3;
 const FUSE = 1.2;
-const D2 = 5.6;            // how far forward/back anything may walk
+const D2 = Math.max(5.6, WORLD.D / 2 - 0.4);            // how far forward/back anything may walk
 const HAND_WAIT = 3.4;     // seconds a Grabby Hand waits before it snatches a coin
 
 // a golden toy skeleton for the gold rush event: same model, shiny gold plastic
@@ -137,7 +152,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     const e = {
       type, T, m, x, z, y: 0, vy: 0, mode, mt: 0, hp, maxHp: hp,
       speed: rnd(...T.speed) * 1.12 * (1 + 0.04 * (wave - 1)) * (md.speed || 1), phase: rnd(0, 6), wob: rnd(0, 6), wobF: rnd(0.4, 0.8),
-      tx: clamp(x + rnd(-3, 3), -6.3, 6.3), side: Math.random() < 0.5 ? -1 : 1, panic: 0, angry: 0, slow: 0, flash: 0, hurt: 0, dmgLevel: 0,
+      tx: cx(x + rnd(-3, 3)), side: Math.random() < 0.5 ? -1 : 1, panic: 0, angry: 0, slow: 0, flash: 0, hurt: 0, dmgLevel: 0,
       hop: rnd(0, 0.3), airborne: false, frozen: 0, ice: null,
       ft: rnd(0, GHOST_CYCLE), fade: 0, dv: rnd(0.5, 2), dive: 0, flap: rnd(0, 6),
       burrow: 0, under: false, ut: 0, digT: 0, fuseT: 0,
@@ -155,14 +170,26 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'priest') e.summonT = rnd(3, 5);
     e.dodgeCD = 0; e.drumBuff = 0;
     m.root.position.set(x, 0, z);
-    if (mode === 'rise') { m.setRise?.(1); e.y = -T.h; }
+    e.gx = x; e.gz = z; e.knocks = 0; e.whacks = 0;
+    // v8 randomness: plain skeletons come in sizes, and now and then a big tough elite one (one extra knock, triple coins)
+    if (type === 'skeleton') {
+      if (wave >= 3 && Math.random() < 0.1) { e.elite = true; e.knocks = -1; e.speed *= 0.88; m.root.scale.setScalar(1.25); m.setAngry?.(1); }
+      else m.root.scale.setScalar(rnd(0.9, 1.1));
+    }
+    if (mode === 'rise') {
+      e.climb = CLIMB.has(type) && !!m.setRise;
+      e.riseT = e.climb ? CLIMB_T * (type === 'big' ? 1.2 : type === 'golden' ? 0.6 : 1) : T.rise;
+      e.H0 = type === 'big' ? 2.15 : type === 'knight' ? 1.45 : T.model === 'crew' ? 1.62 : 1.56;   // deep enough to hide the skull
+      m.setRise?.(1, e.climb); e.y = e.climb ? -e.H0 : -T.h;
+      const H = HOARD(); m.root.rotation.y = Math.atan2(H.x - x, H.z - z) + rnd(-0.4, 0.4);
+    }
     list.push(e);
     return e;
   }
   function spawn(type, grave, wave) {
     if (TYPES[type].still) {   // a Grabby Hand bursts out of the lawn right next to the hoard
-      const H = HOARD(), a = rnd(-Math.PI * 0.95, -Math.PI * 0.05), rr = rnd(2.5, 3.1);
-      const e = make(type, clamp(H.x + Math.cos(a) * rr * 1.3, -6.5, 6.5), clamp(H.z + Math.sin(a) * rr, -5, 5), wave, 'walk');
+      const H = HOARD(), a = rnd(0, Math.PI * 2), rr = rnd(2.5, 3.1);
+      const e = make(type, cx(H.x + Math.cos(a) * rr * 1.3), cz(H.z + Math.sin(a) * rr), wave, 'walk');
       e.m.setEmerge?.(0);
       fx.dirt(e.x, e.z, 10);
       say(e.x, 'playHandEmerge');
@@ -183,7 +210,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
   // straight out of the ground somewhere (bone pit, the king's summons, splits)
   function spawnAt(type, x, z, wave, mode = 'rise') {
-    const e = make(type, clamp(x, -6.6, 6.6), clamp(z, -5.4, LINE_Z - 0.6), wave, mode);
+    const e = make(type, cx(x), cz(z), wave, mode);
     if (mode === 'rise') fx.dirt(e.x, e.z, 8);
     return e;
   }
@@ -195,7 +222,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28;
     e.m.root.add(e.lootM);
     const sx = e.x - H.x > 0.15 ? 1 : e.x - H.x < -0.15 ? -1 : (Math.random() < 0.5 ? -1 : 1);
-    e.exitX = sx * (W / 2 + 0.8); e.exitZ = clamp(e.z - rnd(0.5, 3.5), -4.5, 2.6);
+    e.exitX = sx * (W / 2 + 0.8); e.exitZ = cz(e.z + rnd(-2, 2));
     e.panic = 0; e.flash = 0.5; if (!e.T.flies && !e.under) e.vy = 4.5;
     say(e.x, 'playLootGrab');
     hooks.onGrab?.(e, at(e, 1.2));
@@ -245,7 +272,16 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         continue;
       }
       // still climbing out of the grave: protected
-      if (e.mode === 'rise' && e.mt < e.T.rise * 0.85) {
+      if (e.mode === 'rise' && e.climb && e.mt > e.riseT * 0.06) {
+        // v8: whack-a-skeleton: back down into the grave it goes (three whacks and it is done for)
+        res.hits++; e.flash = 0.8; e.whacks++;
+        fx.dirt(e.x, e.z, 10); fx.bones(at(e, 0.1), 2, false); say(e.x, 'playMoleBonk');
+        if (e.whacks >= 3 || opts.blast || (opts.crit && Math.random() < 0.5)) { e.y = 0; kill(e, 'smash'); continue; }
+        e.mt = Math.min(e.mt, e.riseT * 0.05);
+        hooks.onHit(e, at(e, 0.3), 'whack');
+        continue;
+      }
+      if (e.mode === 'rise' && e.mt < (e.riseT || e.T.rise) * 0.85) {
         res.clinks++; e.flash = 0.6;
         hooks.onHit(e, at(e, 0.4), 'clink');
         continue;
@@ -350,6 +386,14 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       case 'viking': case 'barrel': case 'ninja': case 'totem': case 'priest': case 'drummer': case 'cannon': case 'pogo':
       case 'skeleton':
         if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
+        // v8: the first stomps send it flying back toward its grave, shedding bones; then it falls apart
+        if (e.type === 'skeleton' && e.knocks < SKEL_HITS - 1 && e.mode !== 'flung') {
+          e.knocks++; fling(e); e.m.setDamage?.(e.knocks);
+          fx.bones(at(e, 0.6), 3, false); sfx.playBoneCollapse();
+          hooks.onHit(e, at(e, 0.8), 'fling');
+          return;
+        }
+        e.knocks = SKEL_HITS; e.m.root.rotation.x = 0;
         e.mode = 'down'; e.mt = 0; e.y = 0; e.vy = 0;
         fx.bones(at(e, 0.4), 4, false);
         sfx.playBoneCollapse();
@@ -435,6 +479,15 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   // ---------- v7: the castle ----------
+  // v8: a big backflip toward the grave it came from (or straight away from the castle)
+  function fling(e) {
+    let dx = e.gx - e.x, dz = e.gz - e.z, d = Math.hypot(dx, dz);
+    if (d < 0.6) { const H = HOARD(); dx = e.x - H.x; dz = e.z - H.z; d = Math.hypot(dx, dz) || 1; }
+    const dist = Math.min(2.8, Math.max(1.4, d * 0.7)), T = 0.62;
+    e.fvx = dx / d * dist / T; e.fvz = dz / d * dist / T; e.vy = 18 * T / 2; e.y = Math.max(e.y, 0.01);
+    e.mode = 'flung'; e.mt = 0; e.panic = 0;
+    e.m.root.rotation.y = Math.atan2(-dx, -dz);       // facing the foot that kicked it
+  }
   function pushFromHome(e, d) {
     const H = HOARD(), hd = Math.hypot(e.x - H.x, e.z - H.z) || 1;
     e.x += (e.x - H.x) / hd * d; e.z += (e.z - H.z) / hd * d;
@@ -539,7 +592,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       const step = e.loot ? rnd(1.2, 2.2) : Math.min(rnd(1.2, 2.2), Math.max(0, d - H.r - 1.1));
       e.x += vx / d * step + rnd(-0.6, 0.6); e.z += vz / d * step;
     }
-    e.x = clamp(e.x, -6.9, 6.9); e.z = clamp(e.z, -5.4, 5.2);
+    e.x = cx(e.x, 0.3); e.z = cz(e.z, 0.3);
     e.ct = rnd(3.2, 4.8); e.cast = 0; e.m.setCast?.(0);
     e.m.root.position.set(e.x, e.y, e.z);
     fx.puff(at(e, 0.6), 8);
@@ -578,7 +631,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       else if (kind === 'freeze') freeze(e, arg || 5);
       else if (e.mode === 'walk' && !e.T.still) {
         const k = 2.6 * (1 - d / (r + 0.5)) * (e.T.boss ? 0.3 : 1), ux = d ? dx / d : 0, uz = d ? dz / d : -1;
-        e.x = clamp(e.x + ux * k, -6.6, 6.6); e.z = Math.max(-5.4, e.z + uz * k - (uz > 0 ? k * 0.6 : 0));
+        e.x = cx(e.x + ux * k); e.z = cz(e.z + uz * k);
         if (!e.T.flies && !e.under) e.vy = 6;
         e.panic = 1.4; e.slow = 2; e.side = Math.sign(dx) || 1; e.flash = 0.6;
       }
@@ -643,7 +696,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       const dx = e.x - H.x, dz = e.z - H.z, d = Math.hypot(dx, dz);
       if (d > radius) continue;
       const k = amount * (e.T.boss ? 0.3 : 1) / (d || 1);
-      e.x = clamp(e.x + dx * k, -7, 7); e.z = clamp(e.z + dz * k, -5.4, 5.4);
+      e.x = cx(e.x + dx * k, 0.4); e.z = cz(e.z + dz * k, 0.4);
       if (!e.T.flies) e.vy = 4; e.panic = 1; e.side = Math.sign(dx) || 1; e.flash = 0.5; n++;
     }
     return n;
@@ -667,12 +720,24 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       m.update?.(dt, t);
       if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 5); m.setFlash?.(e.flash); }
       if (e.mode === 'rise') {
-        const k = Math.min(1, e.mt / e.T.rise);
-        e.y = -e.T.h * (1 - smooth(k));
+        const R = e.riseT || e.T.rise || 1, k = Math.min(1, e.mt / R), k0 = Math.max(0, (e.mt - dt) / R);
+        if (e.climb) {
+          e.y = climbY(k, e.H0);
+          const ry = m.root.rotation.y, sx = Math.cos(ry) * 0.28, sz = -Math.sin(ry) * 0.28;
+          const past = v => k0 < v && k >= v;
+          if (past(0.1)) { fx.dirt(e.x + sx, e.z + sz, 9); say(e.x, 'playDig'); }          // left hand breaks out
+          if (past(0.26)) { fx.dirt(e.x - sx, e.z - sz, 9); say(e.x, 'playDig'); }         // then the right
+          if (past(0.42)) say(e.x, 'playReassemble');
+          if (k > 0.42 && k < 0.8 && ((e.mt * 9) | 0) !== (((e.mt - dt) * 9) | 0)) fx.dirt(e.x + rnd(-0.3, 0.3), e.z + rnd(-0.3, 0.3), 2);
+          if (past(0.8)) { fx.dirt(e.x, e.z, 12); fx.dust?.(e.x, e.z, 0.45); }
+          if (k < 0.08 && ((e.mt * 10) | 0) !== (((e.mt - dt) * 10) | 0)) fx.dirt(e.x + rnd(-0.2, 0.2), e.z + rnd(-0.2, 0.2), 1);
+        } else {
+          e.y = -e.T.h * (1 - smooth(k));
+          if (((e.mt * 6) | 0) !== (((e.mt - dt) * 6) | 0) && k < 0.9) fx.dirt(e.x + rnd(-0.2, 0.2), e.z + rnd(-0.2, 0.2), 2);
+        }
         m.setRise?.(1 - k);
-        if (((e.mt * 6) | 0) !== (((e.mt - dt) * 6) | 0) && k < 0.9) fx.dirt(e.x + rnd(-0.2, 0.2), e.z + rnd(-0.2, 0.2), 2);
         if (k >= 1) {
-          e.mode = 'walk'; e.mt = 0; e.y = 0; m.setRise?.(0);
+          e.mode = 'walk'; e.mt = 0; e.y = 0; m.setRise?.(0, false);
           if (e.type === 'mole') { e.under = true; e.ut = 0; sfx.playDig?.(); }
         }
       } else if (e.mode === 'walk' && e.T.still) {
@@ -915,7 +980,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         e.phase += dt * sp * 9;
         if (e.type !== 'hopper' && !((e.type === 'mole' || e.T.digger) && e.under) && !(e.type === 'pumpkin' && e.roll > 0.5) && !(e.draw > 0)) m.setWalk(e.phase, 1);
         m.setPanic(Math.max(0, Math.min(1, e.panic * 2)));
-        m.setAngry(Math.min(1, e.angry * 0.4 + (isNight() ? 0.6 : 0)));
+        m.setAngry(e.elite ? 1 : Math.min(1, e.angry * 0.4 + (isNight() ? 0.6 : 0)));
         // walked into a sinkhole
         if (e.mode === 'walk' && !e.T.flies && !e.T.boss && e.y < 0.3) {
           for (const h of hs) if (Math.hypot(e.x - h.x, e.z - h.z) < h.r) { e.mode = 'fall'; e.mt = 0; e.hx = h.x; e.hz = h.z; hooks.onFall?.(e); break; }
@@ -960,6 +1025,15 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
         if (e.mt >= DOWN_TIME && e.mt - dt < DOWN_TIME) sfx.playReassemble?.();
         if (e.mt > DOWN_TIME + 0.35) { e.mode = 'walk'; e.mt = 0; e.angry++; m.setCollapsed(0); m.setFlail(null); }
+      } else if (e.mode === 'flung') {
+        e.x = cx(e.x + e.fvx * dt, 0.2); e.z = cz(e.z + e.fvz * dt, 0.2);
+        e.vy -= 18 * dt; e.y += e.vy * dt;
+        m.root.rotation.x = -Math.min(1, e.mt / 0.62) * Math.PI * 2;
+        m.setPanic(1); m.setWalk?.(t * 12, 0.6);
+        if (e.y <= 0 && e.mt > 0.15) {
+          e.y = 0; e.vy = 0; m.root.rotation.x = 0; e.mode = 'walk'; e.mt = 0; e.slow = 1.1; e.flash = 0.4; e.panic = 0.35;
+          fx.dirt(e.x, e.z, 8); fx.dust?.(e.x, e.z, 0.4); fx.bones(at(e, 0.2), 2, false); say(e.x, 'playBoneHit');
+        }
       } else if (e.mode === 'stun') {
         // mole knocked out on its back, then it digs back in
         m.setCollapsed(Math.min(1, e.mt / 0.2) * (e.mt < STUN_TIME ? 1 : Math.max(0, 1 - (e.mt - STUN_TIME) / 0.3)));
@@ -978,7 +1052,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
           if (e.type === 'shroom') sfx.playSplit?.(); else say(e.x, 'playSlimeSplit');
           fx.splat(at(e, 0.2), 1, e.type === 'shroom' ? undefined : 0xff5fb8);
           for (const s of [-1, 1]) {
-            const c = make(e.T.split, clamp(e.x + s * 0.45, -6.6, 6.6), e.z - 0.1, 1, 'walk');
+            const c = make(e.T.split, cx(e.x + s * 0.45), e.z - 0.1, 1, 'walk');
             c.vy = 5; c.y = 0.1; c.panic = 0.5; c.side = s; c.speed = Math.max(c.speed, e.speed * 1.3);
           }
           kill(e, 'split');

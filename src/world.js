@@ -4,21 +4,43 @@
 // merged into one vertex-coloured geometry and share one clay material with a procedural
 // fingerprint/smudge normal map painted on a canvas. Grass is thousands of instanced clay tufts that
 // sway in the wind and get squashed flat by stomps (all in the vertex shader).
-// Layout (SPEC.md): slab top at y = 0, x in [-8, 8], z in [-6, 6]; graves over the back two-thirds,
-// v7: a little toy castle (HOARD = its spot and footprint) sits at the front centre; enemies come to attack it.
-// It has 3 lives shown by an authored damage model (blender/world_castle.py): world.home.setDamage(0..3).
-// LINE_Z is still exported for older code; nothing is drawn there.
+// Layout: slab top at y = 0. v8: the map is bigger (x in [-10, 10], z in [-8, 8]) and the player's toy castle
+// (HOARD = its spot and footprint) stands in the MIDDLE of the field; 14 graves ring it on an ellipse 4.5 - 6.5 units
+// out, so enemies arrive from every side. It has 3 lives shown by an authored damage model (blender/world_castle.py):
+// world.home.setDamage(0..3). LINE_Z is still exported for older code but no longer means anything (it is past the
+// front edge, so "z < LINE_Z" clamps never block).
+// v8 themes: world.setTheme('lava' | 'meadow') switches the whole look live (THEMES lists them; 'lava' is the default):
+// black volcanic ash with glowing cracks and fire tufts, burned trees, a lava fall, a smoky red sky with ash and embers.
+// Trees, bushes and the burned set are modelled in blender/world_trees.py.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLB } from './glb.js';
 
-export const W = 16, D = 12, LINE_Z = 3.6;
-export const PLAY = { x0: -6.6, x1: 6.6, z0: -5, z1: 3.6 };
-export const HOARD = { x: 0, z: 3.7, r: 1.05 };       // v7: the castle (footprint radius r; about 2.0 tall with its flag). Name kept for old code
+export const W = 20, D = 16;                          // v8: bigger map (was 16 x 12); integers (the crack grid has 1 x 1 cells)
+export const LINE_Z = D / 2 + 1;                      // v8: legacy only, past the front edge on purpose (old "z < LINE_Z" clamps never block)
+export const PLAY = { x0: -8.6, x1: 8.6, z0: -6.7, z1: 6.7 };   // where enemies walk (inside the border trees, fence and flower strip)
+export const HOARD = { x: 0, z: 0, r: 1.3 };          // v8: the castle in the middle (footprint radius r: the rocky plinth; about 3 tall with its flag). Name kept for old code
+const CASTLE_S = 1.3;                                  // v8: the Blender castle (plinth r ~1.0) is scaled up to suit the bigger field
+export const THEMES = ['lava', 'meadow'];             // v8: world.setTheme(name); the first one is the default
 
-const HX = 8, HZ = 6, RC = 0.75, LIP = 0.2;           // slab half extents, corner radius, rim radius
+const HX = W / 2, HZ = D / 2, RC = 0.75, LIP = 0.2;   // slab half extents, corner radius, rim radius
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+const SEA = -2.5;                                     // v8 lava map: level of the lava sea round the island (the slab top is y = 0)
+
+// v8: CC0 photo textures (assets/tex, see assets/CREDITS.md) ship as base64 modules like the GLBs; decoded through a
+// Blob + createImageBitmap, so no data:/blob: URL is ever fetched (the artifact host blocks those).
+async function loadTex(modulePromise, { srgb = false, repeat = true } = {}) {
+  const m = await modulePromise;
+  const bytes = Uint8Array.from(atob(m.default), c => c.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+  const t = new THREE.Texture(bmp);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
 
 // ---------------------------------------------------------------- small helpers
 function mulberry32(a) {
@@ -170,6 +192,68 @@ function extractProp(gltf, name, { ao = true, tl = false } = {}) {
   });
   return { body: body.length ? mergeGeometries(body) : null, glow: glow.length ? mergeGeometries(glow) : null };
 }
+// v8 trees and bushes (blender/world_trees.py): like extractProp, but everything stays in one geometry with an aEm
+// attribute (1 on 'glow*' ember pieces, which the sway material makes glow) and 'leaf*' pieces get a soft
+// top-light and a little noise colour variation, so the clumps read as foliage instead of flat blobs.
+function extractTree(gltf, name) {
+  const node = gltf.scene.getObjectByName(name);
+  if (!node) throw new Error('world: missing tree ' + name);
+  gltf.scene.updateMatrixWorld(true);
+  const inv = node.matrixWorld.clone().invert(), m = new THREE.Matrix4(), parts = [];
+  let ymax = 0.01;
+  node.traverse(o => { if (o.isMesh) { const g = o.geometry; g.computeBoundingBox(); ymax = Math.max(ymax, g.boundingBox.max.y + o.getWorldPosition(new THREE.Vector3()).y); } });
+  node.traverse(o => {
+    if (!o.isMesh) return;
+    const g = o.geometry.clone();
+    g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
+    const mn = o.material.name, glow = mn.startsWith('glow'), leaf = mn.startsWith('leaf');
+    const base = glow ? o.material.color.clone() : deepen(o.material.color.clone());
+    const p = g.attributes.position, nrm = g.attributes.normal, c = new Float32Array(p.count * 3), em = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      let r = base.r, gg = base.g, b = base.b;
+      if (!glow) {
+        let k = 0.55 + 0.45 * smooth(-0.02, 0.3, y);
+        if (leaf) {
+          const n = vnoise(x * 3.3 + 7, z * 3.3 + y * 2.1), up = nrm.getY(i);
+          k *= (0.84 + 0.24 * n) * (0.82 + 0.26 * smooth(-0.4, 0.9, up)) * (0.86 + 0.2 * smooth(0.3, 1.0, y / ymax));
+          const warm = smooth(0.55, 1.0, up) * 0.06;                      // sun-kissed tops lean a touch yellow
+          r *= 1 + warm * 2.2; b *= 1 - warm;
+        }
+        r *= k; gg *= k; b *= k;
+      }
+      c[i * 3] = r; c[i * 3 + 1] = gg; c[i * 3 + 2] = b; em[i] = glow ? 1 : 0;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    const sg = slim(g); sg.setAttribute('aEm', new THREE.BufferAttribute(em, 1));
+    parts.push(sg);
+  });
+  return { body: mergeGeometries(parts), glow: null };
+}
+// v8 lava map: the burned counterpart of a meadow colour (linear RGB, in place). kind 0 = scenery (dark),
+// 1 = tombstones (stay fairly light so they read), 2 = rock / soil (dark basalt with a warm cast).
+const _scc = new THREE.Color();
+function scorch(c, kind = 0) {
+  c.getHSL(_hsl);
+  const Y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const green = smooth(0.13, 0.19, _hsl.h) * (1 - smooth(0.42, 0.5, _hsl.h)) * smooth(0.15, 0.35, _hsl.s);
+  const warmH = 1 - smooth(0.09, 0.13, _hsl.h) + smooth(0.93, 0.97, _hsl.h);     // reds, oranges, browns
+  if (kind === 1) {
+    _scc.setRGB(Y, Y, Y).lerp(c, 0.35).multiplyScalar(0.62);
+    const ash = 0.05 + 0.12 * Y; _scc.lerp(new THREE.Color(ash * 1.05, ash, ash * 0.97), green);
+    return c.copy(_scc);
+  }
+  const k = (kind === 2 ? 0.2 : 0.28) * (1 - 0.4 * smooth(0.45, 0.85, Y));   // pale things (fence, cream) char darker
+  _scc.setRGB(Y, Y, Y).lerp(c, 0.22 * (1 - green)).multiplyScalar(k);
+  _scc.r *= 1 + 0.18 * warmH; _scc.b *= 1 - 0.1 * warmH;
+  const ash = 0.022 + 0.1 * Y; _scc.lerp(new THREE.Color(ash * 1.04, ash, ash * 0.96), green);
+  return c.copy(_scc);
+}
+function scorchArray(src, kind = 0) {
+  const out = src.slice(), c = new THREE.Color();
+  for (let i = 0; i < out.length; i += 3) { c.setRGB(out[i], out[i + 1], out[i + 2]); scorch(c, kind); out[i] = c.r; out[i + 1] = c.g; out[i + 2] = c.b; }
+  return out;
+}
 // v7 castle props: pieces with a 'glow*' material go to `glow` (lit window), 'gloss*' to `gloss` (glossy toy plastic:
 // roof tiles, flag finials, the shield), 'cloth*' to `cloth` (the flag cloth, fluttered on the CPU), the rest is clay.
 // Also returns the prop's own transform (pos, quat) so pieces can sit where Blender put them.
@@ -229,7 +313,7 @@ const V = {
   uImp: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, -100)) },
   uPow: { value: [0, 0, 0, 0] },
   uWind: { value: 1 },
-  uCrk: { value: null },                                   // 16x12 crack severity grid (ground.js cells)
+  uCrk: { value: null },                                   // W x D crack severity grid (ground.js cells)
   uVoid: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },   // holes/craters: no grass
 };
 function vegMaterial(normalMap, opts = {}) {
@@ -241,7 +325,7 @@ uniform float uTime; uniform vec4 uImp[4]; uniform float uPow[4]; uniform float 
 uniform sampler2D uCrk; uniform vec4 uVoid[8]; varying float vCrk;`)
       .replace('#include <project_vertex>', `
 vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
-float crk = texture2D(uCrk, vec2((ip.x + 8.0) / 16.0, (ip.z + 6.0) / 12.0)).r;
+float crk = texture2D(uCrk, vec2((ip.x + ${HX.toFixed(1)}) / ${W.toFixed(1)}, (ip.z + ${HZ.toFixed(1)}) / ${D.toFixed(1)})).r;
 float vo = 0.0;
 for (int i = 0; i < 8; i++) {
   vec4 Vd = uVoid[i]; if (Vd.z <= 0.0) continue;
@@ -285,20 +369,31 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.95, 0.4
 }
 
 // ---------------------------------------------------------------- graves layout
-// mound positions (where enemies climb out); the stone stands 0.42 behind (smaller z)
-const GRAVE_XZ = [[-5.2, -4.75], [-1.4, -4.95], [2.6, -4.65], [5.9, -4.45], [-3.4, -3.35], [0.7, -3.2], [4.3, -2.95], [-6.1, -2.3],
-  [-1.6, -1.85], [2.3, -1.5], [6.2, -0.95], [-4.4, -0.55], [0.1, -0.2], [3.9, 0.45]];
-const STONE_BACK = 0.46, STONE_S = 1.15;
+// v8: 14 mounds (where enemies climb out) on a ring round the castle: an ellipse that fits the field, 4.5 - 6.5 units
+// out, alternating a little in and out, with jitter in angle and radius so it does not read like a clock face.
+// Each grave faces the castle: its stone stands STONE_BACK behind the mound, on the outside.
+const STONE_BACK = 0.46, STONE_S = 1.15, GRAVE_N = 14;
+const GRAVE_XZ = (() => {
+  const rr = mulberry32(8080), out = [];
+  for (let i = 0; i < GRAVE_N; i++) {
+    const a = (i + 0.5) / GRAVE_N * Math.PI * 2 + (rr() - 0.5) * 0.24;     // a = 0: straight behind the castle (-z)
+    const d = (i % 2 ? 5.55 : 4.75) + (rr() - 0.5) * 0.7;
+    out.push([HOARD.x + Math.sin(a) * d * 1.13, HOARD.z - Math.cos(a) * d * 0.93]);
+  }
+  return out;
+})();
 function orderGraves(list) {
-  // farthest-point ordering, biased toward the back: any prefix is spread out, later ones nearer the line
+  // farthest-point ordering by angle round the castle: any prefix (activeGraves(n)) is spread all round the ring.
+  // The first grave is the one most nearly behind the castle (the title screen shows 3).
+  const ang = p => Math.atan2(p[0] - HOARD.x, -(p[1] - HOARD.z));
+  const dA = (a, b) => { const d = Math.abs(a - b) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); };
   const left = list.slice(), out = [];
-  const first = left.reduce((b, p) => (Math.abs(p[0]) + (p[1] + 5) * 3 < Math.abs(b[0]) + (b[1] + 5) * 3 ? p : b));
+  const first = left.reduce((b, p) => (Math.abs(ang(p)) < Math.abs(ang(b)) ? p : b));
   out.push(first); left.splice(left.indexOf(first), 1);
   while (left.length) {
     let best = null, bs = -1e9;
     for (const p of left) {
-      const dmin = Math.min(...out.map(q => Math.hypot(p[0] - q[0], (p[1] - q[1]) * 1.15)));
-      const s = dmin - 0.8 * (p[1] + 5);
+      const s = Math.min(...out.map(q => dA(ang(p), ang(q))));
       if (s > bs) { bs = s; best = p; }
     }
     out.push(best); left.splice(left.indexOf(best), 1);
@@ -332,7 +427,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   sun.target.position.set(0, 0, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 10, bottom: -10, near: 2, far: 45 });
+  Object.assign(sun.shadow.camera, { left: -13.5, right: 13.5, top: 12.5, bottom: -12.5, near: 2, far: 50 });   // v8: bigger map
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
   const hemi = new THREE.HemisphereLight(DAY.sky, DAY.gnd, DAY.hemiI);
   // cool fill from the right and a soft warm rim from behind (no shadows: cheap)
@@ -362,11 +457,18 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- load the Blender models
   const G = {};
-  const [slabGL, P, EV, CG] = await Promise.all([
+  const [slabGL, P, EV, CG, TG, LG, TX] = await Promise.all([
     loadGLB(import('../assets/blender/world_slab.glb.js')).then(g => { prog(0.3); return g; }),
-    loadGLB(import('../assets/blender/world_props.glb.js')).then(g => { prog(0.5); return g; }),
-    loadGLB(import('../assets/blender/world_events.glb.js')).then(g => { prog(0.6); return g; }),
+    loadGLB(import('../assets/blender/world_props.glb.js')).then(g => { prog(0.45); return g; }),
+    loadGLB(import('../assets/blender/world_events.glb.js')).then(g => { prog(0.55); return g; }),
     loadGLB(import('../assets/blender/world_castle.glb.js')),
+    loadGLB(import('../assets/blender/world_trees.glb.js')).then(g => { prog(0.62); return g; }),
+    loadGLB(import('../assets/blender/world_lava.glb.js')),
+    Promise.all([                                          // v8 lava map textures (CC0: Poly Haven, ambientCG)
+      loadTex(import('../assets/tex/lava_molten.jpg.js'), { srgb: true }), loadTex(import('../assets/tex/lava_crust.jpg.js')),
+      loadTex(import('../assets/tex/ash_diff.jpg.js')), loadTex(import('../assets/tex/ash_nor.jpg.js')),
+      loadTex(import('../assets/tex/cliff_diff.jpg.js')),
+    ]).then(([molten, crust, ash, ashN, cliff]) => ({ molten, crust, ash, ashN, cliff })),
   ]);
   for (const n of ['chest_base', 'chest_lid', 'volcano', 'geyser_base', 'bone_hand', 'pit_rim', 'shard', 'gnome_body', 'gnome_mallet',
     'picket', 'sprinkler', 'balloon', 'islet_a', 'islet_b']) G[n] = extractProp(EV, n);
@@ -377,15 +479,19 @@ export async function buildWorld(scene, renderer, onProgress) {
   { const d = CG.scene.getObjectByName('roof_fr_down'); CP.roof_fr_down = { pos: d.position.clone(), quat: d.quaternion.clone() }; }
   for (const n of ['cloud_a', 'cloud_b', 'cloud_c', 'meteor', 'parachute', 'shrine_skull']) G[n] = extractProp(EV, n, { ao: false });
   for (const n of ['giftbox', 'shrine']) G[n] = extractProp(EV, n);
-  for (const n of ['tomb_round', 'tomb_cross', 'tomb_obelisk', 'tomb_cracked', 'tomb_heart', 'mound', 'tree_lolly', 'tree_cloud', 'tree_cone',
-    'bush_a', 'bush_b', 'fence', 'mushrooms', 'lantern', 'scarecrow']) G[n] = extractProp(P, n);
+  for (const n of ['tomb_round', 'tomb_cross', 'tomb_obelisk', 'tomb_cracked', 'tomb_heart', 'mound', 'fence', 'mushrooms', 'lantern', 'scarecrow']) G[n] = extractProp(P, n);
   for (const n of ['border_pebble', 'pebble', 'tuft_a', 'tuft_b', 'tuft_c', 'flower_daisy', 'flower_tulip', 'flower_sun']) G[n] = extractProp(P, n, { ao: false });
+  // v8 vegetation (blender/world_trees.py): meadow trees and bushes, the burned lava set (ember pieces carry aEm = 1)
+  for (const n of ['tree_oak', 'tree_apple', 'tree_pine', 'tree_birch', 'bush_leafy', 'bush_berry', 'bush_flower',
+    'tree_burnt_a', 'tree_burnt_b', 'tree_burnt_pine', 'shrub_burnt', 'rock_ember']) G[n] = extractTree(TG, n);
+  for (const n of ['obsidian', 'ash_tuft']) G[n] = extractProp(TG, n, { ao: false });
+  for (const n of ['volcano_a', 'volcano_b']) G[n] = extractTree(LG, n);   // v8 lava scenery (blender/world_lava.py)
   prog(0.7);
 
   // ---- slab: Blender sides + a flat clay top made here
   const statics = [];
+  const slabParts = [];
   {
-    const parts = [];
     slabGL.scene.updateMatrixWorld(true);
     slabGL.scene.traverse(o => {
       if (!o.isMesh) return;
@@ -396,16 +502,75 @@ export async function buildWorld(scene, renderer, onProgress) {
         c[i * 3] = col.r * n; c[i * 3 + 1] = col.g * n; c[i * 3 + 2] = col.b * n;
       }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-      parts.push(boxUV(slim(g), 1.4));
+      slabParts.push(boxUV(slim(g), 1.4));
     });
-    statics.push(...parts);
-
-    const top = new THREE.PlaneGeometry(2 * HX, 2 * HZ, 112, 84);
+  }
+  // the lawn (meadow) / volcanic ash (lava) top: one vertex-coloured plane with two colour sets; lava cracks glow in its shader
+  const topU = { uLava: { value: 0 }, uTime: V.uTime, uNightL: { value: 0 }, tAsh: { value: TX.ash }, tAshN: { value: TX.ashN } };
+  const topMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, normalMap: fp, normalScale: new THREE.Vector2(0.55, 0.55) });
+  topMat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, topU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWxz;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWxz = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+if (uLava > 0.001) {                                        // v8: real burned-ground detail (CC0 photo texture) on the ash
+  float ad = texture2D(tAsh, vWxz * 0.3).r;
+  diffuseColor.rgb *= mix(1.0, 0.45 + 1.25 * ad, uLava * 0.85);
+}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (uLava > 0.001) {
+  vec3 tn = texture2D(tAshN, vWxz * 0.3).xyz * 2.0 - 1.0;
+  vec3 wn = normalize(vec3(tn.x * 0.9, tn.z, -tn.y * 0.9));
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(wn, 0.0)).xyz), uLava * 0.75));
+}`).replace('#include <common>', `#include <common>
+uniform float uLava, uTime, uNightL; uniform sampler2D tAsh, tAshN; varying vec2 vWxz;
+vec2 lh2(vec2 p) { p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+float lvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lh2(i).x, lh2(i + vec2(1, 0)).x, f.x), mix(lh2(i + vec2(0, 1)).x, lh2(i + vec2(1, 1)).x, f.x), f.y); }
+// distance to the nearest voronoi cell border (cracked basalt plates)
+float vedge(vec2 p) {
+  vec2 n = floor(p), f = fract(p), mg = vec2(0.0), mr = vec2(0.0); float md = 8.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 g = vec2(float(i), float(j)), o = lh2(n + g), r = g + o - f; float d = dot(r, r);
+    if (d < md) { md = d; mr = r; mg = g; }
+  }
+  md = 8.0;
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    vec2 g = mg + vec2(float(i), float(j)), o = lh2(n + g), r = g + o - f;
+    if (dot(mr - r, mr - r) > 0.00001) md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+  }
+  return md;
+}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (uLava > 0.001) {
+  vec2 wp = vWxz + vec2(lvn(vWxz * 1.3) - 0.5, lvn(vWxz * 1.3 + 9.0) - 0.5) * 0.45;
+  float e = vedge(wp * 0.62);
+  float big = lvn(vWxz * 0.3 + 3.0);
+  // hot cracks out in the border band; on the field only a few faint, thin ones (enemies must stay readable)
+  float field = max(abs(vWxz.x) / ${(HX - 1.4).toFixed(2)}, abs(vWxz.y) / ${(HZ - 1.3).toFixed(2)});
+  float rim = smoothstep(0.86, 1.0, field);
+  float zone = mix(0.35 * smoothstep(0.55, 0.75, big), 1.0 * smoothstep(0.3, 0.55, big), rim);
+  float w = 0.02 + 0.03 * rim;
+  float crack = (1.0 - smoothstep(0.0, w, e)) * zone;
+  float halo = (1.0 - smoothstep(0.0, w * 3.0, e)) * zone;
+  float pulse = 0.78 + 0.22 * sin(uTime * 1.3 + big * 14.0 + vWxz.x * 0.7);
+  diffuseColor.rgb *= 1.0 - 0.6 * halo * uLava;
+  totalEmissiveRadiance += (vec3(1.0, 0.34, 0.05) * crack * 1.7 + vec3(0.8, 0.14, 0.02) * halo * 0.12) * pulse * uLava * (0.8 + 0.5 * uNightL);
+  // smouldering ember patches
+  float pat = smoothstep(0.74, 0.86, lvn(vWxz * 0.9 + 17.0)) * smoothstep(0.9, 1.02, field);
+  totalEmissiveRadiance += vec3(0.8, 0.2, 0.03) * pat * (0.35 + 0.25 * sin(uTime * 2.1 + vWxz.y * 3.0)) * uLava;
+}`);
+    moodHook(sh);
+  };
+  topMat.customProgramCacheKey = () => 'bonestomp-top';
+  let topMesh;
+  {
+    const top = new THREE.PlaneGeometry(2 * HX, 2 * HZ, 140, 112);
     top.rotateX(-Math.PI / 2);
     const p = top.attributes.position, hx = HX - LIP + 0.03, hz = HZ - LIP + 0.03, r = RC - LIP + 0.03;
-    const c = new Float32Array(p.count * 3);
+    const c = new Float32Array(p.count * 3), cl = new Float32Array(p.count * 3);
     // v4: richer, slightly deeper greens; the play area is a calm mown lawn with soft stripes
     const base = teal(new THREE.Color(0x6aae3e)), light = teal(new THREE.Color(0x7dbf4a)), dark = teal(new THREE.Color(0x559633)), tmp = new THREE.Color();
+    // v8 lava: charcoal ash, lighter ash drifts, scorched reddish earth toward the borders
+    const ash = new THREE.Color(0x2c2a2a), ashL = new THREE.Color(0x4c4848), ashD = new THREE.Color(0x181617), burnt = new THREE.Color(0x33201a);
     for (let i = 0; i < p.count; i++) {
       let x = p.getX(i), z = p.getZ(i);
       x = Math.max(-hx, Math.min(hx, x)); z = Math.max(-hz, Math.min(hz, z));
@@ -414,73 +579,127 @@ export async function buildWorld(scene, renderer, onProgress) {
       const edge = !inRoundRect(x, z, hx - 0.05, hz - 0.05, r);
       p.setXYZ(i, x, edge ? -0.004 : 0.0, z);
       const n = fbm(x * 0.35 + 3, z * 0.35 + 7), n2 = vnoise(x * 1.6, z * 1.6);
-      const lawn = (1 - smooth(5.6, 6.6, Math.abs(x))) * (1 - smooth(-4.6, -5.4, z)) * (1 - smooth(4.6, 5.1, z));
+      const lawn = (1 - smooth(PLAY.x1 - 0.6, PLAY.x1 + 0.6, Math.abs(x))) * (1 - smooth(PLAY.z0 + 0.4, PLAY.z0 - 0.4, z)) * (1 - smooth(PLAY.z1 - 0.2, PLAY.z1 + 0.4, z));
       tmp.copy(base).lerp(light, smooth(0.5, 0.75, n) * (0.85 - 0.45 * lawn)).lerp(dark, smooth(0.45, 0.2, n) * (0.7 - 0.35 * lawn));
       const stripe = smooth(-0.25, 0.25, Math.sin((x + 0.5) * Math.PI / 1.1));   // mower stripes along z
       tmp.multiplyScalar((0.96 + 0.08 * n2) * (1 + lawn * (0.045 * stripe - 0.02)));
       c[i * 3] = tmp.r; c[i * 3 + 1] = tmp.g; c[i * 3 + 2] = tmp.b;
+      const n3 = fbm(x * 0.6 + 21, z * 0.6 + 4);
+      tmp.copy(ash).lerp(ashL, smooth(0.5, 0.78, n3) * (0.55 + 0.3 * lawn)).lerp(ashD, smooth(0.42, 0.18, n) * 0.8).lerp(burnt, (1 - lawn) * smooth(0.35, 0.65, n2) * 0.45);
+      tmp.multiplyScalar(0.92 + 0.16 * n2);
+      cl[i * 3] = tmp.r; cl[i * 3 + 1] = tmp.g; cl[i * 3 + 2] = tmp.b;
     }
     top.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    top.userData.lavaColor = cl;
     top.computeVertexNormals();
     boxUV(top, 2.2);
-    const topMesh = new THREE.Mesh(top, ground);
+    topMesh = new THREE.Mesh(top, topMat);
     topMesh.receiveShadow = true;
     root.add(topMesh);
   }
 
   // ---- static props (all merged into one draw call)
   const blockers = [];                     // circles where no grass grows: [x, z, r]
-  const swayParts = [];
+  const swayParts = [], swayLava = [];
   const put = (name, x, z, o = {}, rBlock = 0, into = statics) => {
     into.push(boxUV(placed(G[name].body, x, z, o), 0.9));
     if (rBlock) blockers.push([x, z, rBlock * (o.s || 1)]);
   };
-  // fence: back row and both sides
-  for (let k = 0; k < 7; k++) put('fence', -6 + 2 * k + rnd(-0.03, 0.03), -5.74 + rnd(-0.04, 0.04), { ry: rnd(-0.04, 0.04), tilt: 0.06, sy: rnd(0.92, 1.06) }, 0);
-  for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) put('fence', sx * 7.74, -4.55 + 2 * k, { ry: sx * Math.PI / 2 + rnd(-0.04, 0.04), tilt: 0.06, sy: rnd(0.92, 1.06) }, 0);
-  for (let x = -7; x <= 7; x += 1) blockers.push([x, -5.72, 0.25]);
-  for (const sx of [-1, 1]) for (let z = -5.5; z <= 2.5; z += 1) blockers.push([sx * 7.74, z, 0.25]);
-  // trees: back and side edges only
-  const trees = [['tree_lolly', -7.1, -5.25, 1.05], ['tree_cone', -4.3, -5.55, 0.82], ['tree_cloud', -0.7, -5.7, 0.8], ['tree_lolly', 2.6, -5.75, 0.82],
-    ['tree_cone', 5.15, -5.6, 0.95], ['tree_cloud', 7.15, -5.0, 0.95], ['tree_cloud', -7.45, -1.2, 0.78], ['tree_lolly', 7.45, 1.0, 0.72], ['tree_cone', -7.4, 2.2, 0.7]];
-  for (const [n, x, z, s] of trees) put(n, x, z, { s, ry: rnd(-0.6, 0.6), tilt: 0.05, tint: [rnd(0.94, 1.05), rnd(0.96, 1.04), rnd(0.92, 1.02)] }, 0.45, swayParts);
-  const bushes = [['bush_a', -5.7, -5.5, 1], ['bush_b', -2.6, -5.65, 1.1], ['bush_a', 1.0, -5.65, 0.9], ['bush_b', 3.9, -5.55, 1], ['bush_a', 6.3, -5.55, 0.85],
-    ['bush_b', -7.55, -3.3, 1], ['bush_a', 7.55, -2.6, 0.9], ['bush_b', 7.5, -0.6, 0.8], ['bush_a', -7.55, 0.6, 0.85], ['bush_b', 7.55, 2.6, 0.9], ['bush_a', -7.55, 3.25, 0.7],
-    // v5 front strip: a few small bushes toward the front corners (low, so they never hide anything)
-    ['bush_b', -6.75, 5.2, 0.62], ['bush_a', -4.2, 5.62, 0.5], ['bush_a', 4.35, 5.6, 0.52], ['bush_b', 6.8, 4.75, 0.6], ['bush_a', 7.35, 5.45, 0.45]];
-  for (const [n, x, z, s] of bushes) put(n, x, z, { s, ry: rnd(-3, 3), tilt: 0.05 }, 0.5, swayParts);
-  for (const [x, z, s] of [[-7.3, -0.15, 1], [6.9, -4.7, 0.9], [-3.3, -5.35, 0.8], [7.4, 1.85, 0.85], [-6.6, -4.4, 0.7], [1.8, -5.4, 0.75], [-5.4, 5.65, 0.6], [5.55, 5.25, 0.65]]) put('mushrooms', x, z, { s, ry: rnd(-3, 3) }, 0.25);
-  const lanterns = [[-7.15, 3.05], [6.6, -5.25]];
+  // fence: back row and both sides (v8: longer for the bigger slab)
+  const FX = HX - 0.26, FZ = HZ - 0.26, nBack = Math.round((2 * HX - 3) / 2);
+  for (let k = 0; k < nBack; k++) put('fence', -(nBack - 1) + 2 * k + rnd(-0.03, 0.03), -FZ + rnd(-0.04, 0.04), { ry: rnd(-0.04, 0.04), tilt: 0.06, sy: rnd(0.92, 1.06) }, 0);
+  for (const sx of [-1, 1]) for (let k = 0; k < 5; k++) put('fence', sx * FX, -FZ + 1.2 + 2 * k, { ry: sx * Math.PI / 2 + rnd(-0.04, 0.04), tilt: 0.06, sy: rnd(0.92, 1.06) }, 0);
+  for (let x = -nBack; x <= nBack; x += 1) blockers.push([x, -FZ, 0.25]);
+  for (const sx of [-1, 1]) for (let z = -FZ + 0.2; z <= -FZ + 10.2; z += 1) blockers.push([sx * FX, z, 0.25]);
+  // trees: back and side edges, a couple at the front corners (v8: four species from Blender, lava map: burned trees)
+  const trees = [['tree_oak', -9.15, -7.1, 1.15], ['tree_pine', -6.9, -7.45, 1.15], ['tree_apple', -4.6, -7.35, 1.05], ['tree_birch', -2.4, -7.5, 1.12],
+    ['tree_oak', -0.1, -7.55, 1.0], ['tree_pine', 2.2, -7.45, 1.2], ['tree_birch', 4.4, -7.5, 1.08], ['tree_apple', 6.6, -7.4, 1.1], ['tree_pine', 9.05, -6.9, 1.08],
+    ['tree_birch', -9.4, -4.3, 0.98], ['tree_oak', -9.45, -1.1, 0.92], ['tree_pine', -9.4, 2.4, 0.9], ['tree_apple', 9.45, -3.4, 0.95], ['tree_birch', 9.4, 0.2, 0.95], ['tree_oak', 9.45, 3.3, 0.88],
+    ['tree_pine', -9.3, 5.6, 0.72], ['tree_birch', 9.3, 6.2, 0.7]];
+  const BURNT = { tree_oak: 'tree_burnt_a', tree_apple: 'tree_burnt_b', tree_pine: 'tree_burnt_pine', tree_birch: 'tree_burnt_b' };
+  for (const [n, x, z, s] of trees) {
+    const ry = rnd(-0.6, 0.6), tint = [rnd(0.94, 1.05), rnd(0.96, 1.04), rnd(0.92, 1.02)];
+    put(n, x, z, { s, ry, tilt: 0.05, tint }, 0.45, swayParts);
+    put(BURNT[n], x, z, { s: s * (n === 'tree_birch' ? 0.95 : 1.05), ry: ry + rnd(-0.5, 0.5), tilt: 0.06 }, 0, swayLava);
+  }
+  const bushes = [['bush_leafy', -8.1, -7.35, 1], ['bush_berry', -5.75, -7.6, 1.05], ['bush_flower', -3.5, -7.6, 0.95], ['bush_leafy', -1.25, -7.7, 1], ['bush_berry', 1.1, -7.7, 0.95],
+    ['bush_flower', 3.3, -7.6, 1], ['bush_leafy', 5.5, -7.65, 0.95], ['bush_berry', 7.8, -7.45, 0.95],
+    ['bush_berry', -9.5, -5.8, 0.95], ['bush_flower', -9.55, -2.7, 0.9], ['bush_leafy', -9.55, 0.7, 0.9], ['bush_berry', -9.55, 4.0, 0.85],
+    ['bush_flower', 9.55, -5.2, 0.9], ['bush_leafy', 9.55, -1.6, 0.9], ['bush_berry', 9.55, 1.8, 0.85], ['bush_flower', 9.55, 4.7, 0.8],
+    // the front strip: a few low bushes (they never hide anything)
+    ['bush_leafy', -8.3, 7.25, 0.68], ['bush_flower', -5.4, 7.6, 0.55], ['bush_berry', -2.6, 7.65, 0.5], ['bush_leafy', 2.7, 7.65, 0.52], ['bush_flower', 5.5, 7.55, 0.55], ['bush_berry', 8.3, 7.15, 0.66]];
+  for (const [n, x, z, s] of bushes) {
+    put(n, x, z, { s, ry: rnd(-3, 3), tilt: 0.05 }, 0.5, swayParts);
+    put(R() < 0.55 ? 'shrub_burnt' : 'rock_ember', x, z, { s: s * rnd(0.95, 1.25), ry: rnd(-3, 3), tilt: 0.05 }, 0, swayLava);
+  }
+  for (const [x, z, s] of [[-9.2, 0.15, 1], [8.7, -5.9, 0.9], [-4.2, -6.9, 0.8], [9.25, 2.6, 0.85], [-8.4, -5.6, 0.7], [2.3, -6.95, 0.75], [-7.0, 7.4, 0.6], [7.0, 7.1, 0.65]]) put('mushrooms', x, z, { s, ry: rnd(-3, 3) }, 0.25);
+  const lanterns = [[-9.0, 3.4], [8.3, -6.85]];
   const glowGeos = [];
   for (const [x, z] of lanterns) {
     put('lantern', x, z, { ry: rnd(-0.3, 0.3) }, 0.2);
     glowGeos.push(placed(G.lantern.glow, x, z, {}));
   }
-  // v5 front strip: a little path of flat stepping stones from the front edge up to the castle gate
-  const pathStones = [[0.06, 5.06, 2.2, 0.3], [-0.1, 5.4, 2.05, -0.4], [0.08, 5.74, 1.85, 0.9]];
-  for (const [x, z, s, ry] of pathStones) put('pebble', x, z, { s, sy: 0.32, ry, y: -0.012, tint: [0.5, 0.48, 0.56] }, 0.24);
   blockers.push([HOARD.x, HOARD.z, HOARD.r + 0.08]);
-  blockers.push([-1.78, 5.56, 0.22], [1.8, 5.58, 0.22]);                       // path lanterns (placed further down)
+  blockers.push([9.2, 4.6, 0.22], [-9.25, -5.1, 0.22], [-4.4, 7.55, 0.22], [4.4, 7.55, 0.22]);   // extra lanterns (placed further down)
   const scareGeo = boxUV(placed(G.scarecrow.body, 0, 0, { ry: 0, s: 1 }), 0.9);   // shown by setUpgrades({scare})
+  let staticMesh, swayMesh, swayLavaMesh, slabMesh, swayMatRef;
+  const slabU = { uLava: topU.uLava, uTime: V.uTime, tCliff: { value: TX.cliff } };
+  const slabMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, normalMap: fp, normalScale: new THREE.Vector2(0.5, 0.5) });
+  slabMat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, slabU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp, vWn;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz; vWn = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLava, uTime; uniform sampler2D tCliff; varying vec3 vWp, vWn; float cliffL;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+cliffL = 0.5;
+if (uLava > 0.001) {
+  vec3 an = abs(normalize(vWn)); an = an * an; an /= an.x + an.y + an.z;
+  cliffL = texture2D(tCliff, vWp.zy * vec2(0.22, 0.42)).r * an.x + texture2D(tCliff, vWp.xy * vec2(0.22, 0.42)).r * an.z + texture2D(tCliff, vWp.xz * 0.25).r * an.y;
+  float cv = smoothstep(0.22, 0.72, cliffL);
+  vec3 rock = mix(vec3(0.02, 0.017, 0.019), vec3(0.24, 0.19, 0.17), cv * cv);
+  float k = 0.75 + 0.25 * smoothstep(0.02, -0.3, vWp.y);   // the rolled rim on top turns to basalt too
+  diffuseColor.rgb = mix(diffuseColor.rgb, rock, uLava * k);
+}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (uLava > 0.001) {
+  float hot = 1.0 - smoothstep(${SEA.toFixed(2)}, ${(SEA + 0.75).toFixed(2)}, vWp.y);
+  float vein = (1.0 - smoothstep(0.12, 0.24, cliffL)) * (1.0 - smoothstep(${(SEA + 0.2).toFixed(2)}, -0.3, vWp.y));
+  totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * (hot * hot * (1.0 + 0.3 * sin(uTime * 1.7 + vWp.x * 0.9 + vWp.z * 0.7)) + vein * 0.5) * uLava;
+}`);
+    moodHook(sh);
+  };
+  slabMat.customProgramCacheKey = () => 'bonestomp-slab8';
+  const swayU = { uEmber: { value: 0 } };
   {
+    // v8: the slab sides are their own mesh: on the lava map they become layered basalt cliffs (triplanar CC0 rock
+    // texture) glowing hot where they meet the lava sea
+    slabMesh = new THREE.Mesh(mergeGeometries(slabParts), slabMat);
+    slabMesh.castShadow = slabMesh.receiveShadow = true;
+    root.add(slabMesh);
     const merged = mergeGeometries(statics);
-    const mesh = new THREE.Mesh(merged, clay);
-    mesh.castShadow = mesh.receiveShadow = true;
-    root.add(mesh);
-    // trees and bushes sway gently (vertex shader on world-space positions)
-    const swayMat = clay.clone();
+    staticMesh = new THREE.Mesh(merged, clay);
+    staticMesh.castShadow = staticMesh.receiveShadow = true;
+    root.add(staticMesh);
+    // trees and bushes sway gently (vertex shader on world-space positions); lava: ember pieces glow (aEm)
+    const swayMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, normalMap: fp, normalScale: new THREE.Vector2(0.5, 0.5) });
     swayMat.onBeforeCompile = sh => {
-      sh.uniforms.uTime = V.uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.uniforms.uTime = V.uTime; sh.uniforms.uEmber = swayU.uEmber;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; attribute float aEm; varying float vEm;').replace('#include <begin_vertex>', `#include <begin_vertex>
 float swk = smoothstep(0.25, 2.6, position.y); swk *= swk;
 float swo = sin(uTime * 1.3 + position.x * 0.6 + position.z * 0.4) * 0.06 + sin(uTime * 2.2 + position.x * 1.7 + position.y * 2.0) * 0.012;
-transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
+transformed.x += swo * swk; transformed.z += swo * swk * 0.35;
+vEm = aEm * (0.7 + 0.3 * sin(uTime * 3.1 + position.x * 5.0 + position.y * 7.0));`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uEmber; varying float vEm;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vEm * uEmber;');
       moodHook(sh);
     };
-    swayMat.customProgramCacheKey = () => 'bonestomp-sway';
-    const sway = new THREE.Mesh(mergeGeometries(swayParts), swayMat);
-    sway.castShadow = sway.receiveShadow = true;
-    root.add(sway);
+    swayMat.customProgramCacheKey = () => 'bonestomp-sway8';
+    swayMatRef = swayMat;
+    swayMesh = new THREE.Mesh(mergeGeometries(swayParts), swayMat);
+    swayMesh.castShadow = swayMesh.receiveShadow = true;
+    root.add(swayMesh);
+    swayLavaMesh = new THREE.Mesh(mergeGeometries(swayLava), swayMat);
+    swayLavaMesh.castShadow = swayLavaMesh.receiveShadow = true; swayLavaMesh.visible = false;
+    root.add(swayLavaMesh);
   }
   const glowMesh = new THREE.Mesh(mergeGeometries(glowGeos), glowMat);
   root.add(glowMesh);
@@ -498,14 +717,15 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
     root.add(s); halos.push(s);
   }
 
-  // ---- graves
+  // ---- graves (v8: a ring round the castle, each facing it; the stone stands on the outside)
   const stoneKinds = [['tomb_round', 0.42], ['tomb_cross', 0.36], ['tomb_obelisk', 0.3], ['tomb_cracked', 0.42], ['tomb_heart', 0.5]];
   const stoneGeo = stoneKinds.map(([n]) => boxUV(G[n].body.clone(), 0.9));
   const moundGeo = boxUV(G.mound.body.clone(), 0.9);
   const ordered = orderGraves(GRAVE_XZ);
   const graves = ordered.map(([x, z], i) => {
-    const kind = [0, 1, 3, 2, 4, 0, 1, 4, 3, 0, 2, 1, 4, 3][i];
-    const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.visible = false;
+    const kind = [0, 1, 3, 2, 4, 0, 1, 4, 3, 0, 2, 1, 4, 3][i % 14];
+    const face = Math.atan2(HOARD.x - x, HOARD.z - z) + rnd(-0.22, 0.22);      // local +z (the mound side) toward the castle
+    const grp = new THREE.Group(); grp.position.set(x, 0, z); grp.rotation.y = face; grp.visible = false;
     const pivot = new THREE.Group(); pivot.position.set(rnd(-0.05, 0.05), 0, -STONE_BACK);
     pivot.rotation.set(rnd(-0.06, 0.03), rnd(-0.3, 0.3), rnd(-0.07, 0.07));
     const stone = new THREE.Mesh(stoneGeo[kind], clay);
@@ -517,8 +737,10 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
     mound.castShadow = mound.receiveShadow = true;
     grp.add(pivot, mound);
     root.add(grp);
-    blockers.push([x, z, 0.5], [x + pivot.position.x, z - STONE_BACK, 0.48]);
-    return { x, z, mesh: grp, stone: { x: x + pivot.position.x, z: z - STONE_BACK, r: stoneKinds[kind][1] * STONE_S }, _pivot: pivot, _mound: mound, _moundS: mound.scale.clone(), _pop: -1, _shake: -1, _shakeK: 1 };
+    const cs = Math.cos(face), sn = Math.sin(face), px = pivot.position.x, pz = pivot.position.z;
+    const sx = x + px * cs + pz * sn, sz = z - px * sn + pz * cs;
+    blockers.push([x, z, 0.5], [sx, sz, 0.48]);
+    return { x, z, mesh: grp, face, stone: { x: sx, z: sz, r: stoneKinds[kind][1] * STONE_S }, _pivot: pivot, _mound: mound, _moundS: mound.scale.clone(), _pop: -1, _shake: -1, _shakeK: 1 };
   });
   prog(0.84);
 
@@ -529,8 +751,8 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
     return true;
   };
   // v4 "clean": the play field (where enemies walk) is a calm mown lawn; flowers, pebbles and tall tufts stay at the borders
-  // v5: the lawn reaches down to the hoard (enemies walk there now); the front strip beyond it is the lush border
-  const inPlay = (x, z, pad = 0) => Math.abs(x) < 6.3 + pad && z > -4.6 - pad && (z < 4.7 + pad || Math.hypot(x - HOARD.x, z - HOARD.z) < 2.5 + pad);
+  // v8: the play field is the whole inner rectangle round the castle
+  const inPlay = (x, z, pad = 0) => Math.abs(x) < PLAY.x1 - 0.3 + pad && z > PLAY.z0 + 0.1 - pad && z < PLAY.z1 - 0.1 + pad;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), col = new THREE.Color();
   const tintGrass = g => {                // darker base, lighter rounded tips
     const p = g.attributes.position, c = g.attributes.color;
@@ -538,22 +760,25 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
     return boxUV(g, 0.35);
   };
   const GRASS = ['#6aae3d', '#78bb45', '#82c24b', '#8fcb54', '#5fa337', '#73b742'].map(h => teal(new THREE.Color(h)));   // v4: deeper, v5: a bit teal
-  const nTufts = PHONE ? 2000 : 3000;
+  const ASHG = ['#3a3533', '#2e2a29', '#45403c', '#353030', '#4d4540', '#2a2524'].map(h => new THREE.Color(h));         // v8 lava: dry ashy tufts
+  const nTufts = PHONE ? 2400 : 3600;
   const spots = [];
   for (let tries = 0; spots.length < nTufts && tries < nTufts * 6; tries++) {
     const x = rnd(-HX, HX), z = rnd(-HZ, HZ);
-    const edge = Math.max(smooth(5.2, 7.2, Math.abs(x)), smooth(-3.6, -5.4, z), smooth(4.7, 5.3, z));
+    const edge = Math.max(smooth(PLAY.x1 - 1.4, PLAY.x1 + 0.6, Math.abs(x)), smooth(PLAY.z0 + 1.2, PLAY.z0 - 0.6, z), smooth(PLAY.z1 - 0.2, PLAY.z1 + 0.5, z));
     let dens = (0.12 + 0.88 * smooth(0.38, 0.66, fbm(x * 0.5 + 11, z * 0.5 + 2))) * (0.55 + 0.45 * edge) + 0.35 * edge;
     if (inPlay(x, z)) dens *= 0.075;
     if (R() > dens || !free(x, z)) continue;
     spots.push([x, z]);
   }
   const tuftKinds = ['tuft_a', 'tuft_b', 'tuft_c'].map(n => tintGrass(G[n].body.clone()));
+  const ashTuft = tintGrass(G.ash_tuft.body.clone());
   const buckets = [[], [], []];
   for (const s of spots) buckets[R() < 0.45 ? 0 : R() < 0.6 || inPlay(s[0], s[1]) ? 1 : 2].push(s);
-  const vegMeshes = [];
+  const vegMeshes = [], tuftMeshes = [], flowerMeshes = [];
   buckets.forEach((list, k) => {
     const im = new THREE.InstancedMesh(tuftKinds[k], veg, list.length);
+    const lavaCols = new Float32Array(list.length * 3);
     list.forEach(([x, z], i) => {
       const s = rnd(1.05, 1.65) * (k === 2 ? 1.25 : 1);
       q.setFromEuler(e.set(rnd(-0.12, 0.12), rnd(0, 6.28), rnd(-0.12, 0.12)));
@@ -563,24 +788,31 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
       im.setMatrixAt(i, m4);
       const n = fbm(x * 0.35 + 3, z * 0.35 + 7);
       im.setColorAt(i, col.copy(pick(GRASS)).lerp(GRASS[3], smooth(0.55, 0.8, n) * 0.5).multiplyScalar(play < 1 ? rnd(1.0, 1.05) : rnd(0.94, 1.06)));
+      col.copy(pick(ASHG)).multiplyScalar(rnd(0.85, 1.15));
+      if (R() < 0.035 && play === 1) col.setRGB(0.32, 0.1, 0.03);           // a few smouldering tufts
+      col.toArray(lavaCols, i * 3);
     });
     im.receiveShadow = true;
     im.frustumCulled = false;
-    root.add(im); vegMeshes.push(im);
+    im.userData.lavaColor = lavaCols;
+    if (k === 0) im.userData.lavaGeo = ashTuft;
+    root.add(im); vegMeshes.push(im); tuftMeshes.push(im);
   });
   // flowers: little clumps
   const flowerKinds = ['flower_daisy', 'flower_tulip', 'flower_sun'].map(n => boxUV(G[n].body.clone(), 0.35));
   const fl = [[], [], []];
-  for (let c = 0; c < 34; c++) {
+  for (let c = 0; c < 44; c++) {
     let cx, cz, t = 0;
-    do { cx = rnd(-7.6, 7.6); cz = R() < 0.5 ? rnd(-5.6, 3.3) : (R() < 0.5 ? rnd(-5.6, -4.2) : rnd(-5.6, 3.3)); t++; } while ((!free(cx, cz, 0.05) || inPlay(cx, cz, 0.2)) && t < 40);
+    do { cx = rnd(-HX + 0.4, HX - 0.4); cz = rnd(-HZ + 0.4, HZ - 0.3); t++; } while ((!free(cx, cz, 0.05) || inPlay(cx, cz, 0.2)) && t < 40);
     if (inPlay(cx, cz, 0.2)) continue;
     const k = c % 3, n = 3 + (R() * 5 | 0);
     for (let i = 0; i < n; i++) { const x = cx + rnd(-0.35, 0.35), z = cz + rnd(-0.3, 0.3); if (free(x, z) && !inPlay(x, z)) fl[k].push([x, z]); }
   }
-  // v5 front strip: a border of flower clumps along the front edge (the path in the middle stays free)
-  for (const [x, z] of [[-7.4, 4.0], [-6.0, 5.72], [-4.9, 5.55], [-3.2, 5.78], [-2.1, 5.6], [-0.95, 5.8], [1.0, 5.78], [2.05, 5.58], [3.15, 5.8], [5.0, 5.7], [6.1, 5.78], [7.3, 3.9], [7.05, 4.25]])
-    for (let i = 0; i < 5; i++) { const fx = x + rnd(-0.35, 0.35), fz = Math.min(5.85, z + rnd(-0.18, 0.15)); if (free(fx, fz)) fl[(((i + (x * 3 | 0)) % 3) + 3) % 3].push([fx, fz]); }
+  // the front strip: a border of flower clumps along the front edge
+  for (let x = -9.2; x <= 9.3; x += 1.15) {
+    const z = HZ - 0.55 + rnd(-0.2, 0.15);
+    for (let i = 0; i < 4; i++) { const fx = x + rnd(-0.4, 0.4), fz = Math.min(HZ - 0.3, z + rnd(-0.18, 0.15)); if (free(fx, fz) && !inPlay(fx, fz)) fl[(((i + (x * 3 | 0)) % 3) + 3) % 3].push([fx, fz]); }
+  }
   fl.forEach((list, k) => {
     const im = new THREE.InstancedMesh(flowerKinds[k], veg, list.length);
     list.forEach(([x, z], i) => {
@@ -590,21 +822,50 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
       im.setColorAt(i, col.setScalar(rnd(0.95, 1.08)));
     });
     im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
-    root.add(im); vegMeshes.push(im);
+    root.add(im); vegMeshes.push(im); flowerMeshes.push(im);
   });
+  // v8 lava: obsidian shards and glowing coals where the flowers were (hidden on the meadow)
+  const lavaDecor = [];
+  {
+    const shards = [...fl[0], ...fl[2]].filter((_, i) => i % 2 === 0), coalsP = fl[1].filter((_, i) => i % 2 === 0).concat(fl[0].filter((_, i) => i % 5 === 1));
+    const ob = new THREE.InstancedMesh(boxUV(G.obsidian.body.clone(), 0.3), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.1, envMapIntensity: 1.6 }), shards.length);
+    shards.forEach(([x, z], i) => {
+      const s = rnd(1.0, 1.8);
+      q.setFromEuler(e.set(rnd(-0.2, 0.2), rnd(0, 6.28), rnd(-0.2, 0.2))); m4.compose(pv.set(x, 0, z), q, sv.set(s, s * rnd(0.8, 1.3), s)); ob.setMatrixAt(i, m4);
+      ob.setColorAt(i, col.setScalar(rnd(0.8, 1.3)));
+    });
+    ob.castShadow = true; ob.receiveShadow = true; ob.frustumCulled = false; ob.visible = false;
+    const coalMat = new THREE.MeshStandardMaterial({ color: 0x3a1a10, emissive: 0xff5a12, emissiveIntensity: 1.6, roughness: 0.8 });
+    const coalGeo = new THREE.IcosahedronGeometry(0.06, 1); coalGeo.scale(1, 0.55, 1);
+    const coal = new THREE.InstancedMesh(coalGeo, coalMat, coalsP.length);
+    coalsP.forEach(([x, z], i) => {
+      const s = rnd(0.7, 1.5);
+      q.setFromEuler(e.set(0, rnd(0, 6.28), 0)); m4.compose(pv.set(x, 0.01, z), q, sv.set(s, s, s)); coal.setMatrixAt(i, m4);
+      coal.setColorAt(i, col.setScalar(rnd(0.6, 1.4)));
+    });
+    coal.frustumCulled = false; coal.visible = false;
+    root.add(ob, coal); lavaDecor.push(ob, coal);
+    lavaDecor.coalMat = coalMat;
+  }
   // meadow pebbles
+  let pebbleMesh;
   {
     const geo = boxUV(G.pebble.body.clone(), 0.3), list = [];
-    for (let i = 0; i < 400 && list.length < 70; i++) { const x = rnd(-7.6, 7.6), z = rnd(-5.6, 5.8); if (free(x, z, 0.05) && !inPlay(x, z, 0.1)) list.push([x, z]); }
+    for (let i = 0; i < 600 && list.length < 100; i++) { const x = rnd(-HX + 0.4, HX - 0.4), z = rnd(-HZ + 0.4, HZ - 0.2); if (free(x, z, 0.05) && !inPlay(x, z, 0.1)) list.push([x, z]); }
     const im = new THREE.InstancedMesh(geo, clay, list.length);
     const tints = ['#d9d3e8', '#efe6d4', '#c9c4dd', '#f6f1e6', '#e2cdb8'].map(h => new THREE.Color(h));
+    const lavaT = ['#3a3438', '#2a2629', '#4a3f3c', '#332c2e', '#5a2a1c'].map(h => new THREE.Color(h));
+    const lc = new Float32Array(list.length * 3);
     list.forEach(([x, z], i) => {
       const s = rnd(0.6, 1.5);
       q.setFromEuler(e.set(0, rnd(0, 6.28), 0)); m4.compose(pv.set(x, 0, z), q, sv.set(s, s * rnd(0.7, 1.1), s)); im.setMatrixAt(i, m4);
       im.setColorAt(i, col.copy(pick(tints)));
+      pick(lavaT).toArray(lc, i * 3);
     });
+    im.userData.lavaColor = lc;
     im.castShadow = im.receiveShadow = true;
     root.add(im);
+    pebbleMesh = im;
   }
   prog(0.92);
 
@@ -631,7 +892,7 @@ transformed.x += swo * swk; transformed.z += swo * swk * 0.35;`);
   {
     const pos = new Float32Array(FF * 3), seed = new Float32Array(FF * 3);
     for (let i = 0; i < FF; i++) {
-      pos.set([rnd(-7.5, 7.5), rnd(0.2, 1.4), rnd(-5.8, 5.5)], i * 3);
+      pos.set([rnd(-HX + 0.5, HX - 0.5), rnd(0.2, 1.4), rnd(-HZ + 0.2, HZ - 0.5)], i * 3);
       seed.set([R(), R(), R()], i * 3);
     }
     ffGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -791,7 +1052,7 @@ void main() { float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0
   for (const [, x, z, s] of trees) aoList.push([x, z, 1.9 * s]);
   for (const [, x, z, s] of bushes) aoList.push([x, z, 1.25 * s]);
   for (const [x, z] of lanterns) aoList.push([x, z, 0.5]);
-  const aoHoard = aoList.push([HOARD.x, HOARD.z - 0.02, 2.5]) - 1;                                // v7: soft contact shadow under the castle
+  const aoHoard = aoList.push([HOARD.x, HOARD.z - 0.02, 2.5 * CASTLE_S]) - 1;                                // v7: soft contact shadow under the castle
   const aoBase = aoList.length;
   for (const g of graves) aoList.push([g.stone.x, g.stone.z + 0.05, 1.25]);
   const aoMesh = new THREE.InstancedMesh(flatQuad(1), new THREE.MeshBasicMaterial({ color: 0x15401a, alphaMap: blobTex, opacity: 0.5, ...decalProps }), aoList.length);
@@ -905,12 +1166,12 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   const lavaBits = makeBits(blobGeo(0.1), lavaMat, 60, { shadow: true });
   const coins = makeBits(new THREE.CylinderGeometry(0.075, 0.075, 0.025, 14), coinMat, 30, { shadow: true });
 
-  // ---- cracks: decal pool on the 16 x 12 grid + raised clay shards
-  const crkData = new Uint8Array(16 * 12);
-  const crkTexData = new THREE.DataTexture(crkData, 16, 12, THREE.RedFormat, THREE.UnsignedByteType);
+  // ---- cracks: decal pool on the W x D grid (1 x 1 cells, same as ground.js) + raised clay shards
+  const crkData = new Uint8Array(W * D);
+  const crkTexData = new THREE.DataTexture(crkData, W, D, THREE.RedFormat, THREE.UnsignedByteType);
   crkTexData.magFilter = crkTexData.minFilter = THREE.LinearFilter; crkTexData.needsUpdate = true;
   V.uCrk.value = crkTexData;
-  const NCELL = 16 * 12;
+  const NCELL = W * D;
   const crackGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const aCrack = new THREE.InstancedBufferAttribute(new Float32Array(NCELL * 4), 4).setUsage(THREE.DynamicDrawUsage);
   crackGeo.setAttribute('aCrack', aCrack);
@@ -934,7 +1195,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   root.add(shardMesh);
   let shardNext = 0;
   const cells = new Map();          // cell index -> state
-  const cellIdx = (x, z) => Math.max(0, Math.min(15, Math.floor(x + 8))) + 16 * Math.max(0, Math.min(11, Math.floor(z + 6)));
+  const cellIdx = (x, z) => Math.max(0, Math.min(W - 1, Math.floor(x + HX))) + W * Math.max(0, Math.min(D - 1, Math.floor(z + HZ)));
   function crack(x, z, k) {
     k = clamp01(k || 0);
     const i = cellIdx(x, z);
@@ -942,7 +1203,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     if (!c) {
       if (k <= 0) return;
       const rs = mulberry32(i * 977 + 13);
-      c = { i, x: (i % 16) - 7.5, z: Math.floor(i / 16) - 5.5, k: 0, cur: 0, pop: 1, var: rs() * 4 | 0, rot: rs() * 6.283, ox: (rs() - 0.5) * 0.2, oz: (rs() - 0.5) * 0.2, shards: [], rs };
+      c = { i, x: (i % W) - HX + 0.5, z: Math.floor(i / W) - HZ + 0.5, k: 0, cur: 0, pop: 1, var: rs() * 4 | 0, rot: rs() * 6.283, ox: (rs() - 0.5) * 0.2, oz: (rs() - 0.5) * 0.2, shards: [], rs };
       cells.set(i, c);
     }
     const before = c.k;
@@ -970,7 +1231,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       const row = c.k < 0.45 ? 0 : c.k < 0.85 ? 1 : 2;
       const vis = c.k > 0 ? Math.min(1, c.cur * 4) : c.cur * 3;
       const size = [1.05, 1.3, 1.5][row] * (1 + 0.25 * Math.sin(c.pop * Math.PI) * (1 - c.pop));
-      const glow = row === 2 ? smooth(0.85, 1, c.k) * (0.6 + 0.4 * Math.sin(T * 3 + c.i)) * (0.12 + 0.9 * night) : 0;
+      const glow = row === 2 ? smooth(0.85, 1, c.k) * (0.6 + 0.4 * Math.sin(T * 3 + c.i)) * Math.max(0.12 + 0.9 * night, 0.75 * lavaK) : 0;
       aCrack.setXYZW(c.i, c.var * 0.25, (2 - row) / 3, vis, glow);
       q.setFromAxisAngle(pv.set(0, 1, 0), c.rot);
       m4.compose(pv.set(c.x + c.ox, 0.006 + c.i * 0.00002, c.z + c.oz), q, sv.set(size, 1, size));
@@ -1492,7 +1753,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   // roofs, the flag and the pieces that break off are separate so they can fly. setDamage() swaps bodies under a
   // squash + dust burst while the newly broken pieces tumble away; collapse() sinks the castle into a rubble heap.
   const home = (() => {
-    const grp = new THREE.Group(); grp.name = 'castle'; grp.position.set(HOARD.x, 0, HOARD.z); root.add(grp);
+    const grp = new THREE.Group(); grp.name = 'castle'; grp.position.set(HOARD.x, 0, HOARD.z); grp.scale.setScalar(CASTLE_S); root.add(grp);
     const pivot = new THREE.Group(); grp.add(pivot);                  // squash / shake pivot at the base
     const glossM = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.22, normalMap: fp, normalScale: new THREE.Vector2(0.2, 0.2) });
     glossM.onBeforeCompile = moodHook; glossM.customProgramCacheKey = () => 'bonestomp-gloss';
@@ -1520,9 +1781,9 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     for (const b of [...brk1, ...brk2]) b.visible = false;
     const DOWN = CP.roof_fr_down, roofTilt = new THREE.Quaternion();
     // night: the keep window glows and casts a little warm light (the one point light the hoard used to have)
-    const lightH = new THREE.PointLight(0xffb850, 0, 3.4, 1.6); lightH.position.set(0, 0.95, 0.15); grp.add(lightH);
+    const lightH = new THREE.PointLight(0xffb850, 0, 3.4 * CASTLE_S, 1.6); lightH.position.set(0, 1.0, 0.32);   // keep window: front face z ~ +0.19, y ~ 1.0 grp.add(lightH);
     const haloH = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, color: 0xffc35a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    haloH.position.set(0, 0.92, 0.05); haloH.scale.setScalar(0.9); grp.add(haloH);
+    haloH.position.set(0, 1.0, 0.24); haloH.scale.setScalar(0.9); grp.add(haloH);
 
     // ---- debris: instanced stones, roof tiles and planks with simple physics (they keep their spin when they land)
     function makeChunks(P, mat, n) {
@@ -1578,7 +1839,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
         const b = tumblers[i]; b.t += dt;
         b.v.y -= 11 * dt; b.o.position.addScaledVector(b.v, dt);
         if (b.o.position.y < b.rest) {
-          if (b.v.y < -1.5) puffRing(grp.position.x + b.o.position.x, grp.position.z + b.o.position.z, 0.25, 4, null, 0.04);
+          if (b.v.y < -1.5) puffRing(grp.position.x + b.o.position.x * CASTLE_S, grp.position.z + b.o.position.z * CASTLE_S, 0.25, 4, null, 0.04);
           b.o.position.y = b.rest; b.v.y *= -0.28; b.v.x *= 0.5; b.v.z *= 0.5; b.w.multiplyScalar(0.45);
         }
         const wl = b.w.length();
@@ -1796,17 +2057,17 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     };
   })();
 
-  // ---- garden upgrades (v7: they guard the castle)
-  // Fence pickets on an arc of radius 2.1 and the thorn hedge on an arc of 1.6 around HOARD, over the back and both sides
-  // (angle a = 0 is straight behind the hoard, -z; +-2.57 rad reaches round to the front, which stays open as a gate).
-  const FENCE_R = 2.1, HEDGE_R = 1.6, ARC = 2.57, NSLOT = 13;
-  const fenceOrder = [6, 4, 8, 2, 10, 5, 7, 3, 9, 0, 1, 11, 12];   // back first, then the sides, the gate posts last
+  // ---- garden upgrades (v7: they guard the castle; v8: the castle is in the middle, so they ring it all round)
+  // Fence pickets on a full ring of radius 2.5 and the thorn hedge on a ring of 1.95 around HOARD (a = 0 is straight
+  // behind the castle, -z). Fence levels 1..3 fill in 5 / 10 / 15 slots spread evenly round the ring.
+  const FENCE_R = 2.5, HEDGE_R = 1.95, NSLOT = 15;     // v8: round the bigger castle
+  const fenceOrder = [0, 5, 10, 3, 8, 13, 1, 6, 11, 4, 9, 14, 2, 7, 12];   // three evenly spread groups of five
   const mkSlots = (geo, rad, jitter) => {
     const im = new THREE.InstancedMesh(geo, clay, NSLOT);
     im.castShadow = im.receiveShadow = true; im.frustumCulled = false;
-    const step = 2 * ARC * rad / (NSLOT - 1);
+    const step = 2 * Math.PI * rad / NSLOT;
     const sl = [...Array(NSLOT).keys()].map(i => {
-      const a = -ARC + 2 * ARC * i / (NSLOT - 1), rr = rad + r2(-jitter, jitter);
+      const a = 2 * Math.PI * i / NSLOT + r2(-0.03, 0.03), rr = rad + r2(-jitter, jitter);
       return { x: HOARD.x + Math.sin(a) * rr, z: HOARD.z - Math.cos(a) * rr, ry: Math.PI - a + r2(-0.04, 0.04), sx: step * 1.06, target: 0, s: 1, k: 0, t: 0 };   // +z of the model faces outward
     });
     sl.forEach((s, i) => { m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); });
@@ -1815,17 +2076,17 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   };
   const fence = mkSlots(ev(G.picket), FENCE_R, 0.02), hedge = mkSlots(ev(G.hedge), HEDGE_R, 0.03);
   const single = (geo, x, z, ry, s) => { const m = mesh(geo, clay); m.position.set(x, 0, z); m.rotation.y = ry; m.scale.setScalar(0.001); m.visible = false; root.add(m); return { m, s, target: 0, k: 0, t: 0 }; };
-  const SCARE = [HOARD.x - 1.3, HOARD.z + 0.02], GNOME = [HOARD.x + 1.28, HOARD.z + 0.08], SPRINK = [HOARD.x, HOARD.z + 1.22];
+  const SCARE = [HOARD.x - 1.62, HOARD.z + 0.02], GNOME = [HOARD.x + 1.6, HOARD.z + 0.08], SPRINK = [HOARD.x, HOARD.z + 1.55];
   const scareU = single(scareGeo, SCARE[0], SCARE[1], 0.45, 0.95);
   const sprinkU = single(ev(G.sprinkler), SPRINK[0], SPRINK[1], 0, 1.35);
   let gnomeH = null, sprayT = -1;
   const upg = { fence: 0, scare: false, thorns: 0, sprinkler: false, gnome: false };
   function setUpgrades(o = {}) {
     Object.assign(upg, o);
-    const fr = Math.max(0, Math.min(3, upg.fence | 0)), nf = [0, 5, 9, 13][fr];
+    const fr = Math.max(0, Math.min(3, upg.fence | 0)), nf = [0, 5, 10, 15][fr];
     fenceOrder.forEach((si, j) => { const s = fence.sl[si]; const tg = j < nf ? 1 : 0; if (tg && !s.target) s.t = -j * 0.06; s.target = tg; });
     const tr = Math.max(0, Math.min(2, upg.thorns | 0));
-    hedge.sl.forEach((s, i) => { const tg = tr >= 2 || (tr === 1 && i % 2 === 0) ? 1 : 0; if (tg && !s.target) s.t = -Math.abs(i - 6) * 0.05; s.target = tg; s.s = tr >= 2 ? 1.15 : 1; });
+    hedge.sl.forEach((s, i) => { const tg = tr >= 2 || (tr === 1 && i % 2 === 0) ? 1 : 0; if (tg && !s.target) s.t = -Math.min(i, NSLOT - i) * 0.05; s.target = tg; s.s = tr >= 2 ? 1.15 : 1; });
     scareU.target = upg.scare ? 1 : 0; sprinkU.target = upg.sprinkler ? 1 : 0;
     if (upg.gnome && !gnomeH) gnomeH = spawnProp('gnome', GNOME[0], GNOME[1], { ry: 2.3 });      // beside the hoard, facing out to the back right
     if (!upg.gnome && gnomeH) { gnomeH.remove(); gnomeH = null; }
@@ -1868,14 +2129,15 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     }
   }
   // splash impacts on a ring around the hoard (back, both back corners, front)
-  function sprinklerBurst() { if (!upg.sprinkler) return; sprayT = 0; for (const a of [0, -1.6, 1.6, Math.PI]) impact(HOARD.x + Math.sin(a) * 1.9, HOARD.z - Math.cos(a) * 1.9, 1.1, 0.5); }
+  function sprinklerBurst() { if (!upg.sprinkler) return; sprayT = 0; for (const a of [0, -1.6, 1.6, Math.PI]) impact(HOARD.x + Math.sin(a) * 2.3, HOARD.z - Math.cos(a) * 2.3, 1.1, 0.5); }
 
   // ---- extra lanterns (no point lights: emissive + halo only)
-  const extraLanterns = [[7.35, 3.25], [-7.4, -4.3], [-1.78, 5.56], [1.8, 5.58]];      // v5: two lanterns light the way to the castle
+  let extraLanternMesh = null;
+  const extraLanterns = [[9.2, 4.6], [-9.25, -5.1], [-4.4, 7.55], [4.4, 7.55]];      // v8: round the border (blockers pushed in the static props block)
   {
     const parts = [], glows = [];
     for (const [x, z] of extraLanterns) { parts.push(boxUV(placed(G.lantern.body, x, z, { s: 0.85 }), 0.9)); glows.push(placed(G.lantern.glow, x, z, { s: 0.85 })); }
-    const lm = new THREE.Mesh(mergeGeometries(parts), clay); lm.castShadow = lm.receiveShadow = true; root.add(lm);
+    const lm = new THREE.Mesh(mergeGeometries(parts), clay); lm.castShadow = lm.receiveShadow = true; root.add(lm); extraLanternMesh = lm;
     root.add(new THREE.Mesh(mergeGeometries(glows), glowMat));
     for (const [x, z] of extraLanterns) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, color: 0xffc46a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
@@ -1885,27 +2147,30 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
 
   // ---- sky decor: clay clouds, floating islets, a hot-air balloon
   const skyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, normalMap: fp, normalScale: new THREE.Vector2(0.3, 0.3), emissive: 0xdde6f5, emissiveIntensity: 0.04 });
-  const cloudDefs = [['cloud_a', -11.5, -1.5, -7, 1.5], ['cloud_b', 10.5, -1.0, -8.5, 1.4], ['cloud_c', 12.2, -2.2, -2.5, 1.3], ['cloud_a', -11.2, -3.0, 4, 1.2],
-    ['cloud_b', 4.5, -2.5, -13, 1.8], ['cloud_c', -4, -1.6, -13.5, 1.6], ['cloud_b', 7.8, -3.1, 7, 1.4], ['cloud_c', -8, -2.7, 6.5, 1.3], ['cloud_a', -4.6, -6.6, 7.6, 1.5]];
+  const cloudDefs = [['cloud_a', -14.4, -1.5, -9.1, 1.7], ['cloud_b', 13.1, -1.0, -11, 1.6], ['cloud_c', 15.2, -2.2, -3.2, 1.5], ['cloud_a', -14, -3.0, 5.2, 1.4],
+    ['cloud_b', 5.6, -2.5, -16.5, 2.0], ['cloud_c', -5, -1.6, -17, 1.8], ['cloud_b', 9.8, -3.4, 9.1, 1.6], ['cloud_c', -10, -3.0, 8.5, 1.5], ['cloud_a', -5.8, -7.6, 9.9, 1.7]];   // v8: pushed out for the bigger map
   const cloudKinds = ['cloud_a', 'cloud_b', 'cloud_c'];
   const cloudIM = cloudKinds.map(k => { const im = new THREE.InstancedMesh(boxUV(G[k].body.clone(), 1.6), skyMat, cloudDefs.filter(d => d[0] === k).length); im.frustumCulled = false; root.add(im); return im; });
   for (const im of cloudIM) for (let i = 0; i < im.count; i++) im.setColorAt(i, col.setRGB(0.8, 0.82, 0.86));   // v4: soft, not glaring white
-  const cloudSt = cloudDefs.map(([k, x, y, z, s]) => ({ im: cloudIM[cloudKinds.indexOf(k)], i: 0, x, y, z, s, ph: r2(0, 6.28), sp: r2(0.04, 0.08), ry: r2(-0.4, 0.4) }));
+  const cloudSt = cloudDefs.map(([k, x, y, z, s]) => ({ im: cloudIM[cloudKinds.indexOf(k)], i: 0, x, y, z, s, ph: r2(0, 6.28), sp: r2(0.04, 0.08), ry: r2(-0.4, 0.4),
+    // v8 lava map: only the back clouds stay, lifted high above the map as big smoke puffs; the rest would sit in the lava
+    yL: z < -8 ? r2(4.2, 6.2) : null, sL: s * 1.5 }));
   { const cnt = [0, 0, 0]; for (const c of cloudSt) c.i = cnt[cloudIM.indexOf(c.im)]++; }
-  const islets = [['islet_a', 11.2, -1.8, 1.2, 0.9], ['islet_b', -11.0, -2.4, -2.8, 0.9]].map(([k, x, y, z, s]) => {
+  const islets = [['islet_a', 13.8, -1.8, 1.5, 1.0], ['islet_b', -13.6, -2.4, -3.6, 1.0]].map(([k, x, y, z, s]) => {
     const m = new THREE.Mesh(boxUV(G[k].body.clone(), 0.9), clay); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = r2(0, 6.28);
     root.add(m); return { m, y, ph: r2(0, 6.28) };
   });
   const balloon = new THREE.Mesh(boxUV(G.balloon.body.clone(), 0.9), clay); balloon.scale.setScalar(1.0); root.add(balloon);
   function updateSky(dt) {
     for (const c of cloudSt) {
-      const x = c.x + Math.sin(T * c.sp + c.ph) * 1.2, y = c.y + Math.sin(T * 0.35 + c.ph) * 0.12;
+      const lv = lavaK > 0, cs = lv ? (c.yL === null ? 0 : c.sL) : c.s;
+      const x = c.x + Math.sin(T * c.sp + c.ph) * 1.2, y = (lv && c.yL !== null ? c.yL : c.y) + Math.sin(T * 0.35 + c.ph) * 0.12;
       q.setFromEuler(e.set(0, c.ry + Math.sin(T * 0.05 + c.ph) * 0.1, 0));
-      m4.compose(pv.set(x, y, c.z), q, sv.set(c.s, c.s * (1 + 0.02 * Math.sin(T * 0.8 + c.ph)), c.s)); c.im.setMatrixAt(c.i, m4);
+      m4.compose(pv.set(x, y, c.z - (lv ? 3 : 0)), q, sv.set(cs, cs * (1 + 0.02 * Math.sin(T * 0.8 + c.ph)), cs)); c.im.setMatrixAt(c.i, m4);
     }
     for (const im of cloudIM) im.instanceMatrix.needsUpdate = true;
     for (const is of islets) { is.m.position.y = is.y + Math.sin(T * 0.6 + is.ph) * 0.15; is.m.rotation.y += dt * 0.03; }
-    balloon.position.set(-6.2 + Math.sin(T * 0.03) * 1.8, -0.9 + Math.sin(T * 0.5) * 0.25, -12);
+    balloon.position.set(-7.8 + Math.sin(T * 0.03) * 1.8, -0.9 + Math.sin(T * 0.5) * 0.25, -15.5);
     balloon.rotation.set(Math.sin(T * 0.7) * 0.04, T * 0.1, Math.sin(T * 0.6) * 0.05);
   }
 
@@ -1929,7 +2194,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       }
       return [-hx + rc, hz];
     };
-    const TIP = [1.4, 3.4], H = 6.0, pos = [], colA = [];
+    const TIP = [1.75, 4.4], H = 7.2, pos = [], colA = [];
     const soil = teal(deepen(new THREE.Color('#cf7748'))).multiplyScalar(0.86), soilD = soil.clone().multiplyScalar(0.7);
     const rockA = deepen(new THREE.Color('#b08a74')), rockB = deepen(new THREE.Color('#9d8fb0')), rockC = deepen(new THREE.Color('#7e6a62')), tc = new THREE.Color();
     for (let k = 0; k <= K; k++) {
@@ -1958,7 +2223,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     const idx = [];
     for (let k = 0; k < K; k++) for (let i = 0; i < N; i++) {
       const j = (i + 1) % N, a = k * N + i, b = k * N + j, c = (k + 1) * N + j, d = (k + 1) * N + i;
-      idx.push(a, d, b, b, d, c);
+      idx.push(a, b, d, b, c, d);
     }
     const tip = (K + 1) * N;
     for (let i = 0; i < N; i++) idx.push(K * N + i, tip, K * N + (i + 1) % N);
@@ -2009,7 +2274,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       parts.push(boxUV(placed(G.pebble.body, p.x + n.x * 0.04, p.z + n.z * 0.04, { y: p.y, s, sy: r6(0.7, 1.1), ry: r6(0, 6), tilt: 1.2, tint: pick([[0.3, 0.26, 0.34], [0.36, 0.29, 0.25], [0.26, 0.23, 0.3]]) }), 0.3));
     }
     // the spring: a dark hole in the soil on the front face, framed by stones
-    const SX = -5.05, SY = -0.62, SZ = HZ - 0.02;
+    const SX = -6.3, SY = -0.62, SZ = HZ - 0.02;
     {
       const hole = new THREE.CircleGeometry(0.2, 14); hole.scale(1.25, 1, 1);
       const c = new Float32Array(hole.attributes.position.count * 3).fill(0.06); hole.setAttribute('color', new THREE.BufferAttribute(c, 3));
@@ -2028,7 +2293,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   }
   // ---- little rocks floating under the island (bob gently)
   const floaters = (() => {
-    const defs = [[7.4, -3.2, 6.6, 0.42], [-7.9, -2.6, 6.2, 0.34], [3.9, -4.6, 5.9, 0.28], [9.9, -2.0, 1.4, 0.38]];
+    const defs = [[9.3, -3.2, 8.7, 0.46], [-9.9, -2.6, 8.2, 0.38], [4.9, -5.2, 7.8, 0.3], [12.4, -2.0, 1.8, 0.42]];
     const g = boxUV(G.islet_a.body.clone(), 0.9 * 0.4);      // tiny grassy islets drifting near the island
     const im = new THREE.InstancedMesh(g, clay, defs.length); im.frustumCulled = false;
     const st = defs.map(([x, y, z, s], i) => { im.setColorAt(i, col.setScalar(r6(0.92, 1.04))); return { x, y, z, s, ph: r6(0, 6.28), rx: r6(-0.12, 0.12), ry: r6(0, 6), rz: r6(-0.12, 0.12) }; });
@@ -2036,7 +2301,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     return { im, st };
   })();
   // ---- the waterfall: a ribbon arcing out of the spring and falling away into mist below the island
-  const fallU = { uTime: V.uTime, uNight: { value: 0 } };
+  const fallU = { uTime: V.uTime, uNight: { value: 0 }, uLava: { value: 0 } };
   const fall = (() => {
     const [SX, SY, SZ] = world6.spring, SEG = 40, P = [], UV = [], I = [];
     for (let i = 0; i <= SEG; i++) {
@@ -2047,13 +2312,15 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     for (let i = 0; i < SEG; i++) { const a = i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
     const m = new THREE.ShaderMaterial({ uniforms: fallU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform float uTime, uNight; varying vec2 vUv;
+      vertexShader: 'varying vec2 vUv; varying float vY; void main(){ vUv = uv; vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uTime, uNight, uLava; varying vec2 vUv; varying float vY;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
+  if (uLava > 0.5 && vY < ${(SEA - 0.03).toFixed(2)}) discard;           // v8: pours into the lava sea
   float x = vUv.x, t = vUv.y;
-  float streak = n(vec2(x * 9.0, t * 6.0 - uTime * 2.6)) * 0.6 + n(vec2(x * 23.0, t * 14.0 - uTime * 4.2)) * 0.4;
+  float spd = 1.0 - 0.7 * uLava;                           // v8: lava flows slowly
+  float streak = n(vec2(x * 9.0, t * 6.0 - uTime * 2.6 * spd)) * 0.6 + n(vec2(x * 23.0, t * 14.0 - uTime * 4.2 * spd)) * 0.4;
   float edge = smoothstep(0.0, 0.16, x) * smoothstep(1.0, 0.84, x);
   float foam = smoothstep(0.62, 0.85, streak) + smoothstep(0.1, 0.0, t) * 0.8 + (1.0 - edge) * 0.25;
   vec3 deep = mix(vec3(0.33, 0.72, 0.86), vec3(0.18, 0.3, 0.6), uNight), lite = mix(vec3(0.86, 0.97, 1.0), vec3(0.55, 0.65, 0.95), uNight);
@@ -2062,6 +2329,17 @@ void main() {
   float mist = smoothstep(0.35, 0.75, t) * (1.0 - smoothstep(0.75, 1.0, t)) * n(vec2(x * 5.0, t * 4.0 - uTime * 0.8));
   float a = edge * (0.72 + 0.28 * foam) * fade + mist * 0.35 * smoothstep(0.0, 0.3, x) * smoothstep(1.0, 0.7, x);
   col = mix(col, lite, mist);
+  if (uLava > 0.001) {                                      // v8 lava fall: glowing orange-yellow with dark cooling crust, smoke below
+    float crust = smoothstep(0.5, 0.78, n(vec2(x * 5.0, t * 4.5 - uTime * 0.8)) * 0.7 + n(vec2(x * 13.0, t * 11.0 - uTime * 1.3)) * 0.3);
+    float heat = clamp(streak * 1.3 - 0.15 + smoothstep(0.12, 0.0, t) * 0.6 + (1.0 - edge) * 0.3, 0.0, 1.0);
+    vec3 hot = mix(vec3(1.0, 0.3, 0.03), vec3(1.9, 1.15, 0.42), heat * heat);
+    vec3 lc = mix(hot, vec3(0.2, 0.05, 0.03), crust * 0.8 * smoothstep(0.03, 0.2, t));
+    float sp = 1.0 - smoothstep(${SEA.toFixed(2)}, ${(SEA + 0.7).toFixed(2)}, vY);   // splashing into the lava sea: white-hot
+    lc = mix(lc, vec3(0.16, 0.12, 0.12), mist * 0.5 * (1.0 - sp));
+    lc += vec3(1.3, 0.6, 0.15) * sp * sp;
+    col = mix(col, lc, uLava);
+    a = mix(a, edge * 0.98 * (1.0 - smoothstep(0.92, 1.0, t)) + mist * 0.3 * smoothstep(0.0, 0.3, x) * smoothstep(1.0, 0.7, x), uLava);
+  }
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
 }` });
@@ -2115,19 +2393,19 @@ void main() {
   const fluffU = { uTime: V.uTime, uDay: { value: 1 }, uScale: ptScale, uWind: V.uWind };
   const fluff = (() => {
     const g = new THREE.BufferGeometry(), pos = new Float32Array(NF * 3), sd = new Float32Array(NF * 2);
-    for (let i = 0; i < NF; i++) { pos.set([r6(-10, 10), r6(0.4, 2.6), r6(-6.5, 5.5)], i * 3); sd.set([R6(), R6()], i * 2); }
+    for (let i = 0; i < NF; i++) { pos.set([r6(-12.5, 12.5), r6(0.4, 2.6), r6(-HZ - 0.5, HZ - 0.5)], i * 3); sd.set([R6(), R6()], i * 2); }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(sd, 2));
     const m = new THREE.ShaderMaterial({ uniforms: fluffU, transparent: true, depthWrite: false,
       vertexShader: `attribute vec2 seed; uniform float uTime, uDay, uScale, uWind; varying float vA; varying float vR;
 void main() {
   vec3 p = position;
-  p.x = mod(p.x + uTime * (0.22 + 0.18 * seed.x) * (0.6 + 0.4 * uWind) + 10.0, 20.0) - 10.0;
+  p.x = mod(p.x + uTime * (0.22 + 0.18 * seed.x) * (0.6 + 0.4 * uWind) + 12.5, 25.0) - 12.5;
   p.y += sin(uTime * (0.6 + seed.y * 0.5) + seed.x * 30.0) * 0.25;
   p.z += sin(uTime * (0.4 + seed.x * 0.4) + seed.y * 20.0) * 0.35;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = (0.07 + 0.06 * seed.y) * uScale / -mv.z;
-  vA = uDay * smoothstep(10.0, 8.0, abs(p.x)) * (0.55 + 0.45 * sin(uTime * 0.7 + seed.y * 12.0));
+  vA = uDay * smoothstep(12.5, 10.5, abs(p.x)) * (0.55 + 0.45 * sin(uTime * 0.7 + seed.y * 12.0));
   vR = uTime * (0.3 + seed.x) + seed.y * 6.28;
 }`,
       fragmentShader: `varying float vA; varying float vR;
@@ -2212,7 +2490,7 @@ if (aWing > 0.5) { float fa = -0.35 + 1.25 * (0.5 + 0.5 * sin(uTime * aPh.x + aP
     const im = new THREE.InstancedMesh(g, critterMat, n); im.frustumCulled = false; im.castShadow = !bee;
     for (let i = 0; i < n; i++) im.setColorAt(i, col.set(cols[i % cols.length]));
     root.add(im);
-    const st = Array.from({ length: n }, () => ({ hx: r2(-6.5, 6.5), hz: bee ? r2(3.9, 5.8) : r2(-4.8, 5.2), a: r2(0.2, 0.45), b: r2(0.25, 0.5), p: r2(0, 6.28), p2: r2(0, 6.28), rx: bee ? r2(0.4, 1.0) : r2(1.2, 2.6), rz: bee ? r2(0.2, 0.5) : r2(0.8, 1.8), y: bee ? r2(0.35, 0.6) : r2(0.5, 1.2), lx: 0, lz: 0 }));
+    const st = Array.from({ length: n }, () => ({ hx: r2(-8.5, 8.5), hz: bee ? (R2() < 0.5 ? r2(6.6, 7.6) : r2(-7.6, -6.8)) : r2(-6.5, 6.8), a: r2(0.2, 0.45), b: r2(0.25, 0.5), p: r2(0, 6.28), p2: r2(0, 6.28), rx: bee ? r2(0.4, 1.0) : r2(1.2, 2.6), rz: bee ? r2(0.2, 0.5) : r2(0.8, 1.8), y: bee ? r2(0.35, 0.6) : r2(0.5, 1.2), lx: 0, lz: 0 }));
     return { im, st, bee };
   };
   const butterflies = mkCritters(false, PHONE ? 5 : 7, ['#ff8fc8', '#ffe14a', '#7fd0ff', '#c49bff', '#ffa04a', '#ffffff']);
@@ -2241,6 +2519,7 @@ if (aWing > 0.5) { float fa = -0.35 + 1.25 * (0.5 + 0.5 * sin(uTime * aPh.x + aP
   for (const m of [goldMat, holeMat, craterMat, lavaMat, waterMat, coinMat, vcGlowMat, skullMat, markMat]) warmGroup.add(new THREE.Mesh(PG.hand, m));
   root.add(warmGroup);
   const warmList = [dust.pts, sparks.pts, drops.im, lavaBits.im, coins.im, crackMesh, shardMesh, fence.im, hedge.im, scareU.m, sprinkU.m, ...home.meshes];
+  const warmLate = () => warmList.push(swayMesh, swayLavaMesh, ...flowerMeshes, ...lavaDecor, flames, emberPatch, airAsh, ...poolGlow);   // v8 theme pieces (defined below)
   let warm = 2;
 
   // ---- runtime state
@@ -2284,7 +2563,7 @@ if (aWing > 0.5) { float fa = -0.35 + 1.25 * (0.5 + 0.5 * sin(uTime * aPh.x + aP
   const precipU = { uTime: V.uTime, uRain: { value: 0 }, uSnow: { value: 0 }, uScale: ptScale };
   const precip = (() => {
     const g = new THREE.BufferGeometry(), pos = new Float32Array(PN * 3), sd = new Float32Array(PN);
-    for (let i = 0; i < PN; i++) { pos.set([r2(-9, 9), r2(0, 9), r2(-7, 7.5)], i * 3); sd[i] = R2(); }
+    for (let i = 0; i < PN; i++) { pos.set([r2(-11.5, 11.5), r2(0, 9), r2(-9, 9.5)], i * 3); sd[i] = R2(); }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(sd, 1));
     const m = new THREE.ShaderMaterial({ uniforms: precipU, transparent: true, depthWrite: false,
       vertexShader: `attribute float seed; uniform float uTime, uRain, uSnow, uScale; varying float vA, vR;
@@ -2335,20 +2614,21 @@ void main() {
     scene.fog.color.copy(lit.fog);
     scene.fog.density = 0.02 * lit.fogD;
     tintDome.material.color.copy(lit.tint); tintDome.visible = lit.tint.r + lit.tint.g + lit.tint.b < 2.995;
-    MOOD_U.uFrost.value = lit.frost; MOOD_U.uDesat.value = lit.desat;
+    MOOD_U.uFrost.value = lit.frost * (1 - 0.45 * lavaK); MOOD_U.uDesat.value = lit.desat;   // v8: frost is subdued over the lava
     V.uWind.value = lit.wind;
     precipU.uRain.value = moodK.storm; precipU.uSnow.value = moodK.frost * 0.75; precip.visible = moodK.storm + moodK.frost > 0.02;
     const g = Math.max(a, lit.glow * Math.max(moodK.bloodmoon, moodK.storm * 0.6));
     glowK = g;
-    critterK = 1 - smooth(0.25, 0.7, Math.max(a, moodK.bloodmoon, moodK.storm));
-    glowMat.emissiveIntensity = 0.12 + 2.6 * g;
+    critterK = (1 - smooth(0.25, 0.7, Math.max(a, moodK.bloodmoon, moodK.storm))) * (1 - lavaK);   // v8: no butterflies over the lava
+    glowMat.emissiveIntensity = 0.12 + 0.5 * lavaK + 2.6 * g;
     for (const l of lampLights) l.intensity = 7 * g;
     for (const h of halos) h.material.opacity = 0.9 * g;
     fluffU.uDay.value = critterK * (1 - moodK.storm);
     fallU.uNight.value = a;
     const ffA = Math.max(a, moodK.bloodmoon);
     ffU.uNight.value = ffA; fireflies.visible = ffA > 0.02;
-    ffU.uCol.value.setRGB(1.0, 0.92, 0.45).lerp(tmpCol.setRGB(1.0, 0.28, 0.35), moodK.bloodmoon);
+    ffU.uCol.value.setRGB(1.0, 0.92, 0.45).lerp(tmpCol.setRGB(1.0, 0.45, 0.12), lavaK).lerp(tmpCol.setRGB(1.0, 0.28, 0.35), moodK.bloodmoon);
+    lavaU.uNight.value = a; topU.uNightL.value = a;
   }
   function setNight(a) { night = clamp01(a); applyLight(); }
   // Global event moods, blended smoothly on top of day/night: 'bloodmoon' (deep red-magenta night),
@@ -2359,7 +2639,368 @@ void main() {
     moodK[name] = clamp01(+k || 0);
     applyLight();
   }
+
+  // ================================================================ v8: the experimental LAVA map and the theme switch
+  // world.setTheme('lava' | 'meadow') swaps, live: vertex / instance colour sets (meadow copy <-> scorched copy), the
+  // tree set (burned trees + charred shrubs / ember rocks), tufts (dry ash), flowers (obsidian shards + coals), the
+  // waterfall (lava fall), the light rig, the painted sky (post.js), and shows the lava-only effects below.
+  // Extra draw calls in lava mode: fire tufts (1), ember glow patches (1), drifting ash + embers (1), coals and
+  // obsidian (2, instead of 3 flower meshes); the meadow trees are swapped, not added.
+  const lavaU = { uTime: V.uTime, uScale: ptScale, uOn: { value: 0 }, uNight: { value: 0 } };
+  // fire tufts: little animated flames (camera-facing points) in the border band and a few out on the field
+  const fireSpots = [];
+  {
+    const RF = mulberry32(909), rf = (a, b) => a + RF() * (b - a);
+    let inField = 0;
+    for (let t = 0; fireSpots.length < (PHONE ? 26 : 38) && t < 900; t++) {
+      const x = rf(-HX + 0.5, HX - 0.5), z = rf(-HZ + 0.5, HZ - 0.45);
+      const border = !inPlay(x, z, -0.2);
+      if (!border && (inField >= 5 || RF() > 0.1 || Math.hypot(x - HOARD.x, z - HOARD.z) < 2.8)) continue;
+      if (!border && graves.some(g => Math.hypot(g.x - x, g.z - z) < 1.4)) continue;
+      if (!free(x, z, 0.15)) continue;
+      if (fireSpots.some(([fx, fz]) => Math.hypot(fx - x, fz - z) < 0.9)) continue;
+      fireSpots.push([x, z, border ? rf(0.55, 0.85) : rf(0.4, 0.55), RF()]);
+      if (!border) inField++;
+    }
+  }
+  const flames = (() => {
+    const n = fireSpots.length * 3, g = new THREE.BufferGeometry(), pos = new Float32Array(n * 3), sd = new Float32Array(n * 3);
+    fireSpots.forEach(([x, z, s, ph], i) => {
+      for (let k = 0; k < 3; k++) {                         // three tongues per tuft
+        const j = i * 3 + k, a = ph * 6.28 + k * 2.1;
+        pos.set([x + Math.cos(a) * s * 0.18 * (k > 0), 0, z + Math.sin(a) * s * 0.14 * (k > 0)], j * 3);
+        sd.set([s * (k ? 0.72 : 1), ph * 17 + k * 3.1, k], j * 3);
+      }
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(sd, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: lavaU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute vec3 seed; uniform float uTime, uScale; varying float vPh, vK;
+void main() {
+  vec3 p = position; float s = seed.x * (0.85 + 0.15 * sin(uTime * 7.0 + seed.y));
+  p.y += s * 0.42;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = s * uScale / -mv.z;
+  vPh = seed.y; vK = seed.z;
+}`,
+      fragmentShader: `uniform float uTime, uOn; varying float vPh, vK;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec2 c = gl_PointCoord; float y = 1.0 - c.y, x = c.x - 0.5;   // y: 0 at the bottom, 1 at the top
+  x += sin(y * 7.0 - uTime * 9.0 + vPh) * 0.06 * y + (n(vec2(vPh, uTime * 3.0)) - 0.5) * 0.08 * y;
+  float yy = clamp(y, 0.0, 1.0);
+  float w = 0.36 * sqrt(yy * (1.0 - yy) * 1.3) * (1.0 - 0.35 * yy) + 0.02;
+  float tongue = n(vec2(x * 6.0 + vPh, y * 4.0 - uTime * 5.0));
+  float d = abs(x) / w;
+  float body = (1.0 - smoothstep(0.55, 1.0, d + (tongue - 0.5) * 0.6 * yy)) * smoothstep(0.0, 0.08, yy) * (1.0 - smoothstep(0.62, 0.98, yy + tongue * 0.25));
+  if (body < 0.01) discard;
+  float core = (1.0 - smoothstep(0.0, 0.55, d)) * (1.0 - smoothstep(0.1, 0.6, yy));
+  vec3 col = mix(vec3(0.9, 0.16, 0.02), vec3(1.0, 0.55, 0.08), smoothstep(0.2, 0.75, body));
+  col = mix(col, vec3(1.25, 1.0, 0.55), core);
+  gl_FragColor = vec4(col * body * uOn * (vK > 0.5 ? 0.8 : 1.15), body * uOn);
+}` });
+    const pt = new THREE.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 3; pt.visible = false;
+    root.add(pt); return pt;
+  })();
+  // a soft glow on the ash under each fire tuft
+  const emberPatch = (() => {
+    const im = new THREE.InstancedMesh(flatQuad(1), new THREE.MeshBasicMaterial({ color: 0xff5a14, map: blobTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }), fireSpots.length);
+    fireSpots.forEach(([x, z, s], i) => { m4.compose(pv.set(x, 0.012, z), q.identity(), sv.set(s * 2.5, 1, s * 2.2)); im.setMatrixAt(i, m4); });
+    im.frustumCulled = false; im.renderOrder = 1; im.visible = false;
+    root.add(im); return im;
+  })();
+  // drifting ash flakes (falling, grey) and embers (rising, glowing) over the whole island
+  const NA = PHONE ? 110 : 180;
+  const airAsh = (() => {
+    const g = new THREE.BufferGeometry(), pos = new Float32Array(NA * 3), sd = new Float32Array(NA * 3);
+    const RA = mulberry32(919);
+    for (let i = 0; i < NA; i++) { pos.set([(RA() - 0.5) * 2 * (HX + 2.5), RA() * 6, (RA() - 0.5) * 2 * (HZ + 1.5)], i * 3); sd.set([RA(), RA(), RA() < 0.42 ? 1 : 0], i * 3); }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(sd, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: lavaU, transparent: true, depthWrite: false,
+      vertexShader: `attribute vec3 seed; uniform float uTime, uScale, uOn; varying float vA, vE, vR;
+void main() {
+  vec3 p = position; float em = seed.z;
+  float sp = em > 0.5 ? 0.35 + 0.45 * seed.x : -(0.12 + 0.12 * seed.x);
+  p.y = mod(p.y + uTime * sp, 6.0);
+  p.x += sin(uTime * (0.3 + seed.y * 0.4) + seed.x * 20.0) * 0.6 + uTime * 0.12 * (em > 0.5 ? 0.3 : 1.0);
+  p.x = mod(p.x + ${(HX + 2.5).toFixed(1)}, ${(2 * HX + 5).toFixed(1)}) - ${(HX + 2.5).toFixed(1)};
+  p.z += cos(uTime * (0.25 + seed.x * 0.3) + seed.y * 13.0) * 0.4;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = (em > 0.5 ? 0.06 + 0.05 * seed.y : 0.07 + 0.06 * seed.y) * uScale / -mv.z;
+  float life = p.y / 6.0;
+  vA = uOn * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.75, 1.0, life)) * (em > 0.5 ? 0.6 + 0.4 * sin(uTime * 6.0 + seed.x * 40.0) : 0.75);
+  vE = em; vR = uTime * (0.5 + seed.x) + seed.y * 6.28;
+}`,
+      fragmentShader: `uniform float uNight; varying float vA, vE, vR;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  if (vE > 0.5) {
+    float d = length(c), a = (1.0 - smoothstep(0.0, 0.5, d)); a *= a;
+    if (a * vA < 0.01) discard;
+    gl_FragColor = vec4(mix(vec3(2.2, 0.75, 0.15), vec3(2.6, 1.6, 0.6), 1.0 - smoothstep(0.0, 0.18, d)), a * vA);
+  } else {
+    vec2 r = vec2(c.x * cos(vR) - c.y * sin(vR), c.x * sin(vR) + c.y * cos(vR));
+    float a = 1.0 - smoothstep(0.32, 0.5, length(r * vec2(1.0, 2.2)));
+    if (a * vA < 0.01) discard;
+    gl_FragColor = vec4(mix(vec3(0.42, 0.4, 0.4), vec3(0.16, 0.13, 0.15), uNight), a * vA);
+  }
+}` });
+    const pt = new THREE.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 4; pt.visible = false;
+    root.add(pt); return pt;
+  })();
+  // the lava pool glow at the spring, and a dim glow lower down the fall
+  const poolGlow = [0, 1].map(k => {
+    const [SX, SY, SZ] = world6.spring;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, color: 0xff7a22, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
+    sp.position.set(SX, SY - 0.1 - k * 1.6, SZ + 0.35 + k * 0.45); sp.scale.setScalar(k ? 3.2 : 1.9); sp.visible = false;
+    root.add(sp); return sp;
+  });
+  const fallPoint = t => { const [SX, SY, SZ] = world6.spring, tt = t * 1.4; return [SX + (R2() - 0.5) * 0.3, SY - 0.06 - 9.5 * tt * tt * 0.55 - tt * 0.6, SZ + 0.05 + 0.75 * (1 - Math.exp(-tt * 3.2))]; };
+  let fireT = 0;
+  function updateLava(dt) {
+    if (lavaK <= 0) return;
+    seaU.uFast.value = scene.userData.gfxFast ? 1 : 0;
+    seaU.uNight.value = smokeU.uNight.value = night;
+    updateBubbles(dt);
+    // sparks rising from the fire tufts and off the lava fall
+    fireT += dt * (PHONE ? 5 : 9) * lavaK;
+    while (fireT > 1) {
+      fireT -= 1;
+      const [x, z, s] = fireSpots[(Math.random() * fireSpots.length) | 0];
+      sparks.emit({ x: x + r2(-0.1, 0.1), y: s * 0.6, z: z + r2(-0.1, 0.1), vx: r2(-0.3, 0.3), vy: r2(0.8, 1.6), vz: r2(-0.3, 0.3), g: -0.4, drag: 0.8, life: r2(0.7, 1.3), s0: r2(0.06, 0.1), s1: 0.01, col: R2() < 0.5 ? 0xff8a30 : 0xffc060 });
+    }
+    if (Math.random() < dt * 6 * lavaK) {
+      const [x, y, z] = fallPoint(r2(0, 0.4));
+      sparks.emit({ x, y, z, vx: r2(-0.4, 0.4), vy: r2(0.6, 1.4), vz: r2(0.1, 0.6), g: -0.2, drag: 0.6, life: r2(0.8, 1.4), s0: r2(0.08, 0.14), s1: 0.01, col: 0xffa040 });
+    }
+    if (Math.random() < dt * 2.5 * lavaK) {
+      const [x, y, z] = fallPoint(r2(0.35, 0.6));
+      dust.emit({ x, y, z, vx: r2(-0.1, 0.1), vy: r2(0.3, 0.6), vz: r2(0.1, 0.3), drag: 0.6, g: -0.15, life: r2(1.6, 2.4), s0: 0.3, s1: 0.9, col: 0x4a3c3a, a: 0.45 });
+    }
+    const f = 0.85 + 0.15 * Math.sin(T * 3.3) + 0.05 * Math.sin(T * 11);
+    poolGlow[0].material.opacity = 0.9 * lavaK * f; poolGlow[1].material.opacity = 0.45 * lavaK * f;
+    emberPatch.material.opacity = (0.42 + 0.18 * night) * lavaK * (0.9 + 0.1 * Math.sin(T * 5.0));
+    lavaDecor.coalMat.emissiveIntensity = (1.3 + 0.8 * night) * (0.85 + 0.15 * Math.sin(T * 2.7));
+  }
+
+  // ---- v8 lava sea: fills the whole view round the island (the slab rises out of it like a basalt plateau).
+  // Flowing molten lava (CC0 ambientCG Lava004, two-phase flow-mapped so it streams without stretching), dark crust
+  // plates (ambientCG Lava001 colour + glowing seams, packed) drifting slowly over it, a white-hot contact rim
+  // along the cliffs and a smoky haze far out. "Fast" graphics: one molten sample with a plain drift.
+  const seaU = { uTime: V.uTime, uNight: { value: 0 }, uFast: { value: 0 }, tMolten: { value: TX.molten }, tCrust: { value: TX.crust } };
+  const sea = (() => {
+    const g = new THREE.PlaneGeometry(300, 300, 1, 1).rotateX(-Math.PI / 2);
+    const m = new THREE.ShaderMaterial({ uniforms: seaU,
+      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: `uniform float uTime, uNight, uFast; uniform sampler2D tMolten, tCrust; varying vec3 vW;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float sdIsle(vec2 p) { vec2 q = abs(p) - vec2(${(HX - RC).toFixed(2)}, ${(HZ - RC).toFixed(2)}); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${RC.toFixed(2)}; }
+void main() {
+  vec2 p = vW.xz;
+  float dI = sdIsle(p);
+  // slow currents: drift away from the island and swirl a little
+  vec2 away = normalize(p + vec2(0.001)) , tang = vec2(-away.y, away.x);
+  vec2 flow = away * 0.6 + tang * 0.35 + vec2(sin(p.y * 0.11 + uTime * 0.05), cos(p.x * 0.09 - uTime * 0.04)) * 0.35;
+  float ft = uTime * 0.045, t0 = fract(ft), t1 = fract(ft + 0.5), wB = abs(1.0 - 2.0 * t0);
+  vec2 uv = p * 0.055 + vec2(sin(p.y * 0.4 + uTime * 0.7), cos(p.x * 0.35 + uTime * 0.6)) * 0.004;   // a faint heat wobble
+  vec3 molten;
+  if (uFast < 0.5) molten = mix(texture2D(tMolten, uv - flow * t0 * 0.22).rgb, texture2D(tMolten, uv * 1.07 + 0.37 - flow * t1 * 0.22).rgb, wB);
+  else molten = texture2D(tMolten, uv - vec2(0.004, 0.003) * uTime).rgb;     // fast: one sample, plain drift
+  float ml = dot(molten, vec3(0.3, 0.55, 0.15));
+  vec3 hot = molten * molten * (1.0 + 1.7 * ml * ml) + vec3(0.12, 0.025, 0.0);
+  vec3 col = hot;
+  float plate = 0.0;
+  {
+    // crust plates: big drifting cells of cooled dark rock with glowing seams, thinning out near the island
+    vec3 cr = texture2D(tCrust, p * 0.075 - flow * uTime * 0.0035).rgb;
+    float cover = n(p * 0.07 - flow * uTime * 0.008) * 0.65 + n(p * 0.19 + 3.0) * 0.35 + (cr.b - 0.5) * 0.45;
+    plate = smoothstep(0.4, 0.5, cover) * smoothstep(1.5, 5.0, dI);
+    vec3 crust = mix(vec3(0.022, 0.018, 0.02), vec3(0.11, 0.085, 0.08), cr.r * cr.r) * (1.0 - 0.4 * uNight);
+    crust += vec3(1.0, 0.3, 0.04) * smoothstep(0.45, 0.85, cr.g) * 1.3;   // glowing cracks in the crust
+    float rimC = 1.0 - smoothstep(0.0, 0.035, abs(cover - 0.45));     // plate edges glow brightest
+    col = mix(hot, crust, plate) + vec3(1.3, 0.5, 0.1) * rimC * smoothstep(1.5, 5.0, dI) * 0.8;
+  }
+  // the contact rim: white-hot lava licking the cliffs, pulsing
+  float near = 1.0 - smoothstep(0.8, 1.9, dI);
+  col += vec3(1.1, 0.42, 0.08) * near * near * (0.75 + 0.25 * sin(uTime * 2.2 + p.x * 1.3 + p.y * 0.9));
+  // smoky haze far out
+  float dist = length(vW - cameraPosition);
+  vec3 haze = mix(vec3(0.32, 0.09, 0.03), vec3(0.12, 0.03, 0.015), uNight);
+  col = mix(col, haze, smoothstep(30.0, 95.0, dist) * 0.85);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}` });
+    const me = new THREE.Mesh(g, m); me.position.y = SEA; me.renderOrder = -2; me.frustumCulled = false; me.visible = false;
+    root.add(me); return me;
+  })();
+  // point on the island outline pushed out along its normal (underside.per runs 0.3 inside the slab face)
+  const shoreAt = (t, out) => {
+    const [px, pz] = underside.per(t), [ax, az] = underside.per(t + 0.002), [bx, bz] = underside.per(t + 0.998);
+    let nx = az - bz, nz = -(ax - bx); const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+    if (nx * px + nz * pz < 0) { nx = -nx; nz = -nz; }
+    return [px + nx * (0.3 + out), pz + nz * (0.3 + out), nx, nz];
+  };
+  // the plateau's cliff foot: layered basalt ledges stepping out from under the slab down into the lava (lava map only)
+  const cliffSkirt = (() => {
+    const N = 160, K = 9, pos = [], colA = [], idx = [], Rk = mulberry32(77);
+    const ledge = Array.from({ length: K + 1 }, (_, k) => k / K);
+    for (let k = 0; k <= K; k++) {
+      const s = ledge[k], y = -1.55 + (SEA - 0.6 + 1.55) * s;
+      for (let i = 0; i < N; i++) {
+        const t = i / N, n = fbm(t * 37 + k * 0.7, k * 1.9 + 3), n2 = vnoise(t * 140, k * 3.1);
+        // strata: every other ring steps out (a ledge) and the rest drop vertically; wider toward the bottom
+        const out = -0.12 + 0.95 * s * s + (k % 2 ? 0.1 : 0.0) + (n - 0.5) * 0.35 + (n2 - 0.5) * 0.06;
+        const [x, z] = shoreAt(t, out);
+        pos.push(x, y + (n2 - 0.5) * 0.08, z);
+        const c = 0.05 + 0.05 * n + (k % 2 ? 0.02 : 0); colA.push(c * 1.1, c * 0.92, c * 0.95);
+      }
+    }
+    for (let k = 0; k < K; k++) for (let i = 0; i < N; i++) {
+      const a = k * N + i, b = k * N + (i + 1) % N, c = (k + 1) * N + (i + 1) % N, d = (k + 1) * N + i;
+      idx.push(a, d, b, b, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    const me = new THREE.Mesh(boxUV(g, 1.4), slabMat); me.receiveShadow = true; me.frustumCulled = false; me.visible = false;
+    root.add(me); return me;
+  })();
+  // volcanoes smoking far out in the lava sea (blender/world_lava.py)
+  const VOLC = [['volcano_a', -38, -62, 30, 0.4], ['volcano_b', 44, -58, 24, -0.6], ['volcano_b', -70, -30, 22, 2.0]];
+  const volcanoes = (() => {
+    const parts = [];
+    for (const [n, x, z, s, ry] of VOLC)
+      parts.push(placed(G[n].body, x, z, { s, ry, y: SEA - 0.2 }));
+    const me = new THREE.Mesh(mergeGeometries(parts), swayMatRef); me.frustumCulled = false; me.visible = false;
+    root.add(me); return me;
+  })();
+  // smoke columns rising from the volcano craters (camera-facing quads, animated noise in the shader)
+  const smokeU = { uTime: V.uTime, uNight: { value: 0 } };
+  const smoke = (() => {
+    const P = [], UV = [], I = [];
+    VOLC.map(([n, x, z, s]) => [x, z, s * (n === 'volcano_a' ? 0.62 : 0.48), s * 0.5]).forEach(([x, z, h, w], k) => {
+      const y0 = SEA + h - 0.6, H = w * 3.2, b = k * 4;
+      P.push(x - w * 0.5, y0, z, x + w * 0.5, y0, z, x + w * 1.3, y0 + H, z - 2, x - w * 1.3, y0 + H, z - 2);
+      UV.push(0, 0, 1, 0, 1, 1, 0, 1); I.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
+    const m = new THREE.ShaderMaterial({ uniforms: smokeU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uTime, uNight; varying vec2 vUv;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec2 q = vec2((vUv.x - 0.5) * 3.0, vUv.y * 4.0 - uTime * 0.18);
+  float d = n(q * 1.3) * 0.55 + n(q * 2.7 + 5.0) * 0.3 + n(q * 5.3 + 9.0) * 0.15;
+  float w = 1.0 - smoothstep(0.15, 0.5, abs(vUv.x - 0.5) + (d - 0.5) * 0.35);
+  float a = w * smoothstep(0.35, 0.65, d + 0.15 * (1.0 - vUv.y)) * smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+  vec3 c = mix(vec3(0.16, 0.12, 0.12), vec3(0.05, 0.035, 0.04), uNight);
+  c += vec3(0.6, 0.16, 0.03) * (1.0 - smoothstep(0.0, 0.3, vUv.y));          // lit from the crater below
+  gl_FragColor = vec4(c, a * 0.8);
+  #include <colorspace_fragment>
+}` });
+    const me = new THREE.Mesh(g, m); me.frustumCulled = false; me.renderOrder = 2; me.visible = false;
+    root.add(me); return me;
+  })();
+  // lava bubbles swelling and popping near the shore
+  const NB = PHONE ? 10 : 18;
+  const bubbles = (() => {
+    const g = new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x5a1a06, emissive: 0xff6a12, emissiveIntensity: 1.8, roughness: 0.4 });
+    const im = new THREE.InstancedMesh(g, mat, NB); im.frustumCulled = false; im.visible = false;
+    const st = Array.from({ length: NB }, () => ({ t: -r2(0, 3), x: 0, z: 0, s: 0.2, life: 1.5 }));
+    for (let i = 0; i < NB; i++) { m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); }
+    root.add(im);
+    return { im, st };
+  })();
+  function updateBubbles(dt) {
+    const { im, st } = bubbles;
+    for (let i = 0; i < NB; i++) {
+      const b = st[i]; b.t += dt;
+      if (b.t < 0) { m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); continue; }
+      if (b.life === 1.5 && b.x === 0) {
+        [b.x, b.z] = shoreAt(R2(), r2(1.3, 5)); b.s = r2(0.12, 0.3); b.life = r2(0.9, 1.8);
+      }
+      const u = b.t / b.life, k = b.s * Math.sqrt(Math.min(1, u)) * (1 + 0.08 * Math.sin(b.t * 20));
+      m4.compose(pv.set(b.x, SEA - 0.02, b.z), q.identity(), sv.set(k, k * 0.8, k)); im.setMatrixAt(i, m4);
+      if (u >= 1) {                                               // pop: a spray of hot sparks
+        for (let j = 0; j < 6; j++) sparks.emit({ x: b.x, y: SEA + 0.1, z: b.z, vx: r2(-1, 1), vy: r2(1.2, 2.6), vz: r2(-1, 1), g: 5, drag: 1, life: r2(0.4, 0.8), s0: r2(0.1, 0.16), s1: 0.02, col: 0xffa040 });
+        b.t = -r2(0.3, 2.5); b.x = 0; b.life = 1.5;
+      }
+    }
+    im.instanceMatrix.needsUpdate = true;
+  }
+
+  // ---- the theme switch
+  let theme = 'meadow', lavaK = 0;
+  const swaps = [];               // [attribute, meadow array, lava array]
+  const swap = (attr, lava) => { if (attr) swaps.push([attr, attr.array.slice(), lava]); };
+  const geoSwap = (mesh, kind) => { const a = mesh.geometry.attributes.color; swap(a, scorchArray(a.array, kind)); };
+  geoSwap(staticMesh, 0); geoSwap(world6.undersideMesh, 2); geoSwap(slabMesh, 2);
+  if (extraLanternMesh) geoSwap(extraLanternMesh, 0);
+  for (const g of stoneGeo) swap(g.attributes.color, scorchArray(g.attributes.color.array, 1));
+  swap(moundGeo.attributes.color, scorchArray(moundGeo.attributes.color.array, 2));
+  for (const is of islets) geoSwap(is.m, 2);
+  swap(floaters.im.geometry.attributes.color, scorchArray(floaters.im.geometry.attributes.color.array, 2));
+  swap(topMesh.geometry.attributes.color, topMesh.geometry.userData.lavaColor);
+  for (const im of tuftMeshes) swap(im.instanceColor, im.userData.lavaColor);
+  swap(pebbleMesh.instanceColor, pebbleMesh.userData.lavaColor);
+  for (const im of cloudIM) { const a = im.instanceColor.array.slice(); for (let i = 0; i < a.length; i += 3) { a[i] = 0.13; a[i + 1] = 0.105; a[i + 2] = 0.1; } swap(im.instanceColor, a); }
+  { const a = leaves.instanceColor.array.slice(); for (let i = 0; i < a.length; i += 3) { const g = i % 9 === 0 ? 0 : 0.16 + 0.1 * ((i * 7) % 5) / 5; a[i] = g ? g : 0.5; a[i + 1] = g ? g * 0.95 : 0.14; a[i + 2] = g ? g * 0.95 : 0.04; } swap(leaves.instanceColor, a); }
+  { const a = clods.instanceColor.array.slice(), lc = [[0.07, 0.06, 0.06], [0.12, 0.1, 0.1], [0.05, 0.045, 0.045], [0.4, 0.1, 0.02]]; for (let i = 0; i < a.length / 3; i++) a.set(lc[i % 4], i * 3); swap(clods.instanceColor, a); }
+  const DUST_M = DUSTC.slice(), DUST_L = [0x6a6260, 0x544c4a, 0x837a76];
+  const tuftGeoM = tuftMeshes[0].geometry;
+  const LAVA_LIGHT = {
+    day: { sun: C(0xffe0c8), sunI: 2.3, sky: C(0xc0aaa6), gnd: C(0x2a1810), hemiI: 0.72, env: 0.2, fill: C(0xa08cc8), fillI: 0.32, rim: C(0xffa070), rimI: 0.6,
+      fog: C(0x5a2c22), fogD: 0.12, tint: C(0xffffff), desat: 0, frost: 0, wind: 0.8, glow: 0.35 },
+    night: { sun: C(0xff7a5a), sunI: 0.8, sky: C(0x8a3a5a), gnd: C(0x2a0a08), hemiI: 0.95, env: 0.1, fill: C(0x7a3a6a), fillI: 0.3, rim: C(0xff6a2a), rimI: 1.15,
+      fog: C(0x2a0c10), fogD: 0.15, tint: C(0xffffff), desat: 0, frost: 0, wind: 0.8, glow: 1 },
+  };
+  const MEADOW_LIGHT = { day: {}, night: {} };
+  for (const k of LK) { MEADOW_LIGHT.day[k] = DAY[k] instanceof THREE.Color ? DAY[k].clone() : DAY[k]; MEADOW_LIGHT.night[k] = NIGHT[k] instanceof THREE.Color ? NIGHT[k].clone() : NIGHT[k]; }
+  const crackCol = crackMat.color.clone(), craterCol = craterMat.color.clone(), holeCol = holeMat.color.clone(), aoCol = aoMesh.material.color.clone();
+  function applyThemeVis() {
+    const L = theme === 'lava';
+    swayMesh.visible = !L; swayLavaMesh.visible = L;
+    for (const im of flowerMeshes) im.visible = !L;
+    for (const o of lavaDecor) o.visible = L;
+    flames.visible = emberPatch.visible = airAsh.visible = L;
+    for (const s of poolGlow) s.visible = L;
+    // v8 lava sea: the island stands in lava; the floating-island underside, islets, balloon and low clouds go away
+    sea.visible = cliffSkirt.visible = volcanoes.visible = smoke.visible = bubbles.im.visible = L;
+    world6.undersideMesh.visible = floaters.im.visible = balloon.visible = !L;
+    for (const is of islets) is.m.visible = !L;
+  }
+  function setTheme(name) {
+    if (!THEMES.includes(name)) { console.warn('world.setTheme: unknown theme ' + name); return theme; }
+    theme = name;
+    const L = name === 'lava';
+    lavaK = L ? 1 : 0;
+    for (const [attr, m, l] of swaps) { attr.array.set(L ? l : m); attr.needsUpdate = true; }
+    tuftMeshes[0].geometry = L ? tuftMeshes[0].userData.lavaGeo : tuftGeoM;
+    for (let i = 0; i < 3; i++) DUSTC[i] = L ? DUST_L[i] : DUST_M[i];
+    const src = L ? LAVA_LIGHT : MEADOW_LIGHT;
+    for (const k of LK) for (const [dst, s2] of [[DAY, src.day], [NIGHT, src.night]]) { if (dst[k] instanceof THREE.Color) dst[k].copy(s2[k]); else dst[k] = s2[k]; }
+    topU.uLava.value = fallU.uLava.value = lavaK; lavaU.uOn.value = lavaK;
+    swayU.uEmber.value = L ? 1.6 : 0;
+    topMat.roughness = L ? 0.97 : 0.7;                        // dark ash: no warm sheen from the sun
+    crackMat.color.copy(crackCol).multiplyScalar(L ? 0.42 : 1); craterMat.color.copy(craterCol).multiplyScalar(L ? 0.4 : 1); holeMat.color.copy(holeCol).multiplyScalar(L ? 0.55 : 1);
+    aoMesh.material.color.copy(L ? C(0x0a0606) : aoCol); aoMesh.material.opacity = L ? 0.6 : 0.5;
+    glowMat.color.set(L ? 0xffb070 : 0xffd98a); glowMat.emissive.set(L ? 0xff8a2a : 0xffb340);
+    for (const l of lampLights) l.color.set(L ? 0xff8a3a : 0xffb45a);
+    for (const h of halos) h.material.color.set(L ? 0xff9a4a : 0xffc46a);
+    scene.userData.theme = name; scene.userData.sky?.setTheme?.(name);
+    applyThemeVis();
+    applyLight();
+    return theme;
+  }
   setNight(0);
+  warmLate();
+  setTheme(THEMES[0]);
 
   function setGraves(n) {
     n = Math.max(0, Math.min(graves.length, n | 0));
@@ -2401,9 +3042,9 @@ void main() {
     renderer.getDrawingBufferSize(dbs);
     ffU.uScale.value = ptScale.value = dbs.y / (2 * Math.tan(THREE.MathUtils.degToRad(15)));
     updateCracks(dt); updateCraters(dt); updateHoles(dt); updateProps(dt); updateUpgrades(dt); home.update(dt);
-    updateSky(dt); updateCritters(); update6(dt);
+    updateSky(dt); updateCritters(); update6(dt); updateLava(dt);
     dust.update(dt); sparks.update(dt); drops.update(dt); lavaBits.update(dt); coins.update(dt);
-    if (warm > 0) { if (--warm === 0) root.remove(warmGroup); else for (const o of warmList) o.visible = true; }
+    if (warm > 0) { if (--warm === 0) { root.remove(warmGroup); applyThemeVis(); } else for (const o of warmList) o.visible = true; }
     // grave pops: rise out of the ground, then squash and stretch
     for (const g of graves) {
       if (g._pop >= 0) {
@@ -2460,6 +3101,8 @@ void main() {
     setMood,                                   // v4: setMood('bloodmoon' | 'frost' | 'storm', k 0..1)
     mood: name => moodK[name] ?? 0,
     onField: (x, z) => inRoundRect(x, z, HX, HZ, RC),
+    // v8: setTheme('lava' | 'meadow') switches the whole look live (returns the theme now shown); theme() reads it
+    setTheme, theme: () => theme, themes: THEMES,
     update,
     // v3: ground damage, events and garden upgrades
     crack, crater, hole, spawnProp, resetGround,

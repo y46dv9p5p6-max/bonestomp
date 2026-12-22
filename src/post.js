@@ -22,11 +22,15 @@ export function createSky(scene) {
     uD0: { value: new THREE.Color('rgb(88,164,214)') }, uD1: { value: new THREE.Color('rgb(158,206,234)') }, uD2: { value: new THREE.Color('rgb(214,232,226)') },
     uN0: { value: new THREE.Color('rgb(22,26,70)') }, uN1: { value: new THREE.Color('rgb(52,48,112)') }, uN2: { value: new THREE.Color('rgb(92,78,138)') },
     uS0: { value: new THREE.Color('rgb(88,96,170)') }, uS1: { value: new THREE.Color('rgb(222,140,150)') }, uS2: { value: new THREE.Color('rgb(255,196,138)') },
+    // v8 lava theme: smoky maroon to dusky orange by day, near-black red with a volcanic glow low down by night
+    uLava: { value: 0 },
+    uL0: { value: new THREE.Color('rgb(70,30,32)') }, uL1: { value: new THREE.Color('rgb(150,62,40)') }, uL2: { value: new THREE.Color('rgb(232,128,62)') },
+    uLN0: { value: new THREE.Color('rgb(16,8,14)') }, uLN1: { value: new THREE.Color('rgb(46,16,20)') }, uLN2: { value: new THREE.Color('rgb(120,38,20)') },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: U, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',
-    fragmentShader: `uniform float uTime, uNight, uDusk, uAspect, uFast; uniform vec3 uD0, uD1, uD2, uN0, uN1, uN2, uS0, uS1, uS2; varying vec2 vUv;
+    fragmentShader: `uniform float uTime, uNight, uDusk, uAspect, uFast, uLava; uniform vec3 uD0, uD1, uD2, uN0, uN1, uN2, uS0, uS1, uS2, uL0, uL1, uL2, uLN0, uLN1, uLN2; varying vec2 vUv;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -58,13 +62,22 @@ void main() {
   vec2 uv = vUv, p = vec2((uv.x - 0.5) * uAspect + 0.5, uv.y);
   float y = uv.y;
   vec3 day = grad3(uD0, uD1, uD2, y), nig = grad3(uN0, uN1, uN2, y), dus = grad3(uS0, uS1, uS2, y);
+  day = mix(day, grad3(uL0, uL1, uL2, y), uLava); nig = mix(nig, grad3(uLN0, uLN1, uLN2, y), uLava);
   vec3 col = mix(day, nig, uNight);
-  col = mix(col, dus, uDusk * smoothstep(1.05, 0.15, y) * 0.85);
+  col = mix(col, dus, uDusk * smoothstep(1.05, 0.15, y) * 0.85 * (1.0 - 0.7 * uLava));
+  // v8 lava: smoke billows drifting across, and a hot glow from below the horizon
+  if (uLava > 0.001) {
+    float sm = fb(vec2(p.x * 2.2 + uTime * 0.012, y * 3.5 - uTime * 0.006)) * 0.7 + fb(vec2(p.x * 5.0 - uTime * 0.02, y * 7.0)) * 0.3;
+    col = mix(col, mix(vec3(0.07, 0.035, 0.035), vec3(0.012, 0.006, 0.008), uNight), smoothstep(0.42, 0.78, sm) * 0.55 * uLava * smoothstep(0.1, 0.6, y));
+    col += vec3(0.55, 0.12, 0.02) * uLava * (1.0 - smoothstep(0.0, 0.42, y)) * (0.35 + 0.3 * uNight) * (0.85 + 0.15 * sin(uTime * 0.7));
+  }
   // sun glow (day) / moon glow (night): top right
   vec2 sp = vec2((0.8 - 0.5) * uAspect + 0.5, 0.84);
   float sd = length((p - sp) * vec2(1.0, 1.15));
   vec3 glowC = mix(vec3(1.0, 0.96, 0.82), vec3(0.75, 0.78, 1.0), uNight);
   glowC = mix(glowC, vec3(1.0, 0.72, 0.45), uDusk);
+  glowC = mix(glowC, vec3(1.0, 0.42, 0.18), uLava);
+  col = mix(col, mix(vec3(1.0, 0.62, 0.32), vec3(0.85, 0.3, 0.16), uNight), (1.0 - smoothstep(0.052, 0.058, length((p - vec2((0.8 - 0.5) * uAspect + 0.5, 0.84)) * vec2(1.0, 1.15)))) * uLava * 0.85);   // a hazy red sun disc
   col += glowC * (exp(-sd * 5.0) * mix(0.32, 0.16, uNight) + exp(-sd * 16.0) * mix(0.25, 0.1, uNight)) * (1.0 + uDusk);
   // sun rays: very soft spokes
   float ang = atan(p.y - sp.y, p.x - sp.x);
@@ -75,7 +88,7 @@ void main() {
     float r = h21(id), st = step(0.9, r) * smoothstep(0.32, 0.55, y);
     vec2 o = vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5;
     float tw = 0.55 + 0.45 * sin(uTime * (1.2 + r * 3.0) + r * 40.0);
-    col += vec3(1.0, 0.97, 0.88) * st * smoothstep(0.12, 0.0, length(f - o * 0.6)) * tw * uNight;
+    col += vec3(1.0, 0.97, 0.88) * st * smoothstep(0.12, 0.0, length(f - o * 0.6)) * tw * uNight * (1.0 - 0.75 * uLava);
     float md = length((p - sp) * vec2(1.0, 1.0)), mc = length((p - sp - vec2(0.022, 0.012)));
     float moon = smoothstep(0.052, 0.046, md) * smoothstep(0.042, 0.048, mc);
     col = mix(col, vec3(1.0, 0.97, 0.86), moon * uNight);
@@ -83,6 +96,7 @@ void main() {
   // drifting cloud banks (far, slow, faint; then nearer)
   vec3 cLit = mix(vec3(1.0, 0.99, 0.96), vec3(0.42, 0.42, 0.66), uNight), cSh = mix(vec3(0.72, 0.8, 0.9), vec3(0.2, 0.2, 0.42), uNight);
   cLit = mix(cLit, vec3(1.0, 0.8, 0.66), uDusk * 0.8); cSh = mix(cSh, vec3(0.62, 0.48, 0.62), uDusk * 0.7);
+  cLit = mix(cLit, mix(vec3(0.42, 0.2, 0.14), vec3(0.16, 0.05, 0.05), uNight), uLava); cSh = mix(cSh, mix(vec3(0.11, 0.05, 0.05), vec3(0.03, 0.012, 0.015), uNight), uLava);   // v8: smoke banks
   vec2 c1 = puffs(p, 0.8, 2.6, 0.004, 11.0);
   col = mix(col, mix(cSh, cLit, c1.y), c1.x * 0.4);
   vec2 c2 = puffs(p, 0.05, 1.5, 0.008, 23.0);
@@ -92,7 +106,7 @@ void main() {
     col = mix(col, mix(cSh, cLit, c3.y), c3.x * 0.24);
   }
   // a little flock of birds gliding across now and then (day and dusk only)
-  if (uNight < 0.9) {
+  if (uNight < 0.9 && uLava < 0.5) {
     float fl = uTime * 0.011, lap = floor(fl), bx0 = fract(fl) * (uAspect + 0.6) - 0.3 + 0.5 - uAspect * 0.5;
     float by0 = 0.8 + 0.1 * h21(vec2(lap, 2.0));
     float bird = 0.0;
@@ -116,12 +130,13 @@ void main() {
   quad.frustumCulled = false; quad.renderOrder = -1000; quad.name = 'sky';
   const clock = new THREE.Clock();
   const vp = new THREE.Vector4();
-  quad.onBeforeRender = (r) => { U.uTime.value = clock.getElapsedTime(); r.getCurrentViewport(vp); U.uAspect.value = vp.w > 0 ? vp.z / vp.w : 1; };
+  quad.onBeforeRender = (r) => { U.uTime.value = clock.getElapsedTime(); U.uLava.value = scene.userData.theme === 'lava' ? 1 : 0; r.getCurrentViewport(vp); U.uAspect.value = vp.w > 0 ? vp.z / vp.w : 1; };
   scene.background = null;
   scene.add(quad);
   const api = {
     setNight(a) { a = Math.min(1, Math.max(0, a)); U.uNight.value = a; U.uDusk.value = Math.pow(Math.sin(Math.PI * a), 1.4); },
     setFast(f) { U.uFast.value = f ? 1 : 0; },
+    setTheme(name) { U.uLava.value = name === 'lava' ? 1 : 0; },        // v8 (world.setTheme calls this)
     mesh: quad,
   };
   api.setNight(0);

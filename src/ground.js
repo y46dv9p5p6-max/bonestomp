@@ -2,7 +2,7 @@
 // a few times and it bursts open and something happens right there: a treasure chest,
 // a geyser, a sinkhole that swallows enemies, a bone pit (oops), a lava fountain, a lucky clover
 // or bouncy ground. Stress fades slowly, so it pays to pick your spot.
-import { LINE_Z } from './world.js';
+import { LINE_Z, W, D } from './world.js';     // v8: the crack grid follows the map size (W x D cells of 1 x 1)
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const STRESS_MAX = 9;          // roughly this many stomps on one spot breaks it open
@@ -18,7 +18,7 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
   function cell(ix, iz) {
     const k = key(ix, iz);
     let c = cells.get(k);
-    if (!c) { c = { x: ix - 7.5, z: iz - 5.5, s: 0, lvl: 0, cool: 0 }; cells.set(k, c); }
+    if (!c) { c = { x: ix - W / 2 + 0.5, z: iz - D / 2 + 0.5, s: 0, lvl: 0, cool: 0 }; cells.set(k, c); }
     return c;
   }
 
@@ -27,9 +27,9 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
     if (z > LINE_Z - 0.4) return;
     const st = stats();
     let broke = null;
-    for (let ix = Math.floor(x - r + 7.5); ix <= Math.ceil(x + r + 7.5); ix++) {
-      for (let iz = Math.floor(z - r + 5.5); iz <= Math.ceil(z + r + 5.5); iz++) {
-        if (ix < 0 || ix > 15 || iz < 0 || iz > 11) continue;
+    for (let ix = Math.floor(x - r + W / 2 - 0.5); ix <= Math.ceil(x + r + W / 2 - 0.5); ix++) {
+      for (let iz = Math.floor(z - r + D / 2 - 0.5); iz <= Math.ceil(z + r + D / 2 - 0.5); iz++) {
+        if (ix < 0 || ix > W - 1 || iz < 0 || iz > D - 1) continue;
         const c = cell(ix, iz);
         if (c.z > LINE_Z - 0.5) continue;
         const d = Math.hypot(c.x - x, c.z - z);
@@ -180,5 +180,5 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
     props.length = 0;
   }
 
-  return { stomp, update, slowAt, reset, holes, burst: (x, z) => burst(cell(Math.max(0, Math.min(15, Math.floor(x + 8))), Math.max(0, Math.min(11, Math.floor(z + 6))))) };
+  return { stomp, update, slowAt, reset, holes, burst: (x, z) => burst(cell(Math.max(0, Math.min(W - 1, Math.floor(x + W / 2))), Math.max(0, Math.min(D - 1, Math.floor(z + D / 2))))) };
 }

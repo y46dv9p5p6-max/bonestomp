@@ -1,4 +1,5 @@
 // Bonestomp icon set: glossy candy "toy" icons for the skill tree, HUD, banners and power-up bubbles.
+import { I3D } from './icons3d.js';
 // Every icon is a self-contained inline SVG string (viewBox 0 0 64 64): saturated gradient fills,
 // a thick dark-navy outline, a glossy highlight top-left, a deeper shade bottom-right and a soft
 // offset drop shadow (an alpha mask of the icon itself, no filters).
@@ -193,7 +194,7 @@ const zz = (x, y, s) => os2(`M${x} ${y}h${s}l${-s} ${s}h${s}`, s * 0.32, '#fff')
 const x2 = (x, y, s = 1, c = '#fff') => at(x, y, s, os2('M10 24L22 40M22 24L10 40', 6, c) + os2('M30 25Q31 18 39 18Q47 18 47 25Q47 31 40 35L30 42H48', 6.5, c));
 
 // ======================================================================================
-export const ICONS = live({
+const ICONS_SVG = live({
   // ---- footwear ----
   bare: () => at(32, 33, 0.96, foot()) + sp(54, 50, 5),
   sock: () => pa('M18 5H40V34Q40 40 45 42L52 45Q60 49 57 56Q54 62 45 60L22 53Q14 50 15 41L18 30Z', 'pink', { t: 'd' }) +
@@ -316,7 +317,7 @@ export const BRANCH_ICONS = live({
     os2('M32 2V14M32 50V62M2 32H14M50 32H62', 3, '#fff') + dot(32, 32, 2.6, '#fff'),
 });
 
-export const HUD_ICONS = live({
+const HUD_ICONS_SVG = live({
   energy: () => pa('M38 3L11 36H28L22 61L53 24H35Z', 'yellow', { t: 'd' }) + hl(29, 20, 2, 7, 38, 0.95) + dot(22, 33, 1.4, '#fff'),
   wave: () => os2('M10 8V60', 3.6, '#ffb46a') + pa('M12 8Q24 4 34 10Q44 16 56 10V36Q44 42 34 36Q24 30 12 34Z', 'red', { t: 'd' }) + at(33, 22, 0.32, skull({ jaw: false, p: 0 })) + hl(20, 12, 4, 1.6, -15, 0.85) + ci(10, 7, 3.4, 'gold', { sw: 2.2, g: 0 }),
   combo: () => flame() + x2(30, 46, 0.5),
@@ -325,7 +326,7 @@ export const HUD_ICONS = live({
   mute: () => pa('M6 24H16L30 10V54L16 40H6Z', 'stone', { t: 'd' }) + hl(18, 22, 1.8, 6, 30, 0.85) + os2('M38 22L56 42M56 22L38 42', 4.4, '#ff3d55'),
 });
 
-export const CASTLE_ICONS = live({
+const CASTLE_ICONS_SVG = live({
   castle: () => rr(12, 28, 40, 30, 3, 'white') + rr(6, 20, 14, 38, 3, 'white') + rr(44, 20, 14, 38, 3, 'white') + pa('M4 22L13 6L22 22Z', 'orange', { t: 'd' }) + pa('M42 22L51 6L60 22Z', 'orange', { t: 'd' }) +
     pa('M26 58V46Q32 38 38 46V58Z', 'dark', { t: 'd' }) + ln('M51 6V0', 2) + pa('M51 0L59 3L51 6Z', 'yellow', { sw: 1.6 }),
   castlehit: () => rr(12, 28, 40, 30, 3, 'white') + rr(6, 20, 14, 38, 3, 'white') + pa('M4 22L13 6L22 22Z', 'orange', { t: 'd' }) + ln('M30 30L36 40L31 48L38 58', 2.6, '#4a3d36') +
@@ -371,7 +372,7 @@ export const EVENT_ICONS = live({
   lucky: () => clover(30, 28, 1) + sp(55, 9, 6, '#fff7a8') + sp(9, 55, 4, '#fff7a8') + sp(55, 48, 3.5),
 });
 
-export const ENEMY_ICONS = live({
+const ENEMY_ICONS_SVG = live({
   skeleton: () => bone(32, 48, 44, 26) + bone(32, 48, 44, -26) + at(32, 28, 0.8, skull()),
   knight: () => pa('M42 8Q50 2 58 6Q54 12 48 14Z', 'red', { sw: 2.6 }) + at(32, 36, 0.86, skull({ p: '#ff3d55' })) +
     pa('M8 32Q8 6 32 6Q56 6 56 32V38H44V30H20V38H8Z', 'steel', { t: 'd' }) + ln('M32 6V30', 2.4, '#5464a0') + hl(18, 16, 5, 2.4, -40, 0.95) + dot(14, 34, 1.6, '#5464a0') + dot(50, 34, 1.6, '#5464a0'),
@@ -433,3 +434,17 @@ export const MOD_ICONS = live({
   chaos: () => g('rotate(-14 22 40)', rr(8, 26, 28, 28, 7, 'white', { t: 'd' }) + dot(15, 33, 2.6) + dot(22, 40, 2.6) + dot(29, 47, 2.6) + hl(14, 30, 4, 1.4, 0, 0.9)) +
     g('rotate(18 44 22)', rr(32, 10, 24, 24, 6, 'red', { t: 'd' }) + dot(38, 16, 2.4, '#fff') + dot(50, 16, 2.4, '#fff') + dot(38, 28, 2.4, '#fff') + dot(50, 28, 2.4, '#fff') + hl(38, 13, 3, 1.2, 0, 0.9)) + sp(56, 52, 4.5) + sp(8, 10, 3.5),
 });
+
+// ---------- v8: rendered 3D icons (blender/icons3d.py -> tools/icons3d_pack.py -> icons3d.js) ----------
+// Where a Blender render exists it replaces the SVG drawing; everything else keeps its SVG.
+const img3d = u => `<img class="i3d" src="${u}" alt="" draggable="false">`;
+function with3D(svg, extra = [], pre = '') {
+  const o = {};
+  for (const k of [...Object.keys(svg), ...extra]) Object.defineProperty(o, k, { enumerable: true, get: () => (I3D[pre + k] ? img3d(I3D[pre + k]) : svg[k] || '') });
+  return Object.freeze(o);
+}
+export const ICONS = with3D(ICONS_SVG);
+export const HUD_ICONS = with3D(HUD_ICONS_SVG, ['coin']);
+export const CASTLE_ICONS = with3D(CASTLE_ICONS_SVG, ['walls']);
+export const ENEMY_ICONS = with3D(ENEMY_ICONS_SVG, [], 'e_');   // rendered from the game's own models (tools/enemy-icons.js)
+export const coin3d = () => I3D.coin;

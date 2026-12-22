@@ -17,8 +17,19 @@ https://creativecommons.org/publicdomain/zero/1.0/). Textures were downscaled / 
 | models/rock_moss_set_01/ | Rock Moss Set 01 | https://polyhaven.com/a/rock_moss_set_01 |
 | models/fern_02/ | Fern 02 | https://polyhaven.com/a/fern_02 |
 | models/shrub_03/ | Shrub 03 | https://polyhaven.com/a/shrub_03 |
+| tex/ash_diff.jpg, tex/ash_nor.jpg (lava map ash field) | Burned Ground 01 (diffuse as greyscale, GL normal) | https://polyhaven.com/a/burned_ground_01 |
+| tex/cliff_diff.jpg (lava map cliffs, greyscale) | Cliff Side | https://polyhaven.com/a/cliff_side |
 
 License: CC0 1.0 Universal. No attribution required; credited here as thanks.
+
+### ambientCG (CC0)
+
+From [ambientCG](https://ambientcg.com) by Lennart Demes, released under **CC0 1.0** (https://docs.ambientcg.com/license/).
+
+| File(s) | ambientCG asset | URL |
+|---|---|---|
+| tex/lava_molten.jpg (lava sea, molten layer: the 1K emission map) | Lava 004 | https://ambientcg.com/view?id=Lava004 |
+| tex/lava_crust.jpg (lava sea crust: R = colour luminance, G = emission luminance of Lava 001, B = displacement of Lava 004) | Lava 001, Lava 004 | https://ambientcg.com/view?id=Lava001 |
 
 ## Font
 

@@ -18,7 +18,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 #flash.on{animation:hurt .22s ease-out}
 .ico svg,.hico svg{width:100%;height:100%;display:block}
 .hico{width:24px;height:24px;flex:none}
-#gfx{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600;padding:6px 14px;min-height:38px;font-size:14px}
+#gfx,#mapBtn{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600;padding:6px 14px;min-height:38px;font-size:14px}
 @keyframes hurt{0%{opacity:1}100%{opacity:0}}
 
 /* HUD: chunky clay pills */
@@ -39,7 +39,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
 #mute{padding:6px 14px;min-height:38px;font-size:14px}
-#gfx{margin-left:auto}
+#mapBtn{margin-left:auto}
+@media (max-width:1260px){.hud{gap:8px 9px}.energy{flex-basis:180px}#gfx,#mapBtn,#mute{padding:6px 10px;font-size:13px}.pill{padding:5px 11px 5px 7px;font-size:16px}}
 #banner{position:fixed;left:14px;top:84px;display:flex;align-items:center;gap:12px;max-width:min(400px,calc(100vw - 28px));padding:10px 20px 10px 10px;border-radius:24px;background:linear-gradient(135deg,#ffffff,#e6fbef);border:3px solid #fff;box-shadow:0 6px 0 #3f8f5f55,0 14px 30px #0003;color:#1f4a33;pointer-events:none;opacity:0;transform:translateX(-120%);z-index:4}
 #banner .bt{display:flex;flex-direction:column;font:700 26px/1.05 Fredoka,system-ui;letter-spacing:.2px}
 #banner small{display:block;font:600 14px/1.3 Fredoka,system-ui;margin-top:3px;opacity:.85}
@@ -186,6 +187,21 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 .node.can .price{background:linear-gradient(#ffe57a,#ffc83d);color:#5a3a08;box-shadow:0 2px 0 #c58c12}
 .node.own .price{font-size:11.5px;padding:2px 7px 2px 3px}.node.own .price svg{width:13px;height:13px}
 .node.mys{--s:40px;width:44px;cursor:help}
+img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.node .ico:has(img.i3d){width:84%;height:84%;filter:none}
+.node .rk{display:flex;align-items:center;gap:4px;font-style:normal;background:#ffffffe6;border-radius:9px;padding:2px 6px 2px 4px;box-shadow:0 2px 0 #1d3a4a26}
+.node .rbar{display:flex;gap:2px;font-style:normal}
+.node .rbar u{display:block;width:15px;height:8px;border-radius:4px;background:#2d46202b;box-shadow:inset 0 1px 1px #0002}
+.node .rbar u.f{background:linear-gradient(#fff8,#fff0 55%),var(--c);box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 60%,#2d4620)}
+.node .rtxt{font:700 10.5px/1 Fredoka,system-ui;font-style:normal;color:#2d4620;min-width:20px}
+.node .rk.max{background:linear-gradient(#fff6e0,#ffe7a3)}.node .rk.max .rtxt{color:#9a5a00}
+.bprog{display:flex;flex-wrap:wrap;gap:6px 8px;justify-content:center;margin:2px 0 6px}
+.bp{display:flex;align-items:center;gap:6px;background:#fff;border-radius:12px;padding:4px 9px;box-shadow:0 2px 0 #1d3a4a26;font:700 12.5px/1 Fredoka,system-ui;color:#2d4620}
+.bp b{color:color-mix(in srgb,var(--c) 55%,#2d4620)}
+.bp i{width:64px;height:9px;border-radius:5px;background:#2d46201c;overflow:hidden;display:block;box-shadow:inset 0 1px 1px #0002}
+.bp i u{display:block;height:100%;background:linear-gradient(#fff7,#fff0 55%),var(--c);border-radius:5px;transition:width .5s}
+.bp em{font-style:normal;color:#5a6b50;font-size:11.5px}
+.bp.done{background:linear-gradient(#fff6e0,#ffe7a3)}
 .node.mys .bud{background:radial-gradient(circle at 35% 30%,#ffffffc0,#ffffff50 60%,#ffffff28);border:2.5px dashed #ffffffe0;color:#fff;font:700 22px/1 Fredoka,system-ui;text-shadow:0 2px 0 #5a6ab0aa;box-shadow:0 0 18px #ffffff70;animation:tfloat 3s var(--bob,0s) ease-in-out infinite}
 @keyframes tfloat{50%{translate:0 -5px}}
 .node.reveal{animation:treveal .6s var(--d) cubic-bezier(.3,1.7,.5,1) both}
@@ -226,6 +242,7 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
   <span class="pill" id="wave"><i class="hico" id="wIco"></i><span id="waveT">Wave –</span></span>
   <div class="energy" title="Foot energy: drains over time, with every stomp, when an enemy crosses the line, and when you stub your toe"><i class="hico" id="eIco"></i><span>Energy</span><div class="bar" id="eBar"><i id="eFill"></i></div></div>
   <div id="super" title="Super Stomp: fills up as you squash skeletons. When it's full, your next stomp shakes the whole field."><b>SUPER</b><div class="sbar"><i id="sFill"></i></div></div>
+  <button id="mapBtn" type="button">Map: lava</button>
   <button id="gfx" type="button">Graphics: fancy</button>
   <button id="mute" type="button">Sound on</button>
 </header>
@@ -254,7 +271,8 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
     <h2 id="treeTitle">Your foot needs a rest</h2>
     <ul class="sum" id="sum"></ul>
     <div class="treehead"><h3>Skill tree</h3><span class="wallet"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="treeCoins">0</span></span></div>
-    <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Drag to look around; dots show ranks.</p>
+    <div class="bprog" id="bprog" aria-label="Progress per category"></div>
+    <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Most upgrades can be bought up to 3 times: the bar under each one shows how far it is. Drag to look around.</p>
     <div class="treebox" id="nodes"></div>
     <p class="nodeinfo" aria-live="polite">Hover or tap a node to read what it does.</p>
     <button class="go" id="again" type="button">Stomp again</button>

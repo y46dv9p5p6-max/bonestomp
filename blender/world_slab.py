@@ -9,9 +9,9 @@ from mathutils import noise, Vector
 
 reset()
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'blender', 'world_slab.glb')
-HX, HY, RC = 8.0, 6.0, 0.75      # half extents (Blender x, y) and corner radius
+HX, HY, RC = 10.0, 8.0, 0.75      # half extents (Blender x, y) and corner radius (v8: bigger map, was 8 x 6)
 LIP = 0.2                       # radius of the rolled green rim
-N = 232                         # columns around the slab
+N = 290                         # columns around the slab
 BOTTOM = -2.1
 
 def perimeter(t):

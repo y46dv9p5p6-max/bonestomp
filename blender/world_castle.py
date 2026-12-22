@@ -1,4 +1,6 @@
-# Bonestomp world v7: the player's toy castle (replaces the treasure hoard) with an authored damage model.
+# Bonestomp world v8: the player's toy castle (a square fortress on a rocky plinth: four round corner towers,
+# a tall keep with corner turrets, a gatehouse with portcullis and drawbridge, blue roofs and banners)
+# with an authored damage model.
 # Run: /home/user/bpyenv/bin/python blender/world_castle.py  -> assets/blender/world_castle.glb
 # then: python3 tools/glb2js.py assets/blender/world_castle.glb
 # Same conventions as world_props.py: each prop is an Empty, children are single-colour clay pieces.
@@ -23,25 +25,25 @@ from world_lib import _xf, _add
 
 reset()
 R = random.Random(77)
-U = lambda a, b: R.uniform(a, b)
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'blender', 'world_castle.glb')
 
-STONE, STONE2, STONE3, BASE = '#e2d7c3', '#c8baa3', '#f0e8d9', '#b5a690'
-DARK, CRACK, SCORCH, SOOT = '#3a3038', '#4a3d36', '#7a6d63', '#55493f'
-WOOD, WOOD_D, IRON = '#a8642f', '#6b3d1e', '#4a4550'
-ROOF, ROOF2, GOLD = '#de6a3a', '#c4552e', '#ffc83d'
-FLAG, TEAL = '#ffcd38', '#27a89c'
-IVY, IVY2, FLOWER, MOSS, GRASS = '#4c9a3a', '#72c24a', '#ff9ec4', '#7fb446', '#6fae3e'
+STONE, STONE2, STONE3 = '#ded6c7', '#c3b9a7', '#efe9dd'
+ROCK, ROCK2, PAVE = '#6e645b', '#585049', '#cdc4b3'
+DARK, CRACK, SCORCH, SOOT = '#2f2a33', '#4a3d36', '#5e534c', '#4d433b'
+WOOD, WOOD_D, IRON = '#9a5a2c', '#5f361b', '#46434e'
+ROOF, ROOF2, GOLD = '#3d63db', '#2a49ae', '#ffc83d'
+FLAG, BANNER = '#ffcd38', '#2f56cc'
+GLOW, FIRE = '#ffcf63', '#ff9a2a'
 
-# ---- layout (Blender coordinates)
-FL, FR, KP = (-0.62, -0.32), (0.62, -0.32), (0.0, 0.34)
-TR, TH = 0.25, 0.92          # front towers: radius, body height
-KR, KH = 0.34, 1.06          # keep
-WY, WT, WH = -0.32, 0.17, 0.56   # front wall: centre y, thickness, height
-MERL = [-0.43 + 0.143 * i for i in range(7)]   # merlon x positions on the front wall
-FRONT = -math.pi / 2         # angle of the front (-Y) on a tower
-
-
+# ---- layout (Blender coordinates, -Y = front). Z0 = top of the rocky plinth.
+Z0 = 0.16
+FL, FR, BL, BR = (-0.62, -0.58), (0.62, -0.58), (-0.62, 0.62), (0.62, 0.62)
+KP = (0.0, 0.08)                   # keep centre (square)
+TR, TH = 0.22, Z0 + 0.95           # corner towers: radius, absolute top height
+KS, KH = 0.27, Z0 + 1.22           # keep half size, absolute top height
+WY, WT, WH = -0.58, 0.13, Z0 + 0.44   # front wall centre y, thickness, absolute top
+MERL = [-0.32 + 0.128 * i for i in range(6)]   # merlon x positions on the front wall (gatehouse in the middle)
+FRONT = -math.pi / 2
 def cylS(loc, r1, r2, depth, rot=(0, 0, 0), scale=(1, 1, 1), seg=16):
     return ('cyl', _xf(loc, rot, scale), (r1, r2, depth, seg))
 
@@ -133,349 +135,401 @@ def wall_crack(x0, z0, n, dx, dz, seed, y=WY - WT / 2):
     return crack_path(pts)
 
 
+
 # ------------------------------------------------------------------ building blocks
-def tower_prims(c, r, h, top=None):
-    """tower body with a battered base skirt; top = jagged broken height (None = full)"""
-    return [cyl((c[0], c[1], h / 2), r, r, h, seg=28), cyl((c[0], c[1], 0.08), r + 0.05, r + 0.01, 0.16, seg=28)]
+def seg_box(ax, ay, bx, by, z0, z1, t):
+    L = math.hypot(bx - ax, by - ay); a = math.atan2(by - ay, bx - ax)
+    return box(((ax + bx) / 2, (ay + by) / 2, (z0 + z1) / 2), (L, t, z1 - z0), rot=(0, 0, a))
 
 
-def corbel_prims(c, r, h):
-    ring = [cyl((c[0], c[1], h - 0.04), r + 0.045, r + 0.045, 0.09, seg=28)]
-    den = [box(on_cyl(c, r, a, h - 0.11, 0.015), (0.05, 0.05, 0.06), rot=(0, 0, a + math.pi / 2)) for a in [FRONT + (k - 4) * 0.38 for k in range(9)]]
+def merlons(ax, ay, bx, by, z, n, t, skip=()):
+    a = math.atan2(by - ay, bx - ax); out = []
+    for i in range(n):
+        if i in skip: continue
+        f = (i + 0.5) / n
+        out.append(box((ax + (bx - ax) * f, ay + (by - ay) * f, z + 0.05), (0.075, t, 0.1), rot=(0, 0, a)))
+    return out
+
+
+def tower_prims(c, r, top):
+    h = top - Z0
+    return [cyl((c[0], c[1], Z0 + h / 2 - 0.02), r, r, h + 0.04, seg=32), cyl((c[0], c[1], Z0 + 0.08), r + 0.05, r + 0.012, 0.16, seg=32)]
+
+
+def parapet(c, r, top):
+    ring = [cyl((c[0], c[1], top - 0.035), r + 0.055, r + 0.055, 0.07, seg=32)]
+    den = [box(on_cyl(c, r, a, top - 0.095, 0.022), (0.045, 0.05, 0.05), rot=(0, 0, a + math.pi / 2)) for a in [k / 16 * 2 * math.pi for k in range(16)]]
     return ring, den
+
+
+def keep_prims():
+    x, y = KP; h = KH - Z0
+    return [box((x, y, Z0 + h / 2 - 0.02), (KS * 2, KS * 2, h + 0.04)), box((x, y, Z0 + 0.08), (KS * 2 + 0.08, KS * 2 + 0.08, 0.16))]
+
+
+def keep_corners():
+    x, y = KP; out = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            out.append((x + sx * (KS + 0.02), y + sy * (KS + 0.02)))
+    return out
 
 
 def bricks_on_cyl(c, r, n, zr, seed, ar=(-math.pi + 0.25, -0.25)):
     rr = random.Random(seed); out = []
     for k in range(n):
         a = rr.uniform(*ar); z = rr.uniform(*zr)
-        out.append(box(on_cyl(c, r, a, z, 0.004), (rr.uniform(0.07, 0.11), 0.03, rr.uniform(0.045, 0.06)), rot=(0, 0, a + math.pi / 2)))
+        out.append(box(on_cyl(c, r, a, z, 0.004), (rr.uniform(0.06, 0.1), 0.03, rr.uniform(0.04, 0.055)), rot=(0, 0, a + math.pi / 2)))
     return out
 
 
-def window_prims(c, r, a, z, w=0.07, h=0.11):
-    """dark arched window (inlay) + stone sill on a tower; returns (dark, frame)"""
-    p = on_cyl(c, r, a, z, 0.0)
-    rot = (0, 0, a + math.pi / 2)
-    dark = [box(p, (w, 0.04, h), rot=rot), cylS(on_cyl(c, r, a, z + h / 2, 0.0), w / 2, w / 2, 0.04, rot=(math.pi / 2, 0, a + math.pi / 2), seg=12)]
-    frame = [box(on_cyl(c, r, a, z - h / 2 - 0.015, 0.012), (w + 0.05, 0.05, 0.025), rot=rot)]
-    return dark, frame
+def slit(c, r, a, z, w=0.032, h=0.12):
+    return box(on_cyl(c, r, a, z, 0.0), (w, 0.05, h), rot=(0, 0, a + math.pi / 2))
 
 
-def ivy_path(pts, seed, n=26, spread=0.05):
-    rr = random.Random(seed); leaves = []; flowers = []
-    for k in range(n):
-        t = k / (n - 1) * (len(pts) - 1); i = min(int(t), len(pts) - 2); f = t - i
-        a, b = pts[i], pts[i + 1]
-        p = [a[j] + (b[j] - a[j]) * f for j in range(3)]
-        p = (p[0] + rr.uniform(-spread, spread), p[1] + rr.uniform(-spread, spread) * 0.4, p[2] + rr.uniform(-spread, spread))
-        s = rr.uniform(0.03, 0.05) * (1.2 - 0.5 * k / n)
-        leaves.append(sphere(p, (s, s * 0.6, s * 0.85)))
-        if rr.random() < 0.18: flowers.append(sphere((p[0], p[1] - 0.025, p[2] + 0.01), 0.014))
-    return leaves, flowers
+def arch_window(x, y, z, w, h, depth=0.04):
+    return [box((x, y, z), (w, depth, h)), cylS((x, y, z + h / 2), w / 2, w / 2, depth, rot=(math.pi / 2, 0, 0), seg=14)]
 
 
 def roof_r(r, h, z):
-    """concave 'witch hat' profile: radius of the roof at height z"""
-    return r * max(0.0, 1 - z / h) ** 1.35
+    return r * max(0.0, 1 - z / h) ** 1.3
 
 
-def roof_prims(r, h, tiers=7):
+def roof_prims(r, h, seg=32, tiers=8, rotz=0.0):
     out = []
     for k in range(tiers):
         z0, z1 = h * k / tiers, h * (k + 1) / tiers
-        out.append(cyl(((0, 0, (z0 + z1) / 2)), roof_r(r, h, z0) + 0.004, max(0.012, roof_r(r, h, z1)), (z1 - z0) + 0.004, seg=28))
+        # each tier flares out a little at its lower edge: overlapping shingle rows
+        out.append(cylS((0, 0, (z0 + z1) / 2), roof_r(r, h, z0) + 0.012, max(0.01, roof_r(r, h, z1)), (z1 - z0) + 0.006, rot=(0, 0, rotz), seg=seg))
     return out
 
 
-def roof_bands(r, h, zs=(0.2, 0.42, 0.62)):
-    out = []
-    for f in zs:
-        z = h * f
-        out.append(cyl((0, 0, z), roof_r(r, h, z) + 0.016, roof_r(r, h, z + 0.035) + 0.004, 0.035, seg=28))
-    return out
+def roof_bands(r, h, seg=32, rotz=0.0, zs=(0.0, 0.3, 0.58)):
+    return [cylS((0, 0, h * f + 0.015), roof_r(r, h, h * f) + 0.02, roof_r(r, h, h * f + 0.03) + 0.008, 0.032, rot=(0, 0, rotz), seg=seg) for f in zs]
 
 
-def jag_cut(c, r, z0, seed, amp=0.1):
-    """cutter that removes a tower above a jagged line around height z0 (higher at the back, broken toward the front)"""
+def jag_cut(c, r, z0, seed, amp=0.08):
     rr = random.Random(seed); out = [cyl((c[0], c[1], z0 + 1.2), r + 0.2, r + 0.2, 2.0, seg=16)]
-    for k in range(9):
-        a = k / 9 * 2 * math.pi
-        z = z0 + rr.uniform(-amp, amp) * 0.8 - 0.05 * math.sin(a)   # dips toward the front (sin(a)<0 is front)
+    for k in range(10):
+        a = k / 10 * 2 * math.pi
+        z = z0 + rr.uniform(-amp, amp) - 0.05 * math.sin(a)
         out.append(box(on_cyl(c, r, a, z, 0.0), (0.2, 0.3, 0.2), rot=(rr.uniform(-0.6, 0.6), rr.uniform(-0.6, 0.6), a)))
     return out
 
 
-def rubble(c, n, rad, seed, hmax=0.12, col_split=0.6, sz=(0.05, 0.1)):
+def rubble(c, n, rad, seed, hmax=0.1, col_split=0.6, sz=(0.045, 0.09), z0=Z0):
     rr = random.Random(seed); a, b = [], []
     for k in range(n):
         ang = rr.uniform(0, 2 * math.pi); d = rad * math.sqrt(rr.random())
         x, y = c[0] + math.cos(ang) * d, c[1] + math.sin(ang) * d
         s = rr.uniform(*sz)
-        z = max(0.0, hmax * (1 - d / rad)) + s * 0.4
+        z = z0 + max(0.0, hmax * (1 - d / rad)) + s * 0.35
         p = box((x, y, z), (s * rr.uniform(1, 1.5), s, s * rr.uniform(0.7, 1)), rot=(rr.uniform(-0.6, 0.6), rr.uniform(-0.6, 0.6), rr.uniform(0, 3)))
         (a if rr.random() < col_split else b).append(p)
     return a, b
 
 
+def face_bricks(ax, ay, bx, by, z0, z1, out_dx, out_dy, n, seed, skip=None):
+    """little raised stones on a wall face (out = outward unit vector)"""
+    rr = random.Random(seed); a = math.atan2(by - ay, bx - ax); res = []
+    for _ in range(n):
+        f = rr.uniform(0.06, 0.94); z = rr.uniform(z0 + 0.05, z1 - 0.05)
+        x, y = ax + (bx - ax) * f + out_dx * 0.004, ay + (by - ay) * f + out_dy * 0.004
+        if skip and skip(x, y, z): continue
+        res.append(box((x, y, z), (rr.uniform(0.06, 0.1), 0.03, rr.uniform(0.035, 0.05)), rot=(0, 0, a)))
+    return res
+
+
+# ------------------------------------------------------------------ the plinth (same for every level)
+def plinth(p):
+    rr = random.Random(5)
+    rock = [cyl((0, 0, Z0 / 2 - 0.01), 0.97, 1.0, Z0 + 0.02, seg=40)]
+    for k in range(16):
+        a = k / 16 * 2 * math.pi + rr.uniform(-0.1, 0.1)
+        rock.append(box((math.cos(a) * 0.92, math.sin(a) * 0.92, Z0 * 0.45), (rr.uniform(0.25, 0.38), 0.22, Z0 * rr.uniform(0.8, 1.05)), rot=(rr.uniform(-0.2, 0.2), rr.uniform(-0.2, 0.2), a + math.pi / 2)))
+    steps = [box((0, -0.93 - 0.02 * k, Z0 * (2 - k) / 3 + 0.005), (0.44 + 0.08 * k, 0.12, Z0 / 3 + 0.01)) for k in range(3)]
+    cpart(p, ROCK, rock, cut=[box((0, -1.05, Z0 / 2), (0.62, 0.32, Z0 * 1.5))], voxel=0.02, smooth=2, lump=0.025, lump_scale=0.15, tris=1100, cut_below=-0.03, seed=91)
+    cpart(p, PAVE, [cyl((0, 0, Z0 - 0.005), 0.9, 0.9, 0.03, seg=40)], voxel=0.014, smooth=1, lump=0.004, tris=400, seed=92)
+    cpart(p, STONE2, steps, voxel=0.012, smooth=1, lump=0.004, tris=300, seed=93)
+    # a ring of darker rocks around the foot
+    boulders = [sphere((math.cos(a) * 1.0, math.sin(a) * 1.0, 0.03), (rr.uniform(0.07, 0.12), rr.uniform(0.06, 0.1), rr.uniform(0.05, 0.08)), rot=(0, 0, a))
+                for a in [k / 22 * 2 * math.pi + rr.uniform(-0.1, 0.1) for k in range(22)] if abs(a - 1.5 * math.pi) > 0.32]
+    cpart(p, ROCK2, boulders, voxel=0.014, smooth=2, lump=0.012, lump_scale=0.1, tris=700, cut_below=-0.02, seed=94)
+
+
 # ------------------------------------------------------------------ the castle body for a damage level
+GATE = (0.0, WY - 0.07)     # gatehouse centre
+
+
 def gate_cut():
-    return [box((0, WY, 0.17), (0.3, 0.5, 0.36)), cylS((0, WY, 0.34), 0.15, 0.15, 0.5, rot=(math.pi / 2, 0, 0), seg=20)]
+    gx, gy = GATE
+    return [box((gx, gy, Z0 + 0.15), (0.2, 0.7, 0.3)), cylS((gx, gy, Z0 + 0.3), 0.1, 0.1, 0.7, rot=(math.pi / 2, 0, 0), seg=20)]
 
 
 def breach_cut():
     out = []
-    for k, (x, z, a) in enumerate([(-0.3, 0.52, 0.5), (-0.36, 0.42, 0.3), (-0.24, 0.4, -0.4), (-0.3, 0.3, 0.1), (-0.42, 0.6, 0.8), (-0.18, 0.56, -0.7)]):
-        out.append(box((x, WY, z), (0.16, 0.5, 0.2), rot=(0.2 * k % 0.5, 0, a)))
+    for k, (x, z, a) in enumerate([(-0.42, Z0 + 0.36, 0.5), (-0.47, Z0 + 0.28, 0.3), (-0.37, Z0 + 0.26, -0.4), (-0.42, Z0 + 0.18, 0.1), (-0.52, Z0 + 0.4, 0.8), (-0.32, Z0 + 0.38, -0.7)]):
+        out.append(box((x, WY, z), (0.13, 0.5, 0.17), rot=(0.2 * k % 0.5, 0, a)))
     return out
-
-
-def side_walls():
-    out = []
-    for sx in (-1, 1):
-        ax, ay = sx * 0.62, -0.32; bx, by = sx * 0.2, 0.14
-        L = math.hypot(bx - ax, by - ay); a = math.atan2(by - ay, bx - ax)
-        out.append(box(((ax + bx) / 2, (ay + by) / 2, 0.25), (L, 0.15, 0.5), rot=(0, 0, a)))
-    return out, [(sx * 0.62, -0.32, sx * 0.2, 0.14) for sx in (-1, 1)]
 
 
 def build_body(L):
     p = prop('castle_%d' % L)
+    plinth(p)
     if L == 3: return build_rubble(p)
-    # --- stone: towers, keep, walls (one fused piece per big element)
-    keep = tower_prims(KP, KR, KH)
-    cpart(p, STONE, keep, voxel=0.016, smooth=3, lump=0.01, lump_scale=0.25, tris=900, cut_below=-0.02, seed=1)
-    cpart(p, STONE, tower_prims(FL, TR, TH), voxel=0.014, smooth=3, lump=0.009, lump_scale=0.25, tris=700, cut_below=-0.02, seed=2)
+    # --- corner towers
+    for i, (c, s) in enumerate(((FL, 2), (BL, 3), (BR, 4))):
+        cpart(p, STONE, tower_prims(c, TR, TH), voxel=0.013, smooth=3, lump=0.008, lump_scale=0.25, tris=800, cut_below=Z0 - 0.03, seed=s)
     if L < 2:
-        cpart(p, STONE, tower_prims(FR, TR, TH), voxel=0.014, smooth=3, lump=0.009, lump_scale=0.25, tris=700, cut_below=-0.02, seed=3)
-    else:   # broken off at ~0.62 with a hollow, sooty inside
-        cut = jag_cut(FR, TR, 0.7, 9, 0.07) + [cyl((FR[0], FR[1], 0.85), TR - 0.09, TR - 0.09, 0.4, seg=20)]
-        cpart(p, STONE, tower_prims(FR, TR, TH), cut=cut, voxel=0.014, smooth=2, lump=0.009, lump_scale=0.25, tris=900, cut_below=-0.02, seed=3)
-        cpart(p, SOOT, [cyl((FR[0], FR[1], 0.64), TR - 0.08, TR - 0.08, 0.04, seg=20)], voxel=0.012, smooth=2, lump=0.004, tris=120)
-    sw, swl = side_walls()
-    merl = [box((x, WY, WH + 0.05), (0.095, WT, 0.11)) for i, x in enumerate(MERL) if not (L >= 1 and i in (1, 5)) and not (L >= 2 and i in (2, 4))]
-    for (ax, ay, bx, by) in swl:
-        for k in (0.3, 0.62):
-            x, y = ax + (bx - ax) * k, ay + (by - ay) * k
-            merl.append(box((x, y, 0.55), (0.09, 0.15, 0.1), rot=(0, 0, math.atan2(by - ay, bx - ax))))
-    wall = [box((0, WY, WH / 2), (1.24, WT, WH))] + merl
+        cpart(p, STONE, tower_prims(FR, TR, TH), voxel=0.013, smooth=3, lump=0.008, lump_scale=0.25, tris=800, cut_below=Z0 - 0.03, seed=5)
+    else:
+        cut = jag_cut(FR, TR, Z0 + 0.6, 9, 0.07) + [cyl((FR[0], FR[1], Z0 + 0.85), TR - 0.08, TR - 0.08, 0.5, seg=20)]
+        cpart(p, STONE, tower_prims(FR, TR, TH), cut=cut, voxel=0.013, smooth=2, lump=0.008, lump_scale=0.25, tris=1000, cut_below=Z0 - 0.03, seed=5)
+        cpart(p, SOOT, [cyl((FR[0], FR[1], Z0 + 0.5), TR - 0.07, TR - 0.07, 0.04, seg=20)], voxel=0.012, smooth=2, lump=0.004, tris=120)
+    # --- keep
+    cpart(p, STONE, keep_prims(), voxel=0.014, smooth=2, lump=0.008, lump_scale=0.25, tris=900, cut_below=Z0 - 0.03, seed=1)
+    kx, ky = KP
+    band = [box((kx, ky, KH - 0.04), (KS * 2 + 0.09, KS * 2 + 0.09, 0.08)), box((kx, ky, Z0 + 0.62), (KS * 2 + 0.03, KS * 2 + 0.03, 0.04))]
+    cpart(p, STONE3, band, voxel=0.012, smooth=1, lump=0.004, tris=300, seed=6)
+    quoins = []
+    for (cx_, cy_) in keep_corners():
+        for k in range(9):
+            z = Z0 + 0.12 + k * 0.115
+            w = 0.07 if k % 2 == 0 else 0.05
+            quoins.append(box((cx_ - math.copysign(0.012, cx_ - kx), cy_ - math.copysign(0.012, cy_ - ky), z), (w, w, 0.06), rot=(0, 0, 0)))
+    cpart(p, STONE3, quoins, voxel=0.009, smooth=1, lump=0.003, tris=700, seed=7)
+    # bartizans: little corner turrets on the keep top with pointy blue caps
+    bz, bcap = [], []
+    for (cx_, cy_) in keep_corners():
+        if L >= 2 and cx_ > 0 and cy_ < ky: continue        # the front-right one has been knocked off
+        bz += [cyl((cx_, cy_, KH - 0.02), 0.075, 0.075, 0.2, seg=20), cyl((cx_, cy_, KH - 0.14), 0.075, 0.02, 0.08, seg=20)]
+        bcap.append(cyl((cx_, cy_, KH + 0.15), 0.1, 0.008, 0.14, seg=20))
+    cpart(p, STONE, bz, voxel=0.01, smooth=2, lump=0.004, tris=500, seed=8)
+    cpart(p, ROOF, bcap, voxel=0.008, smooth=1, lump=0.002, tris=300, matname='gloss_roof')
+    # --- curtain walls (front split by the gatehouse) and merlons all round
+    gx, gy = GATE
+    walls = [seg_box(-0.62, WY, -0.2, WY, Z0 - 0.02, WH, WT), seg_box(0.2, WY, 0.62, WY, Z0 - 0.02, WH, WT),
+             seg_box(-0.62, WY, -0.62, 0.62, Z0 - 0.02, WH, WT), seg_box(0.62, WY, 0.62, 0.62, Z0 - 0.02, WH, WT), seg_box(-0.62, 0.62, 0.62, 0.62, Z0 - 0.02, WH, WT)]
+    m = merlons(-0.62 + TR, WY, -0.21, WY, WH, 3, WT, skip=(1,) if L >= 1 else ()) + merlons(0.21, WY, 0.62 - TR, WY, WH, 3, WT, skip=(1,) if L >= 1 else ())
+    if L >= 2: m = [b for b in m if abs(b[1].translation.x + 0.42) > 0.12]
+    for (ax, ay, bx, by) in ((-0.62, WY + TR, -0.62, 0.62 - TR), (0.62, WY + TR, 0.62, 0.62 - TR), (-0.62 + TR, 0.62, 0.62 - TR, 0.62)):
+        m += merlons(ax, ay, bx, by, WH, 6, WT)
     cut = gate_cut() + (breach_cut() if L >= 2 else [])
-    cpart(p, STONE, wall, cut=cut, voxel=0.013, smooth=2, lump=0.008, lump_scale=0.25, tris=1300, cut_below=-0.02, seed=4)
-    cpart(p, STONE, sw, voxel=0.014, smooth=2, lump=0.008, lump_scale=0.25, tris=300, cut_below=-0.02, seed=5)
-    # courtyard floor (only seen through the gate)
-    cpart(p, GRASS, [box((0, -0.05, 0.015), (1.0, 0.5, 0.03))], voxel=0.02, smooth=1, lump=0.004, tris=60)
-    # --- trims: corbel rings with little brackets
-    rings, dens = [], []
-    for c, r, h in ((KP, KR, KH), (FL, TR, TH)) + (((FR, TR, TH),) if L < 2 else ()):
-        a, b = corbel_prims(c, r, h); rings += a; dens += b
-    cpart(p, STONE3, rings, voxel=0.012, smooth=2, lump=0.005, tris=700, seed=6)
-    cpart(p, STONE2, dens, voxel=0.01, smooth=1, lump=0.003, tris=400, seed=7)
-    # gate arch stones and a top coping line on the wall
+    cpart(p, STONE, walls + m, cut=cut, voxel=0.012, smooth=2, lump=0.007, lump_scale=0.25, tris=1800, cut_below=Z0 - 0.03, seed=10)
+    walk = [seg_box(-0.62, WY + 0.05, 0.62, WY + 0.05, WH - 0.05, WH - 0.02, 0.05)]
+    cpart(p, PAVE, [box((0, 0.02, Z0 + 0.012), (1.1, 1.1, 0.02))], voxel=0.02, smooth=1, lump=0.003, tris=60)
+    # --- gatehouse: a tall block over the gate with its own merlons, arch stones, portcullis, door, drawbridge
+    gh = [box((gx, gy, Z0 + 0.32), (0.44, 0.27, 0.66))] + merlons(gx - 0.22, gy - 0.135, gx + 0.22, gy - 0.135, Z0 + 0.65, 3, 0.07) + merlons(gx - 0.22, gy + 0.135, gx + 0.22, gy + 0.135, Z0 + 0.65, 3, 0.07)
+    cpart(p, STONE, gh, cut=gate_cut(), voxel=0.012, smooth=2, lump=0.007, tris=900, cut_below=Z0 - 0.03, seed=11)
     arch = []
     for k in range(9):
         a = math.pi * k / 8
-        arch.append(box((math.cos(a) * 0.165, WY - WT / 2 - 0.006, 0.34 + math.sin(a) * 0.165), (0.055, 0.03, 0.06), rot=(0, -a + math.pi / 2, 0)))
-    arch += [box((sx * 0.165, WY - WT / 2 - 0.006, z), (0.06, 0.03, 0.07)) for sx in (-1, 1) for z in (0.05, 0.15, 0.25)]
-    if L >= 2: arch = [a for i, a in enumerate(arch) if i not in (6, 7)]
-    cpart(p, STONE3, arch, voxel=0.009, smooth=1, lump=0.004, tris=600, seed=8)
-    # scattered bricks on towers and wall front
-    br = bricks_on_cyl(KP, KR, 12, (0.45, 1.0), 11) + bricks_on_cyl(FL, TR, 9, (0.18, 0.85), 12)
-    if L < 2: br += bricks_on_cyl(FR, TR, 9, (0.18, 0.85), 13)
-    else: br += bricks_on_cyl(FR, TR, 5, (0.18, 0.5), 13)
-    rr = random.Random(14)
-    for k in range(14):
-        x = rr.uniform(-0.48, 0.48)
-        if abs(x) < 0.22: continue
-        if L >= 2 and -0.46 < x < -0.14: continue
-        br.append(box((x, WY - WT / 2 - 0.004, rr.uniform(0.1, 0.5)), (rr.uniform(0.07, 0.1), 0.025, rr.uniform(0.04, 0.055))))
-    cpart(p, STONE2, br, voxel=0.009, smooth=1, lump=0.004, tris=900, seed=15)
-    # --- windows: two per front tower, three on the keep (one glows)
-    dark, frame, glow = [], [], []
-    for c, zs in ((FL, (0.62,)), (FR, (0.62,) if L < 2 else ())):
-        for z in zs:
-            d, f = window_prims(c, TR, FRONT, z); dark += d; frame += f
-    for a in (FRONT - 0.85,):
-        d, f = window_prims(KP, KR, a, 0.82); dark += d; frame += f
-    d, f = window_prims(KP, KR, FRONT + 0.85, 0.82); dark += d; frame += f
-    g, f = window_prims(KP, KR, FRONT, 0.9, w=0.085, h=0.13); frame += f
-    glow += g
-    for c in [FL, FR][:2 if L < 2 else 1]:
-        d, f = window_prims(c, TR, FRONT - 0.95, 0.3, w=0.05, h=0.07); dark += d
-    cpart(p, DARK, dark, voxel=0.008, smooth=1, lump=0, tris=500)
-    cpart(p, STONE3, frame, voxel=0.008, smooth=1, lump=0.002, tris=300)
+        arch.append(box((gx + math.cos(a) * 0.125, gy - 0.14, Z0 + 0.3 + math.sin(a) * 0.125), (0.05, 0.03, 0.055), rot=(0, -a + math.pi / 2, 0)))
+    arch += [box((gx + sx * 0.125, gy - 0.14, Z0 + z), (0.055, 0.03, 0.065)) for sx in (-1, 1) for z in (0.05, 0.15, 0.24)]
+    if L >= 2: arch = [a for i, a in enumerate(arch) if i not in (5, 6)]
+    cpart(p, STONE3, arch, voxel=0.008, smooth=1, lump=0.003, tris=600, seed=12)
     if L < 2:
-        cpart(p, '#ffcf63', glow, voxel=0.008, smooth=1, lump=0, tris=120, matname='glow_window')
-    else:   # light out: dark, with a sooty mark above it
-        cpart(p, DARK, glow, voxel=0.008, smooth=1, lump=0, tris=120)
-    mull = [box(on_cyl(KP, KR, FRONT, 0.92, 0.022), (0.012, 0.012, 0.15)), box(on_cyl(KP, KR, FRONT, 0.9, 0.022), (0.09, 0.012, 0.012))]
-    cpart(p, WOOD_D, mull, voxel=0.006, smooth=1, lump=0, tris=80)
-    # --- gate: wooden door with iron bands (state 2: smashed, one plank left hanging)
-    if L < 2:
-        planks = [box((x, WY + 0.01, 0.2), (0.085, 0.04, 0.4)) for x in (-0.09, 0.0, 0.09)] + [cylS((0, WY + 0.01, 0.36), 0.135, 0.135, 0.04, rot=(math.pi / 2, 0, 0), seg=20)]
-        cpart(p, WOOD, planks, voxel=0.008, smooth=1, lump=0.003, tris=500)
-        cpart(p, WOOD_D, [box((x, WY - 0.012, 0.22), (0.008, 0.01, 0.38)) for x in (-0.045, 0.045)], voxel=0.006, smooth=1, lump=0, tris=80)
-        cpart(p, IRON, [box((0, WY - 0.016, z), (0.27, 0.014, 0.03)) for z in (0.1, 0.3)] + [sphere((0.06, WY - 0.03, 0.2), 0.016)], voxel=0.006, smooth=1, lump=0, tris=200)
+        planks = [box((gx + x, gy + 0.05, Z0 + 0.15), (0.068, 0.035, 0.3)) for x in (-0.07, 0.0, 0.07)] + [cylS((gx, gy + 0.05, Z0 + 0.3), 0.1, 0.1, 0.035, rot=(math.pi / 2, 0, 0), seg=20)]
+        cpart(p, WOOD, planks, voxel=0.007, smooth=1, lump=0.002, tris=400)
+        grid = [box((gx + x, gy - 0.1, Z0 + 0.3), (0.016, 0.016, 0.2)) for x in (-0.06, -0.02, 0.02, 0.06)] + [box((gx, gy - 0.1, Z0 + z), (0.19, 0.016, 0.016)) for z in (0.24, 0.32, 0.4)]
+        cpart(p, IRON, grid + [cylS((gx + x, gy - 0.1, Z0 + 0.195), 0.012, 0.0, 0.03, rot=(math.pi, 0, 0), seg=8) for x in (-0.06, -0.02, 0.02, 0.06)], voxel=0.005, smooth=1, lump=0, tris=500)
     else:
-        cpart(p, WOOD, [box((0.1, WY + 0.0, 0.14), (0.075, 0.04, 0.28), rot=(0, 0.35, 0)), box((-0.1, WY + 0.0, 0.05), (0.08, 0.04, 0.1), rot=(0, -0.2, 0)),
-                        box((0.0, WY - 0.02, 0.035), (0.08, 0.04, 0.07), rot=(0, 0.5, 0))], voxel=0.008, smooth=1, lump=0.003, tris=200)
-        cpart(p, IRON, [box((0.06, WY - 0.03, 0.1), (0.16, 0.014, 0.03), rot=(0, 0.7, 0))], voxel=0.006, smooth=1, lump=0, tris=60)
-        cpart(p, SOOT, [box((0, WY + 0.06, 0.2), (0.28, 0.02, 0.4))], voxel=0.01, smooth=1, lump=0, tris=40)   # dark inside of the gate
-    # --- shield emblem over the gate: teal with a golden footprint
-    srot = (0, 0, 0) if L < 2 else (0, 0.45, 0)
-    sc = (0, WY - WT / 2 - 0.02, 0.48) if L < 2 else (0.03, WY - WT / 2 - 0.02, 0.47)
-    sh = [box(sc, (0.13, 0.03, 0.09), rot=srot), cylS((sc[0], sc[1], sc[2] - 0.045), 0.065, 0.0, 0.07, rot=(math.pi, 0, 0), seg=4, scale=(1, 0.45, 1))]
-    cpart(p, TEAL, sh, voxel=0.007, smooth=1, lump=0.002, tris=200, matname='gloss_teal')
-    ft = [sphere((sc[0], sc[1] - 0.018, sc[2] - 0.02), (0.022, 0.01, 0.032))] + [sphere((sc[0] - 0.024 + 0.016 * k, sc[1] - 0.018, sc[2] + 0.03 - 0.004 * abs(k - 1.3)), 0.009) for k in range(4)]
+        cpart(p, SOOT, [box((gx, gy + 0.07, Z0 + 0.16), (0.2, 0.02, 0.32))], voxel=0.01, smooth=1, lump=0, tris=40)
+        cpart(p, IRON, [box((gx + 0.04, gy - 0.12, Z0 + 0.05), (0.19, 0.016, 0.016), rot=(0.3, 0.5, 0.2)), box((gx - 0.05, gy - 0.12, Z0 + 0.1), (0.016, 0.016, 0.18), rot=(0.4, 0.6, 0))], voxel=0.005, smooth=1, lump=0, tris=100)
+    # drawbridge down over the steps, with chains
+    db_rot = (-0.42, 0, 0)
+    cpart(p, WOOD, [box((gx, gy - 0.3, Z0 - 0.045), (0.22, 0.34, 0.035), rot=db_rot)], voxel=0.008, smooth=1, lump=0.002, tris=200)
+    cpart(p, WOOD_D, [box((gx + x, gy - 0.3, Z0 - 0.025), (0.01, 0.34, 0.01), rot=db_rot) for x in (-0.06, 0.0, 0.06)], voxel=0.005, smooth=1, lump=0, tris=120)
+    chains = []
+    for sx in (-1, 1):
+        chains += capsule((gx + sx * 0.1, gy - 0.14, Z0 + 0.5), (gx + sx * 0.1, gy - 0.45, Z0 - 0.1), 0.008, seg=6)
+    cpart(p, IRON, chains, voxel=0.005, smooth=1, lump=0, tris=120)
+    # --- trims on towers
+    rings, dens = [], []
+    for c in (FL, BL, BR) + ((FR,) if L < 2 else ()):
+        a, b = parapet(c, TR, TH); rings += a; dens += b
+    cpart(p, STONE3, rings, voxel=0.011, smooth=2, lump=0.004, tris=700, seed=13)
+    cpart(p, STONE2, dens, voxel=0.009, smooth=1, lump=0.003, tris=600, seed=14)
+    # --- stone texture: raised blocks all over (towers all round, walls on their outer faces, keep faces)
+    br = []
+    for c, s in ((FL, 21), (BL, 22), (BR, 23)): br += bricks_on_cyl(c, TR, 16, (Z0 + 0.12, TH - 0.15), s, ar=(-math.pi, math.pi))
+    br += bricks_on_cyl(FR, TR, 16 if L < 2 else 8, (Z0 + 0.12, TH - 0.15 if L < 2 else Z0 + 0.5), 24, ar=(-math.pi, math.pi))
+    nob = (lambda x, y, z: -0.52 < x < -0.3 and z > Z0 + 0.15) if L >= 2 else None
+    br += face_bricks(-0.6, WY - WT / 2, -0.22, WY - WT / 2, Z0, WH, 0, -1, 7, 31, nob) + face_bricks(0.22, WY - WT / 2, 0.6, WY - WT / 2, Z0, WH, 0, -1, 7, 32)
+    br += face_bricks(-0.62 - WT / 2, WY + 0.2, -0.62 - WT / 2, 0.42, Z0, WH, -1, 0, 7, 33) + face_bricks(0.62 + WT / 2, WY + 0.2, 0.62 + WT / 2, 0.42, Z0, WH, 1, 0, 7, 34)
+    br += face_bricks(-0.42, 0.62 + WT / 2, 0.42, 0.62 + WT / 2, Z0, WH, 0, 1, 8, 35)
+    for (ax, ay, bx, by, dx, dy, s) in ((kx - KS, ky - KS - 0.002, kx + KS, ky - KS - 0.002, 0, -1, 41), (kx - KS - 0.002, ky - KS, kx - KS - 0.002, ky + KS, -1, 0, 42), (kx + KS + 0.002, ky - KS, kx + KS + 0.002, ky + KS, 1, 0, 43)):
+        br += face_bricks(ax, ay, bx, by, Z0 + 0.2, KH - 0.1, dx, dy, 12, s, (lambda x, y, z: abs(x - kx) < 0.1 and z > Z0 + 0.75) if dy else None)
+    cpart(p, STONE2, br, voxel=0.008, smooth=1, lump=0.003, tris=1800, seed=15)
+    # --- windows: arrow slits on the towers, arched windows on the keep (the big front one glows warm)
+    dark = []
+    for c in (FL, BL, BR) + ((FR,) if L < 2 else ()):
+        for a in (FRONT, FRONT + math.pi / 2, FRONT - math.pi / 2, FRONT + math.pi):
+            dark.append(slit(c, TR, a, Z0 + 0.55))
+        dark.append(slit(c, TR, FRONT + (0.8 if c[0] < 0 else -0.8), Z0 + 0.3, h=0.09))
+    fy = ky - KS - 0.004
+    for x in (-0.13, 0.13): dark += arch_window(kx + x, fy, Z0 + 0.42, 0.06, 0.1)
+    for sx in (-1, 1): dark += [box((kx + sx * (KS + 0.004), ky, Z0 + 0.8), (0.04, 0.07, 0.12)), cylS((kx + sx * (KS + 0.004), ky, Z0 + 0.86), 0.035, 0.035, 0.04, rot=(0, math.pi / 2, 0), seg=12)]
+    cpart(p, DARK, dark, voxel=0.007, smooth=1, lump=0, tris=900)
+    glow = arch_window(kx, fy, Z0 + 0.84, 0.09, 0.13)
+    sill = [box((kx, fy - 0.012, Z0 + 0.76), (0.13, 0.04, 0.025))] + [box((kx + x, fy - 0.012, Z0 + 0.35), (0.09, 0.04, 0.02)) for x in (-0.13, 0.13)]
+    cpart(p, STONE3, sill, voxel=0.007, smooth=1, lump=0.002, tris=200)
+    cpart(p, GLOW if L < 2 else DARK, glow, voxel=0.007, smooth=1, lump=0, tris=150, matname='glow_window' if L < 2 else None)
+    cpart(p, WOOD_D, [box((kx, fy - 0.02, Z0 + 0.85), (0.012, 0.012, 0.15)), box((kx, fy - 0.02, Z0 + 0.84), (0.1, 0.012, 0.012))], voxel=0.005, smooth=1, lump=0, tris=80)
+    # --- banners: a long one on the keep, short ones on the front towers; emblem: golden foot
+    def banner(x, y, ztop, w, h, torn=False, rotz=0.0):
+        body = [box((x, y, ztop - h / 2), (w, 0.016, h))]
+        tail = [cylS((x, y, ztop - h - 0.035), w / 2, 0.0, 0.07, rot=(math.pi, 0, rotz), seg=3, scale=(1, 0.15, 1))] if not torn else []
+        if torn: body = [box((x - w * 0.2, y, ztop - h * 0.3), (w * 0.55, 0.016, h * 0.6), rot=(0, 0.25, 0)), box((x + w * 0.25, y, ztop - h * 0.2), (w * 0.4, 0.016, h * 0.4), rot=(0, -0.2, 0))]
+        rod = [cylS((x, y - 0.012, ztop + 0.01), 0.012, 0.012, w + 0.06, rot=(0, math.pi / 2, 0), seg=8)]
+        trim = [box((x, y - 0.006, ztop - 0.02), (w, 0.012, 0.025))] + ([] if torn else [box((x + sx * (w / 2 - 0.008), y - 0.006, ztop - h / 2), (0.014, 0.012, h)) for sx in (-1, 1)])
+        foot = [] if torn else [sphere((x, y - 0.012, ztop - h * 0.52), (w * 0.17, 0.008, w * 0.26))] + [sphere((x - w * 0.18 + w * 0.12 * k, y - 0.012, ztop - h * 0.52 + w * 0.34 - w * 0.03 * abs(k - 1.5)), w * 0.06) for k in range(4)]
+        return body + tail, rod + trim + foot
+    bb, bg = [], []
+    for (x, y, zt, w, h, torn) in ((kx, fy - 0.012, KH - 0.1, 0.19, 0.3, L >= 2), (FL[0], FL[1] - TR - 0.018, TH - 0.14, 0.12, 0.22, False), (FR[0], FR[1] - TR - 0.018, TH - 0.14, 0.12, 0.22, False)):
+        if L >= 2 and x > 0.3: continue
+        a, b = banner(x, y, zt, w, h, torn); bb += a; bg += b
+    cpart(p, BANNER, bb, voxel=0.006, smooth=1, lump=0.001, tris=500, matname='banner_blue')
+    cpart(p, GOLD, bg, voxel=0.005, smooth=1, lump=0, tris=500, matname='gloss_gold')
+    # --- torches either side of the gate
+    tor, fl_ = [], []
+    for sx in (-1, 1):
+        x = gx + sx * 0.27
+        tor += capsule((x, gy - 0.14, Z0 + 0.3), (x, gy - 0.2, Z0 + 0.42), 0.012, seg=6) + [cylS((x, gy - 0.2, Z0 + 0.44), 0.028, 0.02, 0.05, seg=10)]
+        if not (L >= 2 and sx > 0): fl_ += [sphere((x, gy - 0.2, Z0 + 0.49), (0.03, 0.03, 0.045)), cylS((x, gy - 0.2, Z0 + 0.53), 0.025, 0.0, 0.07, seg=10)]
+    cpart(p, WOOD_D, tor, voxel=0.005, smooth=1, lump=0, tris=160)
+    cpart(p, IRON, [box((gx + sx * 0.27, gy - 0.14, Z0 + 0.32), (0.05, 0.02, 0.05)) for sx in (-1, 1)], voxel=0.005, smooth=1, lump=0, tris=60)
+    if fl_: cpart(p, FIRE, fl_, voxel=0.005, smooth=1, lump=0, tris=150, matname='glow_torch')
+    # --- shield over the gate: blue with a golden foot
+    sc = (gx, gy - 0.142, Z0 + 0.52) if L < 2 else (gx + 0.02, gy - 0.142, Z0 + 0.51)
+    srot = (0, 0, 0) if L < 2 else (0, 0.4, 0)
+    sh = [box(sc, (0.12, 0.03, 0.085), rot=srot), cylS((sc[0], sc[1], sc[2] - 0.042), 0.06, 0.0, 0.065, rot=(math.pi, 0, 0), seg=4, scale=(1, 0.45, 1))]
+    cpart(p, BANNER, sh, voxel=0.006, smooth=1, lump=0.001, tris=200, matname='gloss_shield')
+    ft = [sphere((sc[0], sc[1] - 0.017, sc[2] - 0.018), (0.02, 0.009, 0.03))] + [sphere((sc[0] - 0.022 + 0.015 * k, sc[1] - 0.017, sc[2] + 0.027 - 0.004 * abs(k - 1.3)), 0.008) for k in range(4)]
     cpart(p, GOLD, ft, voxel=0.004, smooth=1, lump=0, tris=120, matname='gloss_gold')
-    # --- ivy on the front-left tower and the wall, moss at the feet, grass tufts
-    lv, fl = ivy_path([on_cyl(FL, TR, FRONT - 0.5, 0.05, 0.02), on_cyl(FL, TR, FRONT - 0.3, 0.35, 0.02), on_cyl(FL, TR, FRONT - 0.05, 0.6, 0.02), on_cyl(FL, TR, FRONT + 0.3, 0.75, 0.02)], 21, 30)
-    lv2, fl2 = ivy_path([(0.5, WY - WT / 2 - 0.01, 0.03), (0.44, WY - WT / 2 - 0.01, 0.28), (0.36, WY - WT / 2 - 0.01, 0.45)], 22, 16, 0.04)
-    lv3, fl3 = ivy_path([on_cyl(KP, KR, FRONT + 1.1, 0.4, 0.02), on_cyl(KP, KR, FRONT + 0.9, 0.75, 0.02), on_cyl(KP, KR, FRONT + 0.6, 1.0, 0.02)], 23, 18, 0.05)
-    cpart(p, IVY, lv + lv2 + lv3, voxel=0.009, smooth=2, lump=0.006, lump_scale=0.08, tris=900)
-    cpart(p, FLOWER, fl + fl2 + fl3, voxel=0.006, smooth=1, lump=0, tris=150)
-    moss = [sphere(on_cyl(c, r + 0.05, a, 0.02, 0.0), (0.07, 0.05, 0.035)) for c, r, aa in ((FL, TR, (FRONT - 0.4, FRONT + 0.6)), (FR, TR, (FRONT - 0.2, FRONT + 0.9)), (KP, KR, (FRONT - 1.2,))) for a in aa]
-    moss += [sphere((x, WY - WT / 2 - 0.01, 0.02), (0.07, 0.04, 0.035)) for x in (-0.32, 0.26)]
-    moss += [sphere(on_cyl(FL, TR, FRONT + 0.2, TH + 0.01, 0.03), (0.05, 0.04, 0.025))]
-    cpart(p, MOSS, moss, voxel=0.01, smooth=2, lump=0.008, lump_scale=0.1, tris=300)
-    # --- damage: cracks and scorch marks
+    # --- damage: cracks, scorch, rubble, embers
     cr = []
     if L >= 1:
-        cr += wall_crack(-0.5, 0.5, 6, 0.04, -0.07, 31)
-        cr += cyl_crack(FR, TR, FRONT + 0.45, 0.85, 6, -0.12, -0.08, 32)
-        cr += cyl_crack(KP, KR, FRONT - 0.55, 1.05, 6, 0.1, -0.08, 33)
+        cr += wall_crack(0.5, Z0 + 0.38, 6, -0.035, -0.06, 51, y=WY - WT / 2)
+        cr += cyl_crack(FR, TR, FRONT + 0.45, Z0 + 0.8, 6, -0.12, -0.08, 52)
+        cr += [((k, m_, x) ) for (k, m_, x) in crack_path([(kx + 0.2, fy - 0.003, KH - 0.12), (kx + 0.16, fy - 0.003, KH - 0.22), (kx + 0.21, fy - 0.003, KH - 0.3), (kx + 0.17, fy - 0.003, KH - 0.4)])]
     if L >= 2:
-        cr += wall_crack(0.3, 0.52, 6, 0.04, -0.075, 34)
-        cr += cyl_crack(FL, TR, FRONT + 0.35, 0.88, 7, -0.1, -0.09, 35)
-        cr += cyl_crack(KP, KR, FRONT + 0.4, 1.08, 7, 0.08, -0.09, 36)
-        cr += cyl_crack(FR, TR, FRONT - 0.5, 0.55, 5, 0.12, -0.09, 37)
-        cr += wall_crack(-0.12, 0.3, 4, -0.03, -0.07, 38)
+        cr += wall_crack(-0.25, Z0 + 0.36, 5, 0.03, -0.06, 54, y=WY - WT / 2)
+        cr += cyl_crack(FL, TR, FRONT + 0.35, Z0 + 0.85, 7, -0.1, -0.09, 55)
+        cr += crack_path([(kx - 0.22, fy - 0.003, Z0 + 0.95), (kx - 0.17, fy - 0.003, Z0 + 0.84), (kx - 0.22, fy - 0.003, Z0 + 0.72), (kx - 0.18, fy - 0.003, Z0 + 0.6), (kx - 0.21, fy - 0.003, Z0 + 0.5)])
+        cr += cyl_crack(FR, TR, FRONT - 0.5, Z0 + 0.45, 5, 0.12, -0.08, 57)
     if cr: cpart(p, CRACK, cr, voxel=0.006, smooth=1, lump=0, tris=1200 if L >= 2 else 700)
     sc_ = []
-    if L >= 1:
-        sc_ += [sphere((0.38, WY - WT / 2 + 0.004, 0.34), (0.11, 0.02, 0.08), rot=(0, 0.3, 0)), sphere(on_cyl(FR, TR, FRONT - 0.3, 0.45, -0.01), (0.1, 0.03, 0.12), rot=(0, 0, FRONT - 0.3 + math.pi / 2))]
+    if L >= 1: sc_ += [sphere((0.4, WY - WT / 2 + 0.006, Z0 + 0.25), (0.09, 0.008, 0.07), rot=(0, 0.3, 0)), sphere(on_cyl(FR, TR, FRONT - 0.3, Z0 + 0.4, -0.004), (0.08, 0.008, 0.1), rot=(0, 0, FRONT - 0.3 + math.pi / 2))]
+    if L >= 2: sc_ += [sphere((kx, fy + 0.006, Z0 + 1.0), (0.1, 0.008, 0.07)), sphere((-0.42, WY - WT / 2 + 0.006, Z0 + 0.2), (0.1, 0.008, 0.08)), sphere((gx, gy - 0.135, Z0 + 0.43), (0.1, 0.008, 0.06))]
+    if sc_: cpart(p, SCORCH, sc_, voxel=0.006, smooth=1, lump=0, tris=300)
     if L >= 2:
-        sc_ += [sphere(on_cyl(KP, KR, FRONT, 1.02, -0.012), (0.1, 0.03, 0.07), rot=(0, 0, 0)), sphere((-0.1, WY - WT / 2 + 0.004, 0.45), (0.1, 0.02, 0.1)),
-                sphere(on_cyl(FR, TR, FRONT + 0.4, 0.55, -0.01), (0.1, 0.03, 0.1), rot=(0, 0, FRONT + 0.4 + math.pi / 2))]
-    if sc_: cpart(p, SCORCH, sc_, voxel=0.01, smooth=2, lump=0.004, tris=300)
-    if L >= 2:   # rubble: in front of the breach, at the foot of the broken tower and under the fallen roof
-        a1, b1 = rubble((-0.3, -0.55), 11, 0.2, 41, 0.06)
-        a2, b2 = rubble((0.7, -0.6), 10, 0.22, 42, 0.05)
-        a3, b3 = rubble((0.0, -0.5), 4, 0.1, 43, 0.02, sz=(0.04, 0.06))
-        cpart(p, STONE, a1 + a2 + a3, voxel=0.01, smooth=1, lump=0.006, tris=800, cut_below=-0.01)
-        cpart(p, STONE2, b1 + b2 + b3, voxel=0.01, smooth=1, lump=0.006, tris=500, cut_below=-0.01)
-        cpart(p, ROOF2, [box((0.95, -0.42, 0.02), (0.07, 0.05, 0.02), rot=(0.2, 0.1, 0.7)), box((0.5, -0.78, 0.02), (0.06, 0.05, 0.02), rot=(0.3, 0, 2.1)), box((0.9, -0.85, 0.02), (0.05, 0.05, 0.02), rot=(0.1, 0.3, 1.2))],
-              voxel=0.008, smooth=1, lump=0.002, tris=120, matname='gloss_roof_bits')
+        a1, b1 = rubble((-0.42, -0.8), 11, 0.18, 61, 0.05)
+        a2, b2 = rubble((0.72, -0.78), 10, 0.2, 62, 0.05)
+        cpart(p, STONE, a1 + a2, voxel=0.01, smooth=1, lump=0.005, tris=800, cut_below=Z0 - 0.02)
+        cpart(p, STONE2, b1 + b2, voxel=0.01, smooth=1, lump=0.005, tris=500, cut_below=Z0 - 0.02)
+        cpart(p, ROOF2, [box((0.92, -0.5, Z0 + 0.02), (0.07, 0.05, 0.02), rot=(0.2, 0.1, 0.7)), box((0.48, -0.86, Z0 + 0.02), (0.06, 0.05, 0.02), rot=(0.3, 0, 2.1))], voxel=0.008, smooth=1, lump=0.002, tris=100, matname='gloss_roof_bits')
+        cpart(p, FIRE, [sphere((-0.42, WY + 0.02, Z0 + 0.2), (0.05, 0.04, 0.04)), sphere((FR[0], FR[1], Z0 + 0.55), (0.06, 0.06, 0.03)), sphere((0.68, -0.8, Z0 + 0.06), 0.03)], voxel=0.006, smooth=1, lump=0.002, tris=150, matname='glow_ember')
     return p
 
 
 def heap_h(x, y):
-    d = ((x - 0.05) / 0.95) ** 2 + (y / 0.78) ** 2
-    return 0.34 * max(0.0, 1 - d) ** 0.6
+    d = ((x - 0.02) / 0.9) ** 2 + ((y - 0.02) / 0.82) ** 2
+    return Z0 + 0.32 * max(0.0, 1 - d) ** 0.6
 
 
 def build_rubble(p):
-    # a heap of rubble: the stump of the front-left tower, a lower stump of the keep, a leaning piece of the
-    # front wall with its merlons, big stones, roof tiles and the tip of a roof, door planks and the shield
     rr = random.Random(51)
-    heap = [sphere((0.05, -0.02, 0.0), (0.95, 0.76, 0.3)), sphere((-0.4, 0.2, 0.02), (0.45, 0.42, 0.3)), sphere((0.45, -0.15, 0.0), (0.45, 0.45, 0.25)),
-            sphere((0.1, 0.35, 0.05), (0.4, 0.35, 0.28))]
-    cpart(p, '#a8997f', heap, voxel=0.025, smooth=3, lump=0.04, lump_scale=0.12, tris=700, cut_below=-0.01, seed=50)
+    heap = [sphere((0.02, 0.02, Z0), (0.9, 0.82, 0.3)), sphere((-0.4, 0.25, Z0 + 0.02), (0.45, 0.42, 0.28)), sphere((0.42, -0.2, Z0), (0.42, 0.42, 0.24)), sphere((0.15, 0.4, Z0 + 0.04), (0.4, 0.32, 0.26))]
+    cpart(p, '#a8a090', heap, voxel=0.025, smooth=3, lump=0.035, lump_scale=0.12, tris=700, cut_below=Z0 - 0.02, seed=50)
     a, b, c = [], [], []
-    for k in range(64):
-        ang = rr.uniform(0, 2 * math.pi); d = math.sqrt(rr.random()) * 0.98
-        x, y = 0.05 + math.cos(ang) * d * 0.95, math.sin(ang) * d * 0.78
-        s = rr.uniform(0.08, 0.17) * (1.15 - 0.45 * d)
+    for k in range(70):
+        ang = rr.uniform(0, 2 * math.pi); d = math.sqrt(rr.random()) * 0.96
+        x, y = 0.02 + math.cos(ang) * d * 0.9, 0.02 + math.sin(ang) * d * 0.82
+        s = rr.uniform(0.07, 0.16) * (1.15 - 0.45 * d)
         pp = box((x, y, heap_h(x, y) + s * 0.05), (s * rr.uniform(1.1, 1.6), s, s * rr.uniform(0.6, 0.85)), rot=(rr.uniform(-0.6, 0.6), rr.uniform(-0.6, 0.6), rr.uniform(0, 3)))
         u = rr.random(); (a if u < 0.5 else b if u < 0.82 else c).append(pp)
-    cpart(p, STONE, a, voxel=0.013, smooth=1, lump=0.008, tris=1300, cut_below=-0.01, seed=52)
-    cpart(p, STONE2, b, voxel=0.013, smooth=1, lump=0.008, tris=900, cut_below=-0.01, seed=53)
-    cpart(p, STONE3, c, voxel=0.013, smooth=1, lump=0.008, tris=500, cut_below=-0.01, seed=54)
-    # tower stumps, jagged, with a shallow sooty hollow
-    cpart(p, STONE, tower_prims(FL, TR, TH), cut=jag_cut(FL, TR, 0.58, 61, 0.08) + [cyl((FL[0], FL[1], 0.75), TR - 0.09, TR - 0.09, 0.3, seg=20)],
-          voxel=0.014, smooth=2, lump=0.01, tris=700, cut_below=-0.02, seed=62)
-    cpart(p, SOOT, [cyl((FL[0], FL[1], 0.6), TR - 0.08, TR - 0.08, 0.04, seg=20)], voxel=0.012, smooth=1, lump=0.004, tris=100)
-    cpart(p, STONE, tower_prims(KP, KR, KH), cut=jag_cut(KP, KR, 0.5, 63, 0.08) + [cyl((KP[0], KP[1], 0.67), KR - 0.1, KR - 0.1, 0.3, seg=20)],
-          voxel=0.016, smooth=2, lump=0.01, tris=700, cut_below=-0.02, seed=64)
-    cpart(p, SOOT, [cyl((KP[0], KP[1], 0.52), KR - 0.09, KR - 0.09, 0.04, seg=20)], voxel=0.012, smooth=1, lump=0.004, tris=100)
-    cpart(p, STONE2, bricks_on_cyl(FL, TR, 6, (0.15, 0.45), 65) + bricks_on_cyl(KP, KR, 5, (0.3, 0.42), 69), voxel=0.009, smooth=1, lump=0.004, tris=400)
-    cpart(p, CRACK, cyl_crack(FL, TR, FRONT + 0.3, 0.5, 5, -0.1, -0.08, 66) + cyl_crack(KP, KR, FRONT - 0.3, 0.45, 4, 0.1, -0.06, 67), voxel=0.006, smooth=1, lump=0, tris=400)
-    lv, fl = ivy_path([on_cyl(FL, TR, FRONT - 0.5, 0.1, 0.02), on_cyl(FL, TR, FRONT - 0.2, 0.3, 0.02), on_cyl(FL, TR, FRONT + 0.1, 0.45, 0.02)], 68, 16)
-    cpart(p, IVY, lv, voxel=0.009, smooth=2, lump=0.006, lump_scale=0.08, tris=400)
-    cpart(p, FLOWER, fl, voxel=0.006, smooth=1, lump=0, tris=60)
-    # a leaning chunk of the front wall with two merlons, half buried at the front right
-    rot = (0.45, 0.0, -0.3)
+    cpart(p, STONE, a, voxel=0.013, smooth=1, lump=0.007, tris=1300, cut_below=Z0 - 0.02, seed=52)
+    cpart(p, STONE2, b, voxel=0.013, smooth=1, lump=0.007, tris=900, cut_below=Z0 - 0.02, seed=53)
+    cpart(p, STONE3, c, voxel=0.013, smooth=1, lump=0.007, tris=500, cut_below=Z0 - 0.02, seed=54)
+    # stumps: the front-left and back-right towers and the keep, jagged with sooty hollows
+    for (cc, z, s) in ((FL, Z0 + 0.45, 61), (BR, Z0 + 0.55, 62)):
+        cpart(p, STONE, tower_prims(cc, TR, TH), cut=jag_cut(cc, TR, z, s, 0.08) + [cyl((cc[0], cc[1], z + 0.2), TR - 0.08, TR - 0.08, 0.35, seg=20)], voxel=0.013, smooth=2, lump=0.009, tris=700, cut_below=Z0 - 0.03, seed=s)
+        cpart(p, SOOT, [cyl((cc[0], cc[1], z - 0.06), TR - 0.07, TR - 0.07, 0.04, seg=20)], voxel=0.012, smooth=1, lump=0.004, tris=100)
+    kx, ky = KP
+    kc = [box((kx, ky, Z0 + 0.62 + 1.0), (1.0, 1.0, 2.0))]       # everything above ~0.6 is gone ...
+    for k in range(10):                                              # ... with a jagged, broken top edge
+        a = k / 10 * 2 * math.pi
+        kc.append(box((kx + math.cos(a) * KS, ky + math.sin(a) * KS, Z0 + 0.5 + rr.uniform(-0.12, 0.1) - 0.08 * math.sin(a)), (0.2, 0.2, 0.2), rot=(rr.uniform(-0.6, 0.6), rr.uniform(-0.6, 0.6), a)))
+    kc.append(box((kx, ky, Z0 + 0.62), (KS * 2 - 0.12, KS * 2 - 0.12, 0.5)))
+    cpart(p, STONE, keep_prims(), cut=kc, voxel=0.014, smooth=2, lump=0.009, tris=900, cut_below=Z0 - 0.03, seed=63)
+    cpart(p, SOOT, [box((kx, ky, Z0 + 0.36), (KS * 2 - 0.12, KS * 2 - 0.12, 0.03))], voxel=0.012, smooth=1, lump=0.004, tris=60)
+    cpart(p, CRACK, cyl_crack(FL, TR, FRONT + 0.3, Z0 + 0.4, 5, -0.1, -0.07, 66) + crack_path([(kx - 0.1, ky - KS - 0.003, Z0 + 0.5), (kx - 0.05, ky - KS - 0.003, Z0 + 0.4), (kx - 0.1, ky - KS - 0.003, Z0 + 0.3)]), voxel=0.006, smooth=1, lump=0, tris=400)
+    # a leaning chunk of front wall with merlons, half buried at the front right
     from mathutils import Euler as _E, Vector as _V
-    M = Matrix.LocRotScale(_V((0.3, -0.42, 0.05)), _E(rot), _V((1, 1, 1)))
-    wp = [box((0, 0, 0.12), (0.42, 0.15, 0.3)), box((-0.12, 0, 0.32), (0.1, 0.15, 0.11)), box((0.07, 0, 0.32), (0.1, 0.15, 0.11))]
-    wp = [(k, M @ m, x) for (k, m, x) in wp]
-    cpart(p, STONE, wp, cut=[box((0.25, 0, 0.1), (0.2, 0.3, 0.5), rot=(0, 0.5, 0)) and ('box', M @ _xf((0.26, 0, 0.18), (0, 0.6, 0), (0.16, 0.3, 0.5)), None)],
-          voxel=0.012, smooth=2, lump=0.008, tris=500, cut_below=-0.01, seed=70)
-    cpart(p, STONE2, [('box', M @ _xf((x, -0.077, z), (0, 0, 0), (0.08, 0.02, 0.045)), None) for x, z in ((-0.12, 0.08), (0.04, 0.18), (-0.02, 0.04))], voxel=0.008, smooth=1, lump=0.003, tris=150)
-    cpart(p, CRACK, [(k, M @ m, x) for (k, m, x) in crack_path([(-0.18, -0.078, 0.22), (-0.1, -0.078, 0.15), (-0.13, -0.078, 0.07), (-0.05, -0.078, 0.0)])], voxel=0.006, smooth=1, lump=0, tris=150)
-    # roof bits: tiles all over, the tip of a roof, broken planks, the shield, soot
+    M = Matrix.LocRotScale(_V((0.32, -0.58, Z0 + 0.04)), _E((0.45, 0.0, -0.3)), _V((1, 1, 1)))
+    wp = [box((0, 0, 0.12), (0.4, 0.13, 0.28)), box((-0.11, 0, 0.31), (0.08, 0.13, 0.1)), box((0.06, 0, 0.31), (0.08, 0.13, 0.1))]
+    cpart(p, STONE, [(k, M @ m, x) for (k, m, x) in wp], voxel=0.012, smooth=2, lump=0.007, tris=500, cut_below=Z0 - 0.02, seed=70)
+    # roof bits, the tip of a roof, planks, a torn banner, soot and embers
     tiles = []
-    for _ in range(14):
-        x, y = rr.uniform(-0.8, 0.9), rr.uniform(-0.65, 0.6)
-        tiles.append(box((x, y, heap_h(x, y) + 0.01), (0.13, 0.1, 0.03), rot=(rr.uniform(-0.5, 0.5), rr.uniform(-0.5, 0.5), rr.uniform(0, 3))))
+    for _ in range(16):
+        x, y = rr.uniform(-0.75, 0.85), rr.uniform(-0.65, 0.65)
+        tiles.append(box((x, y, heap_h(x, y) + 0.01), (0.12, 0.09, 0.03), rot=(rr.uniform(-0.5, 0.5), rr.uniform(-0.5, 0.5), rr.uniform(0, 3))))
     cpart(p, ROOF, tiles, voxel=0.01, smooth=1, lump=0.003, tris=450, matname='gloss_roof_bits')
-    tip = [cyl((0, 0, 0.13), roof_r(0.3, 0.35, 0.0), 0.012, 0.3, seg=20)]
-    T = Matrix.LocRotScale(_V((0.5, 0.18, 0.2)), _E((1.25, 0.2, 0.9)), _V((1, 1, 1)))
-    cpart(p, ROOF, [(k, T @ m, x) for (k, m, x) in tip], voxel=0.011, smooth=2, lump=0.003, tris=300, matname='gloss_roof_bits')
-    cpart(p, GOLD, [('sphere', T @ _xf((0, 0, 0.3), (0, 0, 0), (0.035, 0.035, 0.035)), 12)], voxel=0.006, smooth=1, lump=0, tris=60, matname='gloss_gold')
-    cpart(p, ROOF2, [('cyl', T @ _xf((0, 0, 0.03), (0, 0, 0)), (0.19, 0.17, 0.03, 20))], voxel=0.008, smooth=1, lump=0, tris=200, matname='gloss_roof_bits2')
-    cpart(p, WOOD, [box((-0.2, -0.6, 0.1), (0.08, 0.035, 0.32), rot=(1.2, 0.0, 0.6)), box((0.0, -0.66, 0.06), (0.07, 0.035, 0.26), rot=(1.4, 0.2, -0.5))], voxel=0.008, smooth=1, lump=0.003, tris=200)
-    cpart(p, IRON, [box((-0.2, -0.62, 0.1), (0.1, 0.02, 0.03), rot=(1.2, 0.0, 0.6))], voxel=0.006, smooth=1, lump=0, tris=40)
-    cpart(p, TEAL, [box((-0.42, -0.45, 0.17), (0.13, 0.09, 0.03), rot=(0.9, 0.2, 0.3))], voxel=0.007, smooth=1, lump=0.002, tris=100, matname='gloss_teal')
+    T = Matrix.LocRotScale(_V((0.5, 0.2, Z0 + 0.22)), _E((1.25, 0.2, 0.9)), _V((1, 1, 1)))
+    cpart(p, ROOF, [(k, T @ m, x) for (k, m, x) in [cyl((0, 0, 0.13), roof_r(0.28, 0.34, 0.0), 0.012, 0.28, seg=20)]], voxel=0.011, smooth=2, lump=0.003, tris=300, matname='gloss_roof_bits')
+    cpart(p, GOLD, [('sphere', T @ _xf((0, 0, 0.29), (0, 0, 0), (0.035, 0.035, 0.035)), 12)], voxel=0.006, smooth=1, lump=0, tris=60, matname='gloss_gold')
+    cpart(p, WOOD, [box((-0.2, -0.72, Z0 + 0.08), (0.08, 0.035, 0.3), rot=(1.2, 0.0, 0.6)), box((0.02, -0.78, Z0 + 0.05), (0.07, 0.035, 0.24), rot=(1.4, 0.2, -0.5))], voxel=0.008, smooth=1, lump=0.003, tris=200)
+    cpart(p, BANNER, [box((-0.45, -0.5, heap_h(-0.45, -0.5) + 0.02), (0.15, 0.2, 0.016), rot=(0.25, 0.2, 0.4))], voxel=0.006, smooth=1, lump=0.001, tris=100, matname='banner_blue')
     cpart(p, SCORCH, [sphere((-0.15, -0.05, heap_h(-0.15, -0.05)), (0.18, 0.14, 0.04)), sphere((0.3, 0.25, heap_h(0.3, 0.25)), (0.14, 0.12, 0.04))], voxel=0.012, smooth=2, lump=0.006, tris=200)
+    cpart(p, FIRE, [sphere((-0.15, -0.08, heap_h(-0.15, -0.08) + 0.03), 0.035), sphere((0.3, 0.22, heap_h(0.3, 0.22) + 0.03), 0.03), sphere((0.05, 0.4, heap_h(0.05, 0.4) + 0.02), 0.028)], voxel=0.006, smooth=1, lump=0, tris=120, matname='glow_ember')
     return p
 
 
 # ------------------------------------------------------------------ roofs (origin = roof base centre)
-def build_roof(name, r, h, loc, hole=False):
+def build_roof(name, r, h, loc, hole=False, seg=32, rotz=0.0):
     p = prop_at(name, loc)
     hz = h * 0.36; hr = roof_r(r, h, hz); ha = FRONT + 0.55
-    cut = [sphere((math.cos(ha) * hr, math.sin(ha) * hr, hz), 0.085)] if hole else None
-    cpart(p, ROOF, roof_prims(r, h), cut=cut, voxel=0.011, smooth=2, lump=0.004, lump_scale=0.2, tris=700, matname='gloss_roof', seed=hash(name) & 0xff)
-    bands = roof_bands(r, h)
-    cpart(p, ROOF2, bands + [cyl((0, 0, 0.012), r + 0.025, r + 0.02, 0.035, seg=28)], cut=cut, voxel=0.008, smooth=1, lump=0.002, tris=700, matname='gloss_roof2')
-    cpart(p, GOLD, [sphere((0, 0, h + 0.03), 0.038), cyl((0, 0, h - 0.01), 0.013, 0.013, 0.07, seg=8)], voxel=0.006, smooth=1, lump=0, tris=120, matname='gloss_gold')
+    cut = [sphere((math.cos(ha) * hr, math.sin(ha) * hr, hz), 0.08)] if hole else None
+    cpart(p, ROOF, roof_prims(r, h, seg, rotz=rotz), cut=cut, voxel=0.01, smooth=2, lump=0.003, lump_scale=0.2, tris=900, matname='gloss_roof', seed=hash(name) & 0xff)
+    cpart(p, GOLD, roof_bands(r, h, seg, rotz) + [cylS((0, 0, 0.012), r + 0.028, r + 0.022, 0.03, rot=(0, 0, rotz), seg=seg)], cut=cut, voxel=0.007, smooth=1, lump=0, tris=900, matname='gloss_gold')
+    cpart(p, GOLD, [sphere((0, 0, h + 0.035), 0.036), cyl((0, 0, h - 0.01), 0.012, 0.012, 0.08, seg=8)], voxel=0.006, smooth=1, lump=0, tris=120, matname='gloss_gold')
     if hole:
         hp = (math.cos(ha) * (hr - 0.03), math.sin(ha) * (hr - 0.03), hz)
-        cpart(p, DARK, [sphere(hp, 0.06)], voxel=0.008, smooth=1, lump=0, tris=100)
-        cpart(p, WOOD_D, capsule((hp[0] - 0.06, hp[1] + 0.01, hp[2] - 0.05), (hp[0] + 0.05, hp[1] - 0.02, hp[2] + 0.05), 0.011, seg=6), voxel=0.006, smooth=1, lump=0, tris=60)
-        # a loose tile sticking up at the rim of the hole
-        cpart(p, ROOF2, [box((hp[0] + 0.07, hp[1] - 0.05, hp[2] + 0.03), (0.06, 0.02, 0.05), rot=(0.6, 0.2, 0.7))], voxel=0.007, smooth=1, lump=0, tris=60, matname='gloss_roof2')
+        cpart(p, DARK, [sphere(hp, 0.055)], voxel=0.008, smooth=1, lump=0, tris=100)
+        cpart(p, WOOD_D, capsule((hp[0] - 0.055, hp[1] + 0.01, hp[2] - 0.045), (hp[0] + 0.045, hp[1] - 0.02, hp[2] + 0.045), 0.01, seg=6), voxel=0.006, smooth=1, lump=0, tris=60)
+        cpart(p, ROOF2, [box((hp[0] + 0.065, hp[1] - 0.05, hp[2] + 0.03), (0.055, 0.02, 0.045), rot=(0.6, 0.2, 0.7))], voxel=0.007, smooth=1, lump=0, tris=60, matname='gloss_roof2')
     return p
 
 
 # ------------------------------------------------------------------ flags (origin = pole base)
 def build_flag(name, loc, state):
     p = prop_at(name, loc)
-    H = 0.3
+    H = 0.32
     if state == 0:
         pole = capsule((0, 0, 0), (0, 0, H), 0.011)
-        cloth = [cylS((0.15, 0, H - 0.07), 0.07, 0.008, 0.28, rot=(0, math.pi / 2, 0), scale=(1, 0.16, 1), seg=4)]
-        stripe = [cylS((0.07, -0.002, H - 0.07), 0.05, 0.035, 0.05, rot=(0, math.pi / 2, 0), scale=(1, 0.2, 1), seg=4)]
-    elif state == 1:   # bent pole, drooping cloth
+        cloth = [cylS((0.15, 0, H - 0.075), 0.075, 0.008, 0.28, rot=(0, math.pi / 2, 0), scale=(1, 0.16, 1), seg=4)]
+        stripe = [cylS((0.07, -0.002, H - 0.075), 0.054, 0.038, 0.05, rot=(0, math.pi / 2, 0), scale=(1, 0.2, 1), seg=4)]
+    elif state == 1:
         tip = (0.07, 0, H - 0.02)
         pole = capsule((0, 0, 0), (0.0, 0, H * 0.55), 0.011) + capsule((0.0, 0, H * 0.55), tip, 0.011)
-        cloth = [cylS((tip[0] + 0.11, 0, tip[2] - 0.12), 0.065, 0.008, 0.26, rot=(0, math.pi / 2 + 0.75, 0), scale=(1, 0.16, 1), seg=4)]
-        stripe = [cylS((tip[0] + 0.045, -0.002, tip[2] - 0.05), 0.048, 0.034, 0.05, rot=(0, math.pi / 2 + 0.75, 0), scale=(1, 0.2, 1), seg=4)]
-    elif state == 2:   # snapped pole, torn cloth hanging down in two rags
+        cloth = [cylS((tip[0] + 0.11, 0, tip[2] - 0.12), 0.07, 0.008, 0.26, rot=(0, math.pi / 2 + 0.75, 0), scale=(1, 0.16, 1), seg=4)]
+        stripe = [cylS((tip[0] + 0.045, -0.002, tip[2] - 0.05), 0.05, 0.035, 0.05, rot=(0, math.pi / 2 + 0.75, 0), scale=(1, 0.2, 1), seg=4)]
+    elif state == 2:
         tip = (0.13, -0.02, H * 0.62)
         pole = capsule((0, 0, 0), (0.0, 0, H * 0.45), 0.011) + capsule((0.0, 0, H * 0.45), tip, 0.011)
         cloth = [cylS((tip[0] + 0.015, tip[1], tip[2] - 0.09), 0.04, 0.008, 0.17, rot=(0, math.pi - 0.15, 0), scale=(1, 0.18, 1), seg=4),
                  cylS((tip[0] - 0.03, tip[1], tip[2] - 0.06), 0.03, 0.006, 0.11, rot=(0, math.pi + 0.25, 0), scale=(1, 0.18, 1), seg=4)]
         stripe = [sphere((tip[0] - 0.005, tip[1] - 0.004, tip[2] - 0.025), (0.035, 0.008, 0.02))]
-    else:              # stuck in the rubble at an angle, torn
+    else:
         tip = (0.18, -0.05, 0.36)
         pole = capsule((0, 0, -0.08), tip, 0.012)
         cloth = [cylS((tip[0] + 0.09, tip[1], tip[2] - 0.06), 0.055, 0.01, 0.18, rot=(0, math.pi / 2 + 0.45, 0), scale=(1, 0.16, 1), seg=4),
                  cylS((tip[0] + 0.05, tip[1], tip[2] - 0.11), 0.03, 0.006, 0.1, rot=(0, math.pi / 2 + 0.9, 0), scale=(1, 0.16, 1), seg=4)]
         stripe = [cylS((tip[0] + 0.03, tip[1] - 0.003, tip[2] - 0.03), 0.04, 0.03, 0.04, rot=(0, math.pi / 2 + 0.45, 0), scale=(1, 0.2, 1), seg=4)]
     cpart(p, WOOD_D, pole, voxel=0.006, smooth=1, lump=0, tris=120)
-    cpart(p, FLAG, cloth, voxel=0.006, smooth=2, lump=0.002, tris=300, matname='cloth_flag')
-    cpart(p, TEAL, stripe, voxel=0.005, smooth=1, lump=0, tris=120, matname='cloth_teal')
+    cpart(p, BANNER, cloth, voxel=0.006, smooth=2, lump=0.002, tris=300, matname='cloth_flag')
+    cpart(p, FLAG, stripe, voxel=0.005, smooth=1, lump=0, tris=120, matname='cloth_gold')
     if state < 3:
         cpart(p, GOLD, [sphere((0, 0, H + 0.01) if state == 0 else (pole[-1][1].translation.x, pole[-1][1].translation.y, pole[-1][1].translation.z), 0.02)], voxel=0.005, smooth=1, lump=0, tris=60, matname='gloss_gold')
     return p
@@ -483,30 +537,37 @@ def build_flag(name, loc, state):
 
 # ------------------------------------------------------------------ build everything
 for L in range(4): build_body(L)
-ROOF_T = (TR + 0.05, 0.56)
-ROOF_K = (KR + 0.06, 0.62)
+ROOF_T = (TR + 0.07, 0.5)
+ROOF_K = (KS * math.sqrt(2) + 0.09, 0.6)
+# the two back towers get fixed roofs inside the body (they never fall); add them to every intact level
+for L in range(3):
+    body = bpy.data.objects['castle_%d' % L]
+    for c in (BL, BR):
+        rp = build_roof('tmp_roof', ROOF_T[0], ROOF_T[1], (c[0], c[1], TH))
+        for ch in list(rp.children):
+            mw = ch.matrix_world.copy(); ch.parent = body; ch.matrix_world = mw
+        bpy.data.objects.remove(rp)
 build_roof('roof_fl_0', ROOF_T[0], ROOF_T[1], (FL[0], FL[1], TH))
 build_roof('roof_fl_1', ROOF_T[0], ROOF_T[1], (FL[0], FL[1], TH), hole=True)
 build_roof('roof_fr', ROOF_T[0], ROOF_T[1], (FR[0], FR[1], TH))
-build_roof('roof_k', ROOF_K[0], ROOF_K[1], (KP[0], KP[1], KH))
-# fallen front-right roof: lying on its side in front of the broken tower, tip pointing out to the front right
-m = prop_at('roof_fr_down', (0.86, -0.74, 0.17), (math.radians(-12), math.radians(102), math.radians(-35)))
-TIP = (KP[0], KP[1], KH + ROOF_K[1] + 0.02)
+build_roof('roof_k', ROOF_K[0], ROOF_K[1], (KP[0], KP[1], KH), seg=4, rotz=math.pi / 4)
+m = prop_at('roof_fr_down', (0.86, -0.92, Z0 + 0.1), (math.radians(-12), math.radians(102), math.radians(-35)))
+TIP = (KP[0], KP[1], KH + ROOF_K[1] + 0.03)
 for s in range(3): build_flag('flag_%d' % s, TIP, s)
-build_flag('flag_3', (-0.12, -0.18, heap_h(-0.12, -0.18) - 0.02), 3)
+build_flag('flag_3', (-0.1, -0.16, heap_h(-0.1, -0.16) - 0.02), 3)
 # pieces that break off (origin = where they sit on the castle)
-for k, i in enumerate((1, 5)):
-    p = prop_at('brk1_%d' % k, (MERL[i], WY, WH + 0.05))
-    cpart(p, STONE, [box((0, 0, 0), (0.095, WT, 0.11))], voxel=0.012, smooth=2, lump=0.006, tris=160)
-p = prop_at('brk1_2', (FL[0] + 0.12, FL[1] - 0.17, TH + 0.2))
-cpart(p, ROOF, [box((0, 0, 0), (0.09, 0.07, 0.025), rot=(0.4, 0, 0.3))], voxel=0.008, smooth=1, lump=0.002, tris=80, matname='gloss_roof')
-for k, x in enumerate((-0.09, 0.0, 0.09)):
-    p = prop_at('brk2_%d' % k, (x, WY + 0.01, 0.2))
-    cpart(p, WOOD, [box((0, 0, 0), (0.085, 0.04, 0.4))], voxel=0.008, smooth=1, lump=0.003, tris=120)
-    cpart(p, IRON, [box((0, -0.026, z), (0.085, 0.014, 0.03)) for z in (-0.1, 0.1)], voxel=0.006, smooth=1, lump=0, tris=60)
-for k, (x, z) in enumerate(((-0.3, 0.5), (-0.38, 0.6))):
+for k, x in enumerate((-0.42, 0.42)):
+    p = prop_at('brk1_%d' % k, (x, WY, WH + 0.05))
+    cpart(p, STONE, [box((0, 0, 0), (0.075, WT, 0.1))], voxel=0.011, smooth=2, lump=0.005, tris=160)
+p = prop_at('brk1_2', (FL[0] + 0.12, FL[1] - 0.17, TH + 0.18))
+cpart(p, ROOF, [box((0, 0, 0), (0.085, 0.065, 0.024), rot=(0.4, 0, 0.3))], voxel=0.008, smooth=1, lump=0.002, tris=80, matname='gloss_roof')
+for k, x in enumerate((-0.07, 0.0, 0.07)):
+    p = prop_at('brk2_%d' % k, (GATE[0] + x, GATE[1] + 0.05, Z0 + 0.15))
+    cpart(p, WOOD, [box((0, 0, 0), (0.068, 0.035, 0.3))], voxel=0.008, smooth=1, lump=0.003, tris=120)
+    cpart(p, IRON, [box((0, -0.022, z), (0.068, 0.012, 0.025)) for z in (-0.08, 0.08)], voxel=0.006, smooth=1, lump=0, tris=60)
+for k, (x, z) in enumerate(((-0.42, Z0 + 0.36), (-0.5, Z0 + 0.42))):
     p = prop_at('brk2_%d' % (3 + k), (x, WY, z))
-    cpart(p, STONE, [box((0, 0, 0), (0.11, WT, 0.1)), box((0.0, 0, 0.06), (0.095, WT, 0.06))], voxel=0.012, smooth=2, lump=0.006, tris=160)
+    cpart(p, STONE, [box((0, 0, 0), (0.1, WT, 0.09)), box((0.0, 0, 0.055), (0.085, WT, 0.05))], voxel=0.011, smooth=2, lump=0.005, tris=160)
 # debris bits
 p = prop('chunk_stone'); cpart(p, STONE2, [box((0, 0, 0), (0.1, 0.08, 0.07), rot=(0.2, 0.3, 0.1))], voxel=0.012, smooth=2, lump=0.008, lump_scale=0.08, tris=60)
 p = prop('chunk_tile'); cpart(p, ROOF, [box((0, 0, 0), (0.09, 0.07, 0.022), rot=(0.1, 0.2, 0))], voxel=0.008, smooth=1, lump=0.002, tris=40)

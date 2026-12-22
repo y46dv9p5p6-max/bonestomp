@@ -3,3 +3,6 @@ dist/
 Bonestomp.zip
 *.blend1
 __pycache__/
+
+# raw icon renders (regenerate with blender/icons3d.py and tools/enemy-icons.js)
+assets/icons3d/

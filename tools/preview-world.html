@@ -19,18 +19,20 @@ import * as THREE from 'three';
 import { buildWorld } from '../src/world.js';
 import { createPost, createSky } from '../src/post.js';
 const flags = new Set(location.hash.slice(1).split(/[,&]/));
+// v8: #cam=x_z_d (camera target x, z and distance), #meadow (world.setTheme('meadow'); lava is the default)
+const camF = [...flags].find(f => f.startsWith('cam='))?.slice(4).split('_').map(Number);
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 150);
-const target = flags.has('hoardc') ? new THREE.Vector3(0, 0.35, 3.6) : flags.has('hoard') ? new THREE.Vector3(0, 0.35, 3.7) : flags.has('hoardw') ? new THREE.Vector3(0, 0.2, 3.6) : flags.has('pz') ? new THREE.Vector3(1.2, 0.3, 0) : flags.has('cz') ? new THREE.Vector3(-0.5, 0, -0.8) : flags.has('ev') ? new THREE.Vector3(0, 0, 0.5) : flags.has('line') ? new THREE.Vector3(1.5, 0, 3.8) : flags.has('garden') ? new THREE.Vector3(-5, 0, 3.5) : flags.has('back') ? new THREE.Vector3(-4, 0.6, -4.5) : flags.has('close') ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -0.4, 0.6);
+const target = camF ? new THREE.Vector3(camF[0], 0, camF[1]) : flags.has('hoardc') ? new THREE.Vector3(0, 0.35, 3.6) : flags.has('hoard') ? new THREE.Vector3(0, 0.35, 3.7) : flags.has('hoardw') ? new THREE.Vector3(0, 0.2, 3.6) : flags.has('pz') ? new THREE.Vector3(1.2, 0.3, 0) : flags.has('cz') ? new THREE.Vector3(-0.5, 0, -0.8) : flags.has('ev') ? new THREE.Vector3(0, 0, 0.5) : flags.has('line') ? new THREE.Vector3(1.5, 0, 3.8) : flags.has('garden') ? new THREE.Vector3(-5, 0, 3.5) : flags.has('back') ? new THREE.Vector3(-4, 0.6, -4.5) : flags.has('close') ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -0.4, 0.6);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   const half = THREE.MathUtils.degToRad(15);
-  let d = flags.has('hoardc') ? 4.6 : flags.has('hoard') ? 6.5 : flags.has('hoardw') ? 12 : flags.has('pz') ? 10 : flags.has('cz') ? 7 : flags.has('ev') ? 14 : flags.has('line') ? 11 : flags.has('garden') || flags.has('back') ? 9 : flags.has('close') ? 18 : flags.has('wide') ? 46 : 33;
+  let d = camF ? camF[2] : flags.has('hoardc') ? 4.6 : flags.has('hoard') ? 6.5 : flags.has('hoardw') ? 12 : flags.has('pz') ? 10 : flags.has('cz') ? 7 : flags.has('ev') ? 14 : flags.has('line') ? 11 : flags.has('garden') || flags.has('back') ? 9 : flags.has('close') ? 18 : flags.has('wide') ? 46 : 33;
   if (camera.aspect < 0.8) d = Math.max(d, (15 / 2) / (Math.tan(half) * camera.aspect) * 0.85);
   camera.position.copy(target).add(new THREE.Vector3(0, 0.72, 0.69).normalize().multiplyScalar(d));
   camera.lookAt(target); camera.updateProjectionMatrix();
@@ -39,6 +41,7 @@ addEventListener('resize', resize); resize();
 const world = await buildWorld(scene, renderer, p => document.getElementById('p').textContent = 'loading ' + Math.round(p * 100) + '%');
 document.getElementById('p').textContent = ''; window.__world = world;
 world.setGraves(flags.has('graves') ? 14 : 3);
+if (flags.has('meadow')) world.setTheme('meadow');
 if (flags.has('night')) { world.setNight(1); document.body.classList.add('night'); }
 if (flags.has('dusk')) world.setNight(0.5);
 console.log('grave order', world.graves.map(g => g.x.toFixed(1) + ',' + g.z.toFixed(1)).join(' | '));
