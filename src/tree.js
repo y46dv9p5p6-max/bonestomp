@@ -9,7 +9,7 @@ export const BRANCHES = {
   stamina: { name: 'Stamina', color: '#7ad957' },
   power: { name: 'Power', color: '#ff7a59' },
   greed: { name: 'Greed', color: '#ffd95a' },
-  garden: { name: 'Treasure', color: '#59c9e8' },
+  garden: { name: 'Castle', color: '#59c9e8' },
   earth: { name: 'Earth', color: '#d99a5b' },
   hunt: { name: 'Hunter', color: '#c58cff' },
 };
@@ -29,9 +29,9 @@ export const NODES = [
   { id: 'gold', b: 'gear', name: 'Golden boot', desc: '+50% coins from everything.', cost: 3000, x: 0, lv: 9.4, req: 'steel', gear: 'gold' },
   // stamina: low on the left
   { id: 'stretch', b: 'stamina', name: 'Toe stretches', desc: 'The foot tires 7% slower per rank.', cost: [10, 28, 65], x: -150, lv: 0.95, req: 'bare' },
-  { id: 'massage', b: 'stamina', name: 'Foot massage', desc: '+12 max energy per rank.', cost: [30, 75, 160], x: -468, lv: 2.0, req: 'stretch' },
+  { id: 'massage', b: 'stamina', name: 'Foot massage', desc: '+10 max energy per rank.', cost: [30, 75, 160], x: -468, lv: 2.0, req: 'stretch' },
   { id: 'pedicure', b: 'stamina', name: 'Pedicure', desc: 'Stubbed toes, stolen gold and explosions hurt half as much.', cost: 110, x: -366, lv: 2.95, req: 'massage' },
-  { id: 'nap', b: 'stamina', name: 'Power nap', desc: '+15 energy back after each wave, per rank.', cost: [80, 210], x: -482, lv: 3.2, req: 'massage' },
+  { id: 'nap', b: 'stamina', name: 'Power nap', desc: '+10 energy back after each wave, per rank.', cost: [80, 210], x: -482, lv: 3.2, req: 'massage' },
   { id: 'iron', b: 'stamina', name: 'Iron arches', desc: 'Stomping costs half as much energy.', cost: 600, x: -372, lv: 5.05, req: 'pedicure' },
   { id: 'broth', b: 'stamina', name: 'Bone broth', desc: 'Every stomped enemy gives back 0.6 energy per rank.', cost: [120, 260, 520], x: -470, lv: 4.35, req: 'nap' },
   { id: 'second', b: 'stamina', name: 'Second wind', desc: 'Once per run, get back up with 40% energy.', cost: 320, x: -484, lv: 5.55, req: 'broth' },
@@ -66,11 +66,12 @@ export const NODES = [
   { id: 'sinkhole', b: 'earth', name: 'Deep holes', desc: 'Sinkholes are bigger and stay open twice as long.', cost: 420, x: 152, lv: 7.05, req: 'tremor' },
   { id: 'volcano', b: 'earth', name: 'Volcano', desc: 'Broken ground can erupt in a lava fountain that fries everything nearby.', cost: 950, x: 196, lv: 8.4, req: 'sinkhole' },
   // treasure defence (key 'garden'): off the sock, climbing on the right
-  { id: 'fence', b: 'garden', name: 'Picket fence', desc: 'Bounces 1 thief per wave away from your treasure, per rank.', cost: [30, 90, 220], x: 256, lv: 2.15, req: 'sock' },
-  { id: 'scare', b: 'garden', name: 'Scarecrow', desc: 'Enemies near your treasure walk 30% slower.', cost: 120, x: 268, lv: 3.4, req: 'fence' },
-  { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Thieves that escape with loot cost 30% less energy, per rank.', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
-  { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts enemies away from your treasure.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
-  { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the closest thief every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
+  { id: 'fence', b: 'garden', name: 'Picket fence', desc: 'Bounces 1 skeleton per wave away from your castle, per rank.', cost: [30, 90, 220], x: 256, lv: 2.15, req: 'sock' },
+  { id: 'scare', b: 'garden', name: 'Scarecrow', desc: 'Skeletons near your castle walk 30% slower.', cost: 120, x: 268, lv: 3.4, req: 'fence' },
+  { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Skeletons at your castle take 40% longer to bash it, per rank. More time to stomp them!', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
+  { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts skeletons away from your castle.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
+  { id: 'walls', b: 'garden', name: 'Stone walls', desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
+  { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the skeleton closest to your castle every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
 ];
 // v6 economy: progress has to be earned. Every price is 1.6x (rounded to a friendly number).
 const COST_MULT = 1.6;
@@ -94,7 +95,9 @@ export function stats(owned) {
   const r = id => owned[id] | 0, has = id => r(id) > 0;
   return {
     gear: [...GEAR_ORDER].reverse().find(has) || 'bare',
-    energy: 40 * (has('sock') ? 1.2 : 1) + 12 * r('massage'),   // v6: start weak, upgrades matter
+    energy: 28 * (has('sock') ? 1.2 : 1) + 10 * r('massage'),   // v7: start weak, upgrades matter
+    lives: 3 + r('walls'),
+    windup: 1 + 0.4 * r('thorns'),
     drain: 1 - 0.07 * r('stretch'),
     stompCost: has('iron') ? 0.25 : 0.5,
     radius: 0.6 * (has('sandal') ? 1.15 : 1) * (1 + 0.12 * r('wide')),
@@ -105,7 +108,7 @@ export function stats(owned) {
     shock: has('shock'),
     momentum: has('momentum'),
     quake: has('quake'),
-    waveHeal: 12 + 15 * r('nap'),
+    waveHeal: 7 + 10 * r('nap'),
     secondWind: has('second'),
     killHeal: 0.6 * r('broth'),
     armored: has('steel'),

@@ -476,28 +476,41 @@ const INTRO = {
   hound: ['Bone Hounds!', 'Fast zig-zagging skeleton dogs. Aim ahead of them!'],
   shroom: ['Grumpshrooms!', 'Squash one and it splits into two minis.'],
   big: ['Big Bones!', 'Takes four stomps, and two bonelings burst out of the heap.'],
-  beetle: ['Boom Beetles!', 'Stomp one and it blows up everything around it. Keep them away from your treasure!'],
+  beetle: ['Boom Beetles!', 'Stomp one and it blows up everything around it. Keep them away from your castle!'],
 
   ghost: ['Sheet Spooks!', 'Your foot goes right through them while they\'re see-through.'],
   pumpkin: ['Jack Rollers!', 'Two stomps to crack. Hit one while it rolls for a STRIKE!'],
   mage: ['Skull Mages!', 'They teleport forward. Stomp them while they charge up!'],
   archer: ['Skeleton Archers!', 'They stop and shoot at your foot. Keep it moving to dodge the arrows!'],
-  bomber: ['Bomb Skeletons!', 'Stomp one and it blows up: everything nearby goes with it. Don\'t let it reach your treasure!'],
-  digger: ['Digger Skeletons!', 'They tunnel under the lawn and pop up near your treasure. Wait for them to come up!'],
+  bomber: ['Bomb Skeletons!', 'Stomp one and it blows up: everything nearby goes with it. Don\'t let it reach your castle!'],
+  digger: ['Digger Skeletons!', 'They tunnel under the lawn and pop up near your castle. Wait for them to come up!'],
+  balloon: ['Balloon Bones!', 'They float in on three balloons. Every stomp pops one!'],
+  viking: ['Shieldbeards!', 'Their big shield blocks two stomps. Break it, then squash them.'],
+  priest: ['Bone Priests!', 'They stay back and raise bonelings from the ground. Get them first!'],
+  barrel: ['Barrel Rollers!', 'They roll in fast. The first stomp smashes the barrel.'],
+  pogo: ['Pogo Bones!', 'Boing! You can only stomp them when they touch the ground.'],
+  ninja: ['Shadow Bones!', 'They dodge your stomps! Hit them again right after they dodge.'],
+  drummer: ['War Drummers!', 'Their drumming makes every skeleton nearby faster. Silence them!'],
+  totem: ['Bone Towers!', 'Three skeletons on each other\'s shoulders. Knock them down one by one.'],
+  cannon: ['Cannoneers!', 'They lob cannonballs at your foot. Move away from the red ring! The blast flattens skeletons too.'],
+  frost: ['Frost Bones!', 'Stomp one and it freezes every skeleton around it. Then shatter them!'],
   rider: ['Bone Riders!', 'A skeleton riding a bone hound. The first stomp knocks the rider off.'],
   slime: ['Gloops!', 'Splits into smaller Gloops. Squash them all!'],
   bat: ['Bone Bats!', 'They fly too high. Stomp them when they swoop down.'],
-  hand: ['Grabby Hands!', 'They pop up right next to your treasure and snatch gold. Stomp them fast!'],
+  hand: ['Grabby Hands!', 'They pop up right next to your castle. Stomp them fast!'],
   mole: ['Grave Moles!', 'They tunnel underground. Stomp the dirt mound to knock them out.'],
   mimic: ['Mimics!', 'A treasure chest with legs. Every stomp shakes coins loose!'],
-  brute: ['BOSS: Bone Brute!', 'Knock off its helmet and shield. Don\'t let it steal your treasure!'],
+  brute: ['BOSS: Bone Brute!', 'Knock off its helmet and shield. One bash from it costs two castle lives!'],
   king: ['BOSS: Skeleton King!', 'He summons bonelings. Knock off his crown!'],
 };
 // when each enemy first shows up, and how often it appears after that
 // v5c: skeletons only (plus the two bosses)
 // v6: slower progression, a new skeleton every couple of waves
-const UNLOCK = { skeleton: 1, boneling: 3, knight: 4, archer: 6, hound: 7, bomber: 9, big: 10, digger: 12, mage: 14, rider: 16 };
-const WEIGHT = { skeleton: 5, boneling: 2.2, knight: 2, archer: 1.4, hound: 1.5, bomber: 1.1, big: 1, digger: 1.2, mage: 1.1, rider: 1 };
+// v7: twenty skeleton kinds; a new one shows up almost every wave
+const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, knight: 4, archer: 5, balloon: 6, hound: 7, pogo: 8, bomber: 9, viking: 10,
+  ninja: 11, big: 12, totem: 13, digger: 14, drummer: 15, cannon: 16, priest: 17, frost: 18, mage: 19, rider: 20 };
+const WEIGHT = { skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
+  ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
   swarm: { name: 'SWARM!', desc: 'Huge packs of bonelings', min: 3 },
@@ -510,7 +523,13 @@ const MODS = {
   mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 15 },
   volley: { name: 'ARROW STORM!', desc: 'Archers! Keep your foot moving', min: 8 },
   kegs: { name: 'POWDER KEGS!', desc: 'Bombers everywhere: chain the blasts!', min: 11 },
-  tunnels: { name: 'TUNNELS!', desc: 'Diggers pop up right at your treasure', min: 13 },
+  tunnels: { name: 'TUNNELS!', desc: 'Diggers pop up right at your castle', min: 14 },
+  balloons: { name: 'BALLOON PARTY!', desc: 'The sky is full of Balloon Bones', min: 7 },
+  shields: { name: 'SHIELD WALL!', desc: 'Shieldbeards everywhere', min: 11 },
+  drums: { name: 'WAR DRUMS!', desc: 'Drummers make everyone faster', min: 16 },
+  frosty: { name: 'DEEP FREEZE!', desc: 'Frost Bones: freeze them all, then shatter!', min: 19 },
+  towers: { name: 'BONE TOWERS!', desc: 'Stacks of skeletons', min: 14 },
+  cannons: { name: 'BOMBARDMENT!', desc: 'Cannonballs everywhere: keep moving', min: 17 },
 };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function waveList(n, mod) {
@@ -524,11 +543,17 @@ function waveList(n, mod) {
   if (mod === 'volley') w.archer = (w.archer || 0) + 5;
   if (mod === 'kegs') w.bomber = (w.bomber || 0) + 5;
   if (mod === 'tunnels') w.digger = (w.digger || 0) + 5;
+  if (mod === 'balloons') w.balloon = (w.balloon || 0) + 5;
+  if (mod === 'shields') w.viking = (w.viking || 0) + 5;
+  if (mod === 'drums') w.drummer = (w.drummer || 0) + 3;
+  if (mod === 'frosty') w.frost = (w.frost || 0) + 4;
+  if (mod === 'towers') w.totem = (w.totem || 0) + 3;
+  if (mod === 'cannons') w.cannon = (w.cannon || 0) + 3;
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   const roll = () => { let r = Math.random() * total; for (const [t, k] of Object.entries(w)) { r -= k; if (r <= 0) return t; } return 'skeleton'; };
   const packSize = () => (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2);
   const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
-  const count = Math.min(34, 5 + Math.round(1.4 * n));
+  const count = Math.min(40, 6 + Math.round(1.8 * n));
   const rest = [];
   // brand-new enemies get two guaranteed appearances so you can learn them
   for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
@@ -554,7 +579,7 @@ function startWave(n) {
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
   else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', run.mod === 'hounds' ? 'hound' : 'mage')); call('playWaveModifier'); call('playWave'); }
   else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
-  else if (n === 1) { banner('Wave 1', 'Guard your treasure! Stomp the thieves before they run off the table.'); call('playWave'); }
+  else if (n === 1) { banner('Wave 1', 'Protect your castle! Three hits and it falls.'); call('playWave'); }
   else { banner(`Wave ${n}`); call('playWave'); }
 
   for (const t of types) run.seen.add(t);
@@ -569,7 +594,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); hoardLevel();
   state = 'run';
 
@@ -587,7 +612,12 @@ function exhausted() {
     banner('Second wind!'); if (sfx.playLevelUp) call('playLevelUp'); else sfx.playUpgrade();
     return;
   }
-  state = 'rest'; restT = 0; run.cardsOpen = false; $('cards').hidden = true;
+  banner('Your foot is worn out!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss');
+  endRun(false);
+}
+function endRun(fell) {
+  run.fell = fell;
+  state = 'rest'; restT = fell ? -1.2 : 0; run.cardsOpen = false; $('cards').hidden = true;
   // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
   run.queue.length = 0;
   enemies.crumbleAll?.();
@@ -595,11 +625,13 @@ function exhausted() {
   save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
-  sfx.playExhausted();
+  if (!fell) sfx.playExhausted();
   call('stopMusic');
 }
 function showTree() {
   state = 'tree';
+  $('treeTitle').textContent = run.fell ? 'Your castle fell!' : 'Your foot needs a rest';
+
   $('sum').innerHTML = '';
   [[`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
     const li = document.createElement('li'); const s = document.createElement('b'); s.textContent = a; li.append(s, ' ' + b); $('sum').append(li);
@@ -670,11 +702,23 @@ function chargeSuper(k) {
   if (run.superK >= 1) {
     run.superReady = true;
     call('playSuperReady');
-    banner('SUPER STOMP ready!', 'Your next stomp shakes the whole area', 'gold', icon('ICONS', 'quake'));
+    banner('SUPER STOMP ready!', TOUCH ? 'Tap the SUPER button to unleash it' : 'Click (left or right) or press Space to unleash it', 'gold', icon('ICONS', 'quake'));
     fx.ring(foot.root.position.x, foot.root.position.z, 1.6, 0xffd23f);
   }
 }
+// v7: the Super Stomp waits until you fire it (any mouse button, Space, or the SUPER button)
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+function activateSuper() {
+  if (state !== 'run' || !run.superReady || run.superArmed || run.cardsOpen) return;
+  const H = HOARD(), fp = foot.root.position;
+  if (Math.hypot(fp.x - H.x, fp.z - H.z) < H.r + 0.3) { floater('Not on your castle!', new THREE.Vector3(H.x, 2.3, H.z), 'bad'); call('playNoStomp'); return; }
+  run.superReady = false; run.superArmed = true;
+  call('playSuperActivate');
+  stomp.t = Math.floor(stomp.t) + 0.9;   // the foot slams down right away
+  fx.ring(fp.x, fp.z, 1.2, 0xffd23f);
+}
 function superStomp(x, z) {
+
   run.superReady = false; run.superK = 0;
   const r = 3.4 * st.superSize, p = new THREE.Vector3(x, 0, z);
   const res = enemies.stomp(x, z, r, st, { quake: true, crit: true, blast: true });
@@ -703,7 +747,8 @@ const PERKS = [
   { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
-  { id: 'fingers', name: 'Butterfingers', desc: 'Thieves carrying gold run 35% slower.', icon: 'bugspray', apply: s => { s.slowLoot = true; } },
+  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: 'nap', need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); } },
+  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: 'fence', rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
   { id: 'midas', name: 'Midas toe', desc: 'All coins ×1.5 for this run.', icon: 'gold', rare: true, apply: s => { s.coinMult *= 1.5; } },
@@ -716,7 +761,8 @@ function withPerks(s) {
 }
 function offerCards() {
   if (run.cardsOpen) return;
-  const pool = PERKS.filter(p => !(p.rare && run.perks.includes(p.id)) && !['fingers', 'shock', 'quake'].some(id => p.id === id && run.perks.includes(id)));
+  const pool = PERKS.filter(p => !(p.rare && run.perks.includes(p.id)) && !['shock', 'quake'].some(id => p.id === id && run.perks.includes(id)) && (!p.need || p.need()));
+
   const picks = [];
   while (picks.length < 3 && pool.length) {
     const rareOK = Math.random() < 0.22;
@@ -891,8 +937,50 @@ function onSteal(e, pos) {
   floater(`Gold stolen! -${cost} energy`, pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
   addTrauma(0.2); hurtFlash();
 }
-// the treasure hoard: thieves grab loot, stomp them before they jump off the table with it
-function hoardLevel() { world.hoard?.setAmount?.(clamp(1 - run.lost * 0.07, 0, 1)); }
+// ---------- v7: the castle ----------
+// Skeletons that reach the castle rear up and bash it. Every bash costs a life and the castle looks worse;
+// when the last life is gone it collapses and the run is over.
+function hoardLevel() { world.home?.reset?.(); }
+const castleLevel = () => (run.lives <= 0 ? 3 : run.lives === 1 ? 2 : run.lives < run.maxLives ? 1 : 0);
+function onAttack(e, pos) {
+  run.attacks = (run.attacks || 0) + 1;
+  pow(['HUP!', 'BASH!', 'CHARGE!'], pos, 'small hurt');
+  if (run.attacks <= 2) floater('Stomp it before it hits your castle!', pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
+}
+function onHomeHit(e, dmg = 1) {
+  if (state !== 'run') return;
+  const H = HOARD(), top = world.home?.top?.() || new THREE.Vector3(H.x, 2, H.z);
+  run.lives = Math.max(0, run.lives - dmg);
+  const lvl = castleLevel();
+  call('playCastleHit', Math.min(3, 4 - Math.max(1, run.lives)));
+  hitstop(0.12); addTrauma(0.6 + 0.15 * (3 - run.lives)); punch(1, top); fovKick = Math.max(fovKick, 1.8); hurtFlash();
+  fx.dust(H.x, H.z, 1.4); fx.ring(H.x, H.z, 1.8, 0xff5a3a);
+  if (run.lives <= 0) { castleFell(); return; }
+  world.home?.hit?.(1.2); world.home?.setDamage?.(lvl, true);
+  pow(['CRUNCH!', 'KRAK!', 'OUCH!'], top, 'big hurt');
+  floater(run.lives === 1 ? 'LAST LIFE! Protect the castle!' : `Castle hit! ${run.lives} lives left`, top.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
+  if (run.lives === 1) { call('playCastleWarning'); $('castle')?.classList.add('danger'); }
+  updateCastleHud();
+}
+function castleFell() {
+  world.home?.collapse?.();
+  call('playCastleCollapse'); call('stopMusic');
+  slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
+  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss', icon('EVENT_ICONS', 'castlehit') || icon('HUD_ICONS', 'castle'));
+  updateCastleHud();
+  endRun(true);
+}
+function updateCastleHud() {
+  const el = $('castle'); if (!el) return;
+  el.querySelectorAll('i.l').forEach((n, i) => n.classList.toggle('off', i >= run.lives));
+  el.classList.toggle('danger', run.lives === 1);
+}
+// a cannonball landed
+function onCannon(x, z, hitFoot) {
+  fx.dust(x, z, 1); addTrauma(0.25); hitstop(0.05);
+  pow(['KABOOM!', 'BOOM!'], new THREE.Vector3(x, 1.2, z), 'big');
+  if (hitFoot) hurt(Math.round(7 * st.hurtMult), 'boom', x, z);
+}
 function onGrab(e, pos) {
   world.hoard?.take?.();
   run.grabs++;
@@ -1179,7 +1267,11 @@ canvas.addEventListener('pointermove', aim);
 canvas.addEventListener('pointerdown', e => {
   sfx.initAudio(); aim(e);
   if (state === 'title') titlePoke(e);   // poke the foot on the title screen
+  else if (state === 'run' && e.pointerType === 'mouse') activateSuper();   // v7: any mouse button fires the Super Stomp
 });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => { if (e.code === 'Space' && state === 'run') { e.preventDefault(); activateSuper(); } });
+$('super').addEventListener('pointerdown', e => { e.stopPropagation(); sfx.initAudio(); activateSuper(); });
 canvas.addEventListener('pointerleave', () => { pointerOn = false; });
 canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointerOn = false; });
 canvas.addEventListener('pointercancel', () => { pointerOn = false; });
@@ -1198,7 +1290,7 @@ function impact(x, z) {
   let r = st.radius;
   const opts = {};
   if (st.quake && run.stomps % 8 === 0) { opts.quake = true; r *= 2.6; }
-  else if (run.superReady) { superStomp(x, z); return; }
+  else if (run.superArmed) { run.superArmed = false; superStomp(x, z); return; }
   else if (run.mega > 0) { run.mega--; opts.crit = true; r *= 2; }
   else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
   const res = enemies.stomp(x, z, r, st, opts);
@@ -1282,7 +1374,7 @@ function update(rdt) {
           if (typeof q === 'string') enemies.spawn(q, g, run.wave);
           else for (let k = 0; k < q.n; k++) setTimeout(() => { if (state === 'run') enemies.spawn(q.type, g, run.wave); }, k * 140);
         }
-        run.spawnT = Math.max(0.45, 1.6 - 0.08 * run.wave) * rnd(0.7, 1.3) * (nightAmt > 0.5 ? 0.75 : 1) * group;
+        run.spawnT = Math.max(0.35, 1.35 - 0.07 * run.wave) * rnd(0.7, 1.3) * (nightAmt > 0.5 ? 0.75 : 1) * group;
       }
     } else if (!enemies.alive && run.pause <= 0) {
       run.pause = 2.8;
@@ -1296,7 +1388,7 @@ function update(rdt) {
 
     }
     if (run.pause > 0 && !run.cardsOpen) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
-    if (!run.cardsOpen) run.energy -= dt * 1.25 * st.drain * (1 + 0.05 * (run.wave - 1));
+    if (!run.cardsOpen) run.energy -= dt * 1.5 * st.drain * (1 + 0.06 * (run.wave - 1));
     if (st.icepack && !run.iceUsed && run.energy < run.max * 0.25) {
       run.iceUsed = true; run.energy += 20;
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
@@ -1350,7 +1442,7 @@ function update(rdt) {
   foot.setFatigue(fat);
   // the foot refuses to stomp on your own treasure
   const HH = HOARD(), overHoard = state === 'run' && pointerOn && Math.hypot(foot.root.position.x - HH.x, foot.root.position.z - HH.z) < HH.r + 0.2;
-  if (overHoard && !wasOverHoard && now - noStompT > 2.5) { noStompT = now; call('playNoStomp'); floater('Not on your treasure!', new THREE.Vector3(HH.x, 2.3, HH.z), 'bad'); }
+  if (overHoard && !wasOverHoard && now - noStompT > 2.5) { noStompT = now; call('playNoStomp'); floater('Not on your castle!', new THREE.Vector3(HH.x, 2.3, HH.z), 'bad'); }
   wasOverHoard = overHoard;
   const engaged = state === 'run' && pointerOn && !overHoard && !run.cardsOpen;
 
@@ -1444,7 +1536,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
@@ -1487,7 +1579,7 @@ async function start(data) {
   state = 'title';
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });
-  window.__game = { offerCards, chargeSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); } };
 }
 const hot = window.claude?.hot;

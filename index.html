@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bonestomp</title>
-<meta name="claude:search" content="Bonestomp is a juicy treasure-guarding stomping game on a claymation meadow graveyard with a day and night cycle. Plastic toy skeletons (knights, Big Bones, bonelings, skull mages, bone hounds, a 3-hit golden skeleton and a Skeleton King boss), skull hoppers, ghosts, bats, moles, boom beetles, pumpkins, slimes, grabby hands, mimics and a Bone Brute boss climb out of graves, grab loot from your treasure hoard and run for the edge of the table. A giant cartoon foot follows your pointer and stomps them automatically; stomp a thief and the loot flies back. Pop glossy 3D power-up bubbles, chain combos, survive random events and wave twists. When the foot gets tired, unlock shoes and skills in an upward-growing skill tree.">
+<meta name="claude:search" content="Bonestomp is a juicy castle-defence stomping game on a claymation meadow graveyard on a floating island. Twenty kinds of toy skeletons (archers, bombers, diggers, bone riders, balloon skeletons, shield vikings, priests, barrel rollers, pogo skeletons, ninjas, drummers, bone towers, cannoneers, frost skeletons, a golden skeleton and two bosses) climb out of graves and bash your toy castle, which shows its damage and falls after three hits. A giant cartoon foot follows your pointer and stomps automatically; fill the Super Stomp meter and click to unleash it. Pick perk cards, chain combos and unlock shoes and skills in an upward-growing skill tree.">
 <style>
 :root{--ink:#2d4620;--cream:#fffbef;--cream2:#f1f7dc;--edge:#cfe3a6;--accent:#ffc83d;--green:#6cc644;--bad:#ff5a4a;--shadow:#9cc26a}
 *{box-sizing:border-box;min-width:0}
@@ -235,13 +235,13 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 <div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
 <div id="floaters"></div>
 <div id="cards" hidden><h2>Pick a perk!</h2><p>It lasts until the end of this run.</p><div id="cardRow"></div></div>
-<p id="hint" class="off">Point at the thieves. Your foot stomps by itself. Upgrade it to stomp faster!</p>
+<p id="hint" class="off">Point at the skeletons. Your foot stomps by itself. When SUPER is full, click to unleash it!</p>
 
 <section id="title" class="panel">
   <div class="card">
     <h1>Bonestomp</h1>
-    <p>Toy skeletons and stranger things climb out of the graves to <b>steal your treasure</b>. They grab the loot and run for the edge of the table. Stomp them before they get away, and the loot flies back!</p>
-    <p>Point and your giant foot stomps on its own. Buy faster shoes and skills to stomp quicker. It won't stomp on your own treasure, and enemies can't be hurt while they climb out.</p>
+    <p>Toy skeletons climb out of the graves to <b>bash your castle</b>. Three hits and it falls, and your run is over. Stomp them before they get there!</p>
+    <p>Point and your giant foot stomps on its own. Buy faster shoes and skills to stomp quicker. When the SUPER meter is full, click (or press Space) for a giant Super Stomp. Your foot won't stomp on your own castle.</p>
     <p>Pop power-up bubbles, chain combos and watch out for random events. When your tired foot lies down, spend coins in the skill tree.</p>
     <button class="go" id="start" type="button" disabled>Start stomping</button><span class="note" id="loadTxt">Loading the meadow…</span>
   </div>
@@ -251,7 +251,7 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 
 <section id="tree" class="panel" hidden>
   <div class="card">
-    <h2>Your foot needs a rest</h2>
+    <h2 id="treeTitle">Your foot needs a rest</h2>
     <ul class="sum" id="sum"></ul>
     <div class="treehead"><h3>Skill tree</h3><span class="wallet"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="treeCoins">0</span></span></div>
     <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Drag to look around; dots show ranks.</p>

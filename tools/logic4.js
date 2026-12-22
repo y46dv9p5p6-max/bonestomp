@@ -62,11 +62,15 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     // power-up: drop + stomp to collect
     G.drop('mega', 2, -1); const orb = G.orbs[G.orbs.length - 1]; orb.t = 1;
     const megaBefore = G.run.mega; G.impact(2, -1); orb.b.update(0.05, 0, null); orb.b.update(0.05, 0, null); log.push(['power-up collected', !G.orbs.includes(orb) && G.run.mega >= megaBefore + 5]);
-    // treasure: a skeleton walks to the hoard, grabs loot, runs; stomping it brings the loot back
-    E.clear(); { const H = G.world.hoard || { x: 0, z: 3.7, r: 0.95 }; const th = mk('skeleton', H.x - 0.4, H.z - 2.2); th.speed = 1.2; let n = 0; while (!th.loot && n++ < 400) step(1);
-      log.push(['thief grabs loot', th.loot > 0]); const c1 = G.save.coins, en1 = G.run.energy; th.mode = 'walk'; S(th.x, th.z); log.push(['loot saved on stomp', th.loot === 0 && G.save.coins > c1]);
-      E.clear(); const t2 = mk('boneling', H.x + 0.6, H.z - 1.6); t2.speed = 2; n = 0; while (E.list.includes(t2) && t2.mode !== 'crossed' && n++ < 900) step(1); const e2 = G.run.energy;
-      log.push(['thief escapes off the edge and costs energy', t2.mode === 'crossed' && G.run.lost > 0]); }
+    // v7 castle: a skeleton that reaches the castle winds up and bashes it (one life); stomping during the wind-up saves it
+    E.clear(); { const H = G.world.home || G.world.hoard || { x: 0, z: 3.7, r: 0.95 }; G.run.lives = G.run.maxLives = 3;
+      const a1 = mk('skeleton', H.x, H.z - 2.2); a1.speed = 1.4; let n = 0; while (a1.mode !== 'attack' && n++ < 400) step(1);
+      const attacking = a1.mode === 'attack'; S(a1.x, a1.z); log.push(['skeleton attacks castle, stomp in wind-up saves it', attacking && G.run.lives === 3]);
+      E.clear(); const a2 = mk('skeleton', H.x + 0.3, H.z - 1.9); a2.speed = 1.4; n = 0; while (E.list.includes(a2) && n++ < 600) step(1);
+      log.push(['bash costs one castle life', G.run.lives === 2]);
+      for (let k = 0; k < 2; k++) { E.clear(); const a = mk('skeleton', H.x - 0.3, H.z - 1.9); a.speed = 1.4; n = 0; while (E.list.includes(a) && n++ < 600) step(1); }
+      log.push(['three bashes: castle falls, run over', G.run.lives === 0 && G.state === 'rest']);
+      G.startRun(); G.run.energy = 9999; E.clear(); G.run.queue = []; }
     // golden: three stomps
     E.clear(); { const gd = mk('golden', -2, 0); gd.speed = 0; S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive1 = E.list.includes(gd); S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive2 = E.list.includes(gd); S(-2, 0); step(3);
       log.push(['golden takes 3 stomps', alive1 && alive2 && !E.list.includes(gd)]); }
@@ -81,12 +85,23 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     // v6: rider: first stomp knocks off the rider (spawns a skeleton), hound remains
     E.clear(); { const rd = mk('rider', 2, -2); rd.speed = 0; rd.mode = 'walk'; S(2, -2); log.push(['rider knocked off', rd.type === 'hound' && E.list.some(e => e.type === 'skeleton')]); }
     // v6: super stomp: fill meter, next stomp clears a big area
-    E.clear(); { G.run.superReady = false; G.run.superK = 0; G.chargeSuper(1.1); const ready = G.run.superReady; const far = [mk('skeleton', 2.6, 0), mk('skeleton', -2.5, 0.5), mk('skeleton', 0, -2.6)]; far.forEach(e => e.mode = 'walk');
+    E.clear(); { G.run.superReady = false; G.run.superK = 0; G.chargeSuper(1.1); const ready = G.run.superReady; G.aimAt(0, 0); G.activateSuper(); const far = [mk('skeleton', 2.6, 0), mk('skeleton', -2.5, 0.5), mk('skeleton', 0, -2.6)]; far.forEach(e => e.mode = 'walk');
       G.impact(0, 0); step(30); log.push(['super stomp ready and clears a big area', ready && !G.run.superReady && far.every(gone)]); }
     // v6: perk cards open, pick one, stats change
     { const r0 = G.st().radius; G.run.perks = []; G.offerCards(); const cards = [...document.querySelectorAll('#cardRow .pcard')]; const open = G.run.cardsOpen && cards.length === 3;
       const idx = cards.findIndex(c => c.textContent.includes('Thick soles')); (cards[idx >= 0 ? idx : 0]).click();
       log.push(['perk cards: 3 offered, pick applies', open && !G.run.cardsOpen && G.run.perks.length === 1 && (idx < 0 || G.st().radius > r0 * 1.1)]); }
+    // v7: ten new skeletons
+    E.clear(); { const b = mk('balloon', -2, -2); step(20); S(-2, -2); S(-2, -2); const two = b.balloons === 1 && E.list.includes(b); S(-2, -2); step(4); S(b.x, b.z); step(30); log.push(['balloon: 3 pops, then falls', two && gone(b)]); }
+    E.clear(); { const v = mk('viking', 2, -2); S(2, -2); S(2, -2); const shieldGone = v.shield === 0 && E.list.includes(v); S(v.x, v.z); S(v.x, v.z); step(30); log.push(['viking: shield blocks 2, then squashed', shieldGone && gone(v)]); }
+    E.clear(); { const br = mk('barrel', 0, -3); S(0, -3); const broke = !br.barrel && E.list.includes(br); S(br.x, br.z); S(br.x, br.z); step(30); log.push(['barrel: breaks, then squashed', broke && gone(br)]); }
+    E.clear(); { const pg = mk('pogo', 1, -2); pg.pogoPh = 1.57; step(1); const r1 = S(pg.x, pg.z); log.push(['pogo: can\'t be hit mid-air', r1.air === 1 && E.list.includes(pg)]); }
+    E.clear(); { const nj = mk('ninja', -1, -2); let dodged = false; for (let k = 0; k < 14 && E.list.includes(nj); k++) { const x0 = nj.x; S(nj.x, nj.z); step(10); if (nj.dodgeCD > 0) dodged = true; if (k >= 5) nj.dodgeCD = 9; } step(30); log.push(['ninja: dodges, but goes down eventually', dodged && gone(nj)]); }
+    E.clear(); { const tt = mk('totem', 0, -2); S(0, -2); const nb = E.list.filter(e => e.type === 'boneling').length; S(tt.x, tt.z, 0.3); log.push(['totem: each stomp knocks one off', tt.stack === 1 && nb === 1]); }
+    E.clear(); { const fr = mk('frost', 0, -1); const n1 = mk('skeleton', 1, -1), n2 = mk('skeleton', -1.2, -0.6); S(0, -1); step(2); log.push(['frost: bursts and freezes neighbours', gone(fr) && n1.frozen > 0 && n2.frozen > 0]); }
+    E.clear(); { const fp = G.foot().root.position; const cn = mk('cannon', fp.x, fp.z - 2.5); cn.shootT = 0.3; const vic = mk('skeleton', fp.x, fp.z); vic.speed = 0; for (let i = 0; i < 80; i++) step(1); log.push(['cannon: ball lands at the foot and flattens skeletons there', !E.list.includes(vic) || vic.mode === 'down']); }
+    E.clear(); { const pr = mk('priest', 0, -4); pr.summonT = 0.2; step(20); log.push(['priest: raises bonelings', E.list.filter(e => e.type === 'boneling').length === 2]); }
+    E.clear(); { const dr = mk('drummer', 0, -3); const sk = mk('skeleton', 0.8, -3); sk.speed = 0.5; step(2); log.push(['drummer: buffs nearby skeletons', sk.drumBuff > 0]); }
     // gift
     G.gift(-2, -1); G.props[0].t = 2; G.impact(-2, -1); log.push(['gift opened', G.props.length === 0]);
     // every event starts and ends without errors

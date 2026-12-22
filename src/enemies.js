@@ -29,6 +29,8 @@ const LOADERS = {
   slime: () => import('./models/slime.js'),
   hand: () => import('./models/hand.js'),
   mimic: () => import('./models/mimic.js'),
+  crewA: () => import('./models/crewA.js'),   // v7: balloon, viking, priest, barrel, pogo
+  crewB: () => import('./models/crewB.js'),   // v7: ninja, drummer, totem, cannon, frost
 };
 const MODELS = {};
 export async function loadModels() {
@@ -65,6 +67,17 @@ export const TYPES = {
   bomber: { hp: 1, speed: [0.5, 0.6], coins: 4, size: 0.4, rise: 1.0, h: 1.4, cross: 2, model: 'skeleton', opts: { variant: 'bomber' }, bones: true, bomb: true },
   digger: { hp: 1, speed: [0.55, 0.65], coins: 5, size: 0.36, rise: 1.0, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'digger' }, bones: true, digger: true },
   rider: { hp: 1, speed: [1.25, 1.45], coins: 7, size: 0.45, rise: 0.9, h: 1.2, cross: 1, model: 'dog', opts: { rider: true }, bones: true },
+  // v7: ten more skeletons, each with its own trick
+  balloon: { hp: 1, speed: [0.6, 0.7], coins: 6, size: 0.42, rise: 1.0, h: 2.2, cross: 1, model: 'crewA', opts: { variant: 'balloon' }, bones: true },
+  viking: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.42, rise: 1.1, h: 1.6, cross: 1, model: 'crewA', opts: { variant: 'viking' }, bones: true },
+  priest: { hp: 1, speed: [0.45, 0.52], coins: 8, size: 0.4, rise: 1.2, h: 1.8, cross: 1, model: 'crewA', opts: { variant: 'priest' }, bones: true },
+  barrel: { hp: 1, speed: [1.55, 1.8], coins: 5, size: 0.45, rise: 0.8, h: 0.9, cross: 1, model: 'crewA', opts: { variant: 'barrel' }, bones: true },
+  pogo: { hp: 1, speed: [0.95, 1.1], coins: 6, size: 0.38, rise: 1.0, h: 1.7, cross: 1, model: 'crewA', opts: { variant: 'pogo' }, bones: true },
+  ninja: { hp: 1, speed: [1.0, 1.15], coins: 7, size: 0.36, rise: 0.9, h: 1.4, cross: 1, model: 'crewB', opts: { variant: 'ninja' }, bones: true },
+  drummer: { hp: 1, speed: [0.48, 0.56], coins: 7, size: 0.42, rise: 1.1, h: 1.8, cross: 1, model: 'crewB', opts: { variant: 'drummer' }, bones: true },
+  totem: { hp: 1, speed: [0.5, 0.6], coins: 9, size: 0.42, rise: 1.3, h: 2.4, cross: 1, model: 'crewB', opts: { variant: 'totem' }, bones: true, heavy: true },
+  cannon: { hp: 1, speed: [0.4, 0.48], coins: 8, size: 0.5, rise: 1.1, h: 1.4, cross: 1, model: 'crewB', opts: { variant: 'cannon' }, bones: true },
+  frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crewB', opts: { variant: 'frost' }, bones: true },
   mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
@@ -124,7 +137,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     const md = mods();
     const e = {
       type, T, m, x, z, y: 0, vy: 0, mode, mt: 0, hp, maxHp: hp,
-      speed: rnd(...T.speed) * (1 + 0.035 * (wave - 1)) * (md.speed || 1), phase: rnd(0, 6), wob: rnd(0, 6), wobF: rnd(0.4, 0.8),
+      speed: rnd(...T.speed) * 1.12 * (1 + 0.04 * (wave - 1)) * (md.speed || 1), phase: rnd(0, 6), wob: rnd(0, 6), wobF: rnd(0.4, 0.8),
       tx: clamp(x + rnd(-3, 3), -6.3, 6.3), side: Math.random() < 0.5 ? -1 : 1, panic: 0, angry: 0, slow: 0, flash: 0, hurt: 0, dmgLevel: 0,
       hop: rnd(0, 0.3), airborne: false, frozen: 0, ice: null,
       ft: rnd(0, GHOST_CYCLE), fade: 0, dv: rnd(0.5, 2), dive: 0, flap: rnd(0, 6),
@@ -135,6 +148,13 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     };
     if (type === 'hound' || type === 'rider') e.wobF = rnd(1.4, 2.1);
     if (type === 'archer') { e.shootT = rnd(2, 4); e.draw = 0; }
+    if (type === 'balloon') e.balloons = 3;
+    if (type === 'viking') e.shield = 2;
+    if (type === 'barrel') e.barrel = true;
+    if (type === 'totem') e.stack = 3;
+    if (type === 'cannon') { e.shootT = rnd(2.5, 4); e.aim = 0; }
+    if (type === 'priest') e.summonT = rnd(3, 5);
+    e.dodgeCD = 0; e.drumBuff = 0;
     m.root.position.set(x, 0, z);
     if (mode === 'rise') { m.setRise?.(1); e.y = -T.h; }
     list.push(e);
@@ -240,7 +260,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       }
       if (!opts.quake) {
         // skull hopper mid-air, bat cruising high: the stomp passes under it
-        if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75)) { res.air++; continue; }
+        if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75) || (e.type === 'pogo' && e.y > 0.45)) { res.air++; continue; }
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
@@ -258,6 +278,54 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   function hit(e, st, opts = {}) {
     const dmg = st.damage;
     dropLoot(e);
+    // v7: stomped mid-swing at the castle: the attack is cancelled and it staggers back
+    if (e.mode === 'attack') { e.mode = 'walk'; e.mt = 0; e.m.root.rotation.x = 0; pushFromHome(e, 0.7); }
+    switch (e.type) {
+      case 'balloon':
+        if (e.balloons > 0 && !opts.blast) {
+          const bp = e.m.balloonPos?.(e.balloons - 1) || at(e, 2);
+          e.balloons--; e.m.setBalloons?.(e.balloons); fx.puff(bp, 5); say(e.x, 'playBalloonPop');
+          if (e.balloons === 0) { e.mode = 'down'; e.mt = 0; e.vy = 0; fx.bones(at(e, 0.4), 4, false); sfx.playBoneCollapse(); }
+          hooks.onHit(e, bp, 'balloon');
+          return;
+        }
+        kill(e, 'smash'); return;
+      case 'viking':
+        if (e.shield > 0 && !opts.blast) {
+          e.shield = Math.max(0, e.shield - (dmg >= 2 ? 2 : 1)); e.m.setShield?.(e.shield); e.flash = 0.8;
+          say(e.x, 'playShieldBlock', e.shield); pushFromHome(e, 0.35);
+          if (e.shield === 0) hooks.onArmor?.(e, 'shield', at(e, 0.9));
+          hooks.onHit(e, at(e, 0.9), 'shield');
+          return;
+        }
+        break;
+      case 'barrel':
+        if (e.barrel && !opts.blast) {
+          e.barrel = false; e.m.setBarrel?.(false); e.slow = 1.6; e.panic = 1;
+          hooks.onArmor?.(e, 'barrel', at(e, 0.5)); fx.puff(at(e, 0.4), 6); say(e.x, 'playBarrelBreak');
+          hooks.onHit(e, at(e, 0.8), 'barrel');
+          return;
+        }
+        break;
+      case 'ninja':
+        if (e.dodgeCD <= 0 && !opts.blast && !opts.quake && Math.random() < 0.6) {
+          e.dodgeCD = 2.6; e.dodgeT = 0.35; e.dodgeDir = Math.random() < 0.5 ? -1 : 1;
+          fx.puff(at(e, 0.6), 7); say(e.x, 'playNinjaDodge');
+          hooks.onHit(e, at(e, 1), 'dodge');
+          return;
+        }
+        break;
+      case 'totem':
+        if (e.stack > 1 && !opts.blast) {
+          e.stack--; e.m.setStack?.(e.stack); e.flash = 0.6; say(e.x, 'playTotemTopple');
+          const c = spawnAt('boneling', e.x + e.side * 0.5, e.z - 0.2, 1, 'walk'); c.vy = 6; c.panic = 0.8; c.side = e.side; e.side = -e.side;
+          hooks.onHit(e, at(e, 1.6), 'totem');
+          return;
+        }
+        break;
+      case 'frost':
+        frostBurst(e, st); return;
+    }
     switch (e.type) {
       case 'golden':
         // takes three stomps; every hit shakes coins loose and makes it run faster
@@ -280,6 +348,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if (e.armor) { e.armor = 0; e.m.setArmor?.(0); hooks.onArmor?.(e, 'helmet', at(e, 1.4)); }
       // falls through: an unarmoured knight is a skeleton
       case 'archer': case 'digger':
+      case 'viking': case 'barrel': case 'ninja': case 'totem': case 'priest': case 'drummer': case 'cannon': case 'pogo':
       case 'skeleton':
         if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
         e.mode = 'down'; e.mt = 0; e.y = 0; e.vy = 0;
@@ -365,6 +434,60 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       }
     }
   }
+
+  // ---------- v7: the castle ----------
+  function pushFromHome(e, d) {
+    const H = HOARD(), hd = Math.hypot(e.x - H.x, e.z - H.z) || 1;
+    e.x += (e.x - H.x) / hd * d; e.z += (e.z - H.z) / hd * d;
+  }
+  function startAttack(e) {
+    e.mode = 'attack'; e.mt = 0;
+    const H = HOARD(); e.m.root.rotation.y = Math.atan2(H.x - e.x, H.z - e.z);
+    say(e.x, 'playAttackWindup');
+    hooks.onAttack?.(e, at(e, (e.m.height || e.T.h || 1.2) + 0.3));
+  }
+  // Frost Bones bursts into ice and freezes every skeleton around it (stomp them to shatter!)
+  function frostBurst(e, st) {
+    if (!alive(e)) return;
+    const p = at(e, 0.8); let n = 0;
+    for (const o of list) if (o !== e && hittable(o) && o.mode !== 'rise' && !o.T.boss && Math.hypot(o.x - e.x, o.z - e.z) < 2.6) { freeze(o, 4); n++; }
+    say(e.x, 'playFrostBurst'); if (n) setTimeout(() => sfx.playFreezeNearby?.(), 120);
+    fx.ice?.(p, 0.9); fx.ring?.(e.x, e.z, 2.6, 0x9fe6ff);
+    hooks.onHit(e, p, n ? 'frostburst' : 'frost');
+    kill(e, 'shatter');
+  }
+  // Cannoneer: lobs a cannonball at the foot. A red marker shows where it lands. It flattens skeletons there too.
+  const balls = [];
+  const BALL_GEO = new THREE.SphereGeometry(0.12, 16, 12), BALL_MAT = new THREE.MeshStandardMaterial({ color: 0x1b1b22, metalness: 0.5, roughness: 0.3 });
+  const MARK_GEO = new THREE.RingGeometry(0.62, 0.8, 40).rotateX(-Math.PI / 2), MARK_MAT = new THREE.MeshBasicMaterial({ color: 0xff3d3d, transparent: true, opacity: 0.8, depthWrite: false });
+  function lob(e, fp) {
+    let b; try { b = MODELS.crewB?.makeCannonball?.(); } catch { b = null; }
+    if (!b) b = new THREE.Mesh(BALL_GEO, BALL_MAT);
+    const from = e.m.muzzlePos ? (e.m.root.updateMatrixWorld(true), e.m.root.localToWorld(e.m.muzzlePos.clone())) : at(e, 0.6);
+    const to = new THREE.Vector3(fp.x, 0.1, fp.z);
+    const mark = new THREE.Mesh(MARK_GEO, MARK_MAT.clone()); mark.position.set(to.x, 0.04, to.z); scene.add(mark);
+    b.position.copy(from); scene.add(b);
+    balls.push({ b, mark, from, to, t: 0, T: 1.35 });
+    say(e.x, 'playCannonFire'); setTimeout(() => say(to.x, 'playCannonWhistle'), 300);
+    fx.puff(from, 5);
+  }
+  function updateBalls(dt, st) {
+    for (let i = balls.length - 1; i >= 0; i--) {
+      const B = balls[i]; B.t += dt;
+      const k = Math.min(1, B.t / B.T);
+      B.b.position.lerpVectors(B.from, B.to, k); B.b.position.y = THREE.MathUtils.lerp(B.from.y, B.to.y, k) + Math.sin(Math.PI * k) * 3.2;
+      const pulse = 0.8 + 0.25 * Math.sin(B.t * 18); B.mark.scale.setScalar(pulse * (1.3 - 0.3 * k)); B.mark.material.opacity = 0.5 + 0.4 * k;
+      if (k >= 1) {
+        const { x, z } = B.to;
+        scene.remove(B.b); scene.remove(B.mark); B.mark.material.dispose(); balls.splice(i, 1);
+        fx.dirt(x, z, 14); fx.ring?.(x, z, 1.1, 0xffb35c); say(x, 'playCannonImpact');
+        for (const o of [...list]) if (hittable(o) && o.mode !== 'rise' && o.type !== 'cannon' && Math.hypot(o.x - x, o.z - z) < 1.0 + o.T.size) hit(o, st, { blast: true });
+        const fp = hooks.footPos?.();
+        hooks.onCannon?.(x, z, !!(fp && Math.hypot(fp.x - x, fp.z - z) < 0.95));
+      }
+    }
+  }
+  function clearBalls() { for (const B of balls) { scene.remove(B.b); scene.remove(B.mark); } balls.length = 0; }
 
   // Archer arrows: aimed at where the foot is when the string is released, so moving the foot dodges them
   const arrows = [];
@@ -530,6 +653,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   function update(dt, t) {
     updateArrows(dt);
     const st = stats(), md = mods();
+    updateBalls(dt, st);
     const hs = holes();
     const slowAll = md.slow || 1, magnet = md.magnet || null;
     for (const e of [...list]) {
@@ -581,6 +705,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         let sp = e.speed * (1 + 0.18 * e.angry) * (e.panic > 0 ? 2.1 : 1) * (e.slow > 0 ? 0.45 : 1) * (isNight() ? 1.15 : 1) * slowAll;
         if (e.loot) sp *= (e.T.boss ? 1.1 : 1.25) * (st.slowLoot ? 0.65 : 1);
         if (e.type === 'hound' && st.goggles) sp *= 0.7;
+        if (e.drumBuff > 0) { e.drumBuff -= dt; sp *= 1.35; }
         e.hd = Math.hypot(e.x - H.x, e.z - H.z);
         if (st.scare && e.hd < 3.4) sp *= 0.7;
         if (!e.T.flies) sp *= slowAt(e.x, e.z);
@@ -659,7 +784,61 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               if (e.hd < 2.8 || e.mt > 9) { e.under = false; say(e.x, 'playDiggerPop'); fx.dirt(e.x, e.z, 16); e.flash = 0.6; e.vy = 4; hooks.onHit?.(e, at(e, 1.2), 'pop'); }
             } else if (e.burrow > 0) { e.burrow = Math.max(0, e.burrow - dt * 5); m.setBurrow?.(e.burrow); }
             break;
+          case 'balloon':   // floats above the lawn on its balloons
+            if (e.balloons > 0) { e.y += (0.25 + 0.3 * e.balloons - e.y) * Math.min(1, dt * 3); e.vy = 0; if (Math.random() < dt * 0.15) say(e.x, 'playBalloonFloat'); }
+            break;
+          case 'pogo': {    // boing, boing: only stompable near the ground
+            const was = e.pogoPh || 0; e.pogoPh = was + dt * 3.4;
+            const s = Math.abs(Math.sin(e.pogoPh)); e.y = s * 1.05; e.vy = 0;
+            e.m.setPogo?.(clamp(1 - s / 0.3, 0, 1));
+            if (Math.floor(was / Math.PI) !== Math.floor(e.pogoPh / Math.PI)) { say(e.x, 'playPogoBoing'); fx.dust?.(e.x, e.z, 0.25); }
+            break;
+          }
+          case 'ninja':
+            if (e.dodgeCD > 0) e.dodgeCD -= dt;
+            if (e.dodgeT > 0) {
+              e.dodgeT -= dt; e.x = clamp(e.x + e.dodgeDir * 4.2 * dt, -W / 2 + 0.5, W / 2 - 0.5);
+              e.m.setDodge?.(1 - Math.max(0, e.dodgeT) / 0.35); sp = 0;
+              if (e.dodgeT <= 0) { e.m.setDodge?.(0); fx.puff(at(e, 0.5), 4); }
+            }
+            break;
+          case 'drummer':   // drumming speeds up every skeleton around it
+            e.m.setDrum?.(t * 7 + e.wob);
+            e.bark -= dt; if (e.bark <= 0) { e.bark = 0.55; if (Math.abs(e.x) < 7) say(e.x, 'playDrumBeat'); }
+            for (const o of list) if (o !== e && o.mode === 'walk' && Math.hypot(o.x - e.x, o.z - e.z) < 3) o.drumBuff = 0.3;
+            break;
+          case 'totem':
+            e.m.setWobble?.(t + e.wob);
+            break;
+          case 'barrel':
+            if (e.barrel) { e.rollA = (e.rollA || 0) + sp * dt / 0.35; e.m.setRoll?.(e.rollA); }
+            break;
+          case 'priest':    // keeps its distance and raises fresh bonelings from the ground
+            if (e.hd < 4.2) sp *= 0.15;
+            e.summonT -= dt;
+            if (e.summonT < 1) { e.m.setCast?.(1 - Math.max(0, e.summonT)); sp = 0; }
+            if (e.summonT <= 0) {
+              e.summonT = rnd(6, 8); e.m.setCast?.(0); say(e.x, 'playPriestRevive');
+              const n = list.filter(o => o.type === 'boneling').length < 14 ? 2 : 0;
+              for (let i = 0; i < n; i++) { const a = rnd(0, 6.28); spawnAt('boneling', e.x + Math.cos(a) * 0.9, e.z + Math.sin(a) * 0.9 + 0.4, 1, 'rise'); }
+              hooks.onHit?.(e, at(e, 1.9), 'summon');
+            }
+            break;
+          case 'cannon': {  // stops and lobs cannonballs at the foot; they also flatten skeletons where they land
+            e.shootT -= dt;
+            const fp = hooks.footPos?.();
+            if (e.shootT < 0.8 && fp && e.panic <= 0) {
+              sp = 0; e.faceX = fp.x; e.faceZ = fp.z; e.draw = 1;
+              e.m.setAim?.(clamp(1 - e.shootT / 0.8, 0, 1));
+              if (e.shootT <= 0) { lob(e, fp); e.shootT = rnd(5, 7); e.m.setFire?.(); e.m.setAim?.(0); e.draw = 0; }
+            } else e.draw = 0;
+            break;
+          }
+          case 'frost':
+            e.m.setFrost?.(0.5 + 0.5 * Math.sin(t * 3 + e.wob));
+            break;
           case 'rider':
+
             e.bark -= dt;
             if (e.bark <= 0) { e.bark = rnd(1.2, 2.2); say(e.x, 'playGallop'); }
             break;
@@ -733,7 +912,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         const want = e.draw > 0 && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);
         let diff = want - m.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         m.root.rotation.y += diff * Math.min(1, dt * 6);
-        if (e.type !== 'hopper' && !e.T.flies) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }
+        if (e.type !== 'hopper' && !e.T.flies && e.type !== 'pogo' && !(e.type === 'balloon' && e.balloons > 0)) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }
         e.phase += dt * sp * 9;
         if (e.type !== 'hopper' && !((e.type === 'mole' || e.T.digger) && e.under) && !(e.type === 'pumpkin' && e.roll > 0.5) && !(e.draw > 0)) m.setWalk(e.phase, 1);
         m.setPanic(Math.max(0, Math.min(1, e.panic * 2)));
@@ -751,14 +930,26 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             const ux = (e.x - H.x) / (hd || 1), uz = (e.z - H.z) / (hd || 1);
             e.x += ux * 1.1; e.z += uz * 1.1; if (!e.T.flies) e.vy = 5; e.panic = 1.2; e.side = Math.sign(ux) || 1; e.flash = 0.6; e.fenceCD = 2;
           } else if (hd < H.r + Math.min(0.45, e.T.size) + 0.05) {
-            if (e.type === 'beetle' || e.T.bomb) { e.mode = 'crossing'; hooks.onCross(e, at(e, 1)); world.hoard?.take?.(); explode(e, st); continue; }
-
-            grab(e);
+            if (e.type === 'beetle' || e.T.bomb) { e.mode = 'crossing'; hooks.onHomeHit?.(e, 1); explode(e, st); continue; }
+            startAttack(e);
           }
         }
         if (!world.onField(e.x, e.z)) {
           if (e.loot) { hooks.onEscape?.(e, at(e, 1), e.loot); say(e.x, 'playLootLost'); }
           e.mode = 'crossed'; e.mt = 0; e.vy = 3.5;
+        }
+      } else if (e.mode === 'attack') {
+        // v7: rears back, then bashes the castle (stomp it during the wind-up to stop it!)
+        const W0 = (e.T.boss ? 1.25 : 0.9) * (st.windup || 1), k = Math.min(1, e.mt / W0);
+        m.setAngry(1); m.setWalk?.(e.phase, 0);
+        e.flash = Math.max(e.flash, k > 0.5 ? 0.35 * (0.5 + 0.5 * Math.sin(e.mt * 30)) : 0);
+        m.root.rotation.x = -0.4 * Math.sin(k * Math.PI / 2);
+        if (e.mt >= W0) {
+          m.root.rotation.x = 0.55;
+          const H2 = HOARD();
+          fx.bones(at(e, 0.5), e.T.heavy || e.T.boss ? 12 : 6, true); fx.puff(at(e, 0.5), 5);
+          hooks.onHomeHit?.(e, e.T.boss ? 2 : 1, new THREE.Vector3(H2.x, 1, H2.z));
+          e.mode = 'gone'; remove(e); continue;
         }
       } else if (e.mode === 'down') {
         // skeleton heap: collapses fast, twitches, then pulls itself back together
@@ -836,10 +1027,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     threats() { return list.filter(e => e.mode === 'walk' && !e.T.still).sort((a, b) => (a.hd - (a.loot ? 9 : 0)) - (b.hd - (b.loot ? 9 : 0))); },
 
     get boss() { return list.find(e => e.T.boss && alive(e)) || null; },
-    clear() { for (const e of [...list]) remove(e); clearArrows(); },
+    clear() { for (const e of [...list]) remove(e); clearArrows(); clearBalls(); },
     // the run is over: every enemy crumbles into a little puff of bones, one after another
     crumbleAll() {
-      clearArrows();
+      clearArrows(); clearBalls();
+
       const all = [...list];
 
       all.forEach((e, i) => {
