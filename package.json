@@ -1,0 +1,19 @@
+{
+  "name": "bonestomp",
+  "version": "6.0.0",
+  "private": true,
+  "description": "A cartoon browser game: a giant foot stomps toy skeletons that try to steal your treasure.",
+  "scripts": {
+    "build": "node tools/build.js",
+    "test": "node tools/logic4.js",
+    "test:sfx": "node tools/sfx-test.js",
+    "serve": "npx --yes http-server -c-1 -p 8080 ."
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.49.0"
+  }
+}

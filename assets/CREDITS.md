@@ -19,3 +19,9 @@ https://creativecommons.org/publicdomain/zero/1.0/). Textures were downscaled / 
 | models/shrub_03/ | Shrub 03 | https://polyhaven.com/a/shrub_03 |
 
 License: CC0 1.0 Universal. No attribution required; credited here as thanks.
+
+## Font
+
+| File | Asset | Source | License |
+|---|---|---|---|
+| src/font.js | Fredoka (embedded as a woff2 data URL) | https://github.com/hafontia-zz/Fredoka | SIL Open Font License 1.1 (Copyright The Fredoka Project Authors) |

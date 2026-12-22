@@ -3,4 +3,3 @@ dist/
 Bonestomp.zip
 *.blend1
 __pycache__/
-tools/_*.html
