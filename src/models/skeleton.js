@@ -1341,6 +1341,9 @@ export function build(opts = {}) {
   const api = {
     root,
     variant,
+    // v7: read-only access for composite models (crewA/crewB attach props to these and re-pose after each call)
+    joints: { fig, body, head, jaw, L, R, AL, AR },
+    state: S,
     height: HEIGHTS[variant],
     setWalk(phase, amount) { S.phase = phase; S.walk = clamp01(amount); apply(); },
     setPanic(k) { S.panic = clamp01(k); apply(); },

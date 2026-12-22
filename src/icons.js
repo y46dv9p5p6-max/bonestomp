@@ -325,6 +325,13 @@ export const HUD_ICONS = live({
   mute: () => pa('M6 24H16L30 10V54L16 40H6Z', 'stone', { t: 'd' }) + hl(18, 22, 1.8, 6, 30, 0.85) + os2('M38 22L56 42M56 22L38 42', 4.4, '#ff3d55'),
 });
 
+export const CASTLE_ICONS = live({
+  castle: () => rr(12, 28, 40, 30, 3, 'white') + rr(6, 20, 14, 38, 3, 'white') + rr(44, 20, 14, 38, 3, 'white') + pa('M4 22L13 6L22 22Z', 'orange', { t: 'd' }) + pa('M42 22L51 6L60 22Z', 'orange', { t: 'd' }) +
+    pa('M26 58V46Q32 38 38 46V58Z', 'dark', { t: 'd' }) + ln('M51 6V0', 2) + pa('M51 0L59 3L51 6Z', 'yellow', { sw: 1.6 }),
+  castlehit: () => rr(12, 28, 40, 30, 3, 'white') + rr(6, 20, 14, 38, 3, 'white') + pa('M4 22L13 6L22 22Z', 'orange', { t: 'd' }) + ln('M30 30L36 40L31 48L38 58', 2.6, '#4a3d36') +
+    pa(star(48, 18, 13), 'red', { sw: 2.2 }) + pa(star(48, 18, 6), 'yellow', { sw: 1.6 }),
+});
+
 export const POWER_ICONS = live({
   heart: () => heart('red') + sp(52, 12, 6) + sp(10, 50, 3.5),
   magnet: () => pa('M8 30Q8 6 32 6Q56 6 56 30V48H42V30Q42 20 32 20Q22 20 22 30V48H8Z', 'red', { t: 'd' }) + pa('M8 44H22V58H8ZM42 44H56V58H42Z', 'steel', { t: 'v' }) +
@@ -376,6 +383,24 @@ export const ENEMY_ICONS = live({
   king: () => pa('M6 60Q8 44 20 42H44Q56 44 58 60Z', 'red', { t: 'v' }) + pa('M14 50Q20 46 24 50Q28 46 32 50Q36 46 40 50Q44 46 50 50', 'none', { sw: 0 }) + ln('M12 52Q18 47 24 51Q30 46 32 50Q36 46 40 51Q46 47 52 52', 3, '#fff') +
     at(32, 38, 0.7, skull({ eye: 'angry', p: '#ff3d55' })) + at(32, 12, 0.62, crown(), 0, 32, 18),
   golden: () => at(32, 32, 0.96, skull({ c: 'gold', p: '#ff3d55' })) + sp(55, 52, 5.5) + sp(9, 10, 4) + sp(56, 12, 3),
+  // v7 skeleton crew
+  balloon: () => ln('M32 40L18 18M32 40L32 12M32 40L46 20', 1.6, '#5a4a6a') + ci(18, 14, 9, 'red') + ci(46, 16, 9, 'blue') + ci(32, 9, 8, 'yellow') + at(32, 46, 0.5, skull()) + sp(56, 50, 4),
+  viking: () => pa('M10 30Q4 16 12 6Q14 18 20 24Z', 'white', { t: 'd' }) + pa('M54 30Q60 16 52 6Q50 18 44 24Z', 'white', { t: 'd' }) + at(32, 34, 0.72, skull({ eye: 'angry', p: '#ff8a1a' })) +
+    pa('M14 30Q14 10 32 10Q50 10 50 30Z', 'steel', { t: 'd' }) + pa('M22 46Q32 64 42 46Q32 52 22 46Z', 'orange', { sw: 2.2 }) + ci(14, 48, 11, 'red', { g: 0 }) + ci(14, 48, 3.4, 'steel', { g: 0 }),
+  priest: () => ln('M50 60L50 14', 3.4, '#8a5a2b') + ci(50, 11, 6.5, 'lime') + sp(50, 11, 3, '#fff') + pa('M10 60Q12 30 30 26Q46 30 46 60Z', 'mint', { t: 'd' }) +
+    at(28, 26, 0.6, skull({ p: '#93e62e' })) + pa('M12 26Q14 4 28 4Q42 4 44 26Q36 14 28 14Q20 14 12 26Z', 'mint', { t: 'd' }),
+  barrel: () => os2('M4 26H12M2 36H10M4 46H12', 2.6, '#ffd21f') + pa('M18 18Q14 36 18 54H50Q54 36 50 18Z', 'orange', { t: 'd' }) + ln('M18 28H50M18 44H50', 2.6, '#4a4550') +
+    ci(50, 36, 12, 'dark', { g: 0 }) + at(50, 36, 0.42, skull()),
+  pogo: () => ln('M32 36V60', 3.6, '#ff3d55') + ln('M26 50Q38 52 26 54Q38 56 26 58', 2, '#c7d0de') + ln('M20 38H44', 3, '#4a4550') + at(32, 22, 0.64, skull()) +
+    pa('M14 20Q14 4 32 4Q50 4 50 20Z', 'orange', { t: 'd' }) + ci(25, 16, 4.4, 'cyan', { g: 0 }) + ci(39, 16, 4.4, 'cyan', { g: 0 }),
+  ninja: () => pa('M44 34Q58 30 62 20Q56 36 46 42Z', 'red', { sw: 2.2 }) + ci(30, 32, 22, 'dark', { t: 'd' }) + rr(12, 26, 36, 11, 5, 'white') + dot(23, 31.5, 3.4) + dot(37, 31.5, 3.4) + hl(20, 18, 5, 2.4, -30, 0.5),
+  drummer: () => rr(22, 2, 20, 18, 4, 'blue') + ci(32, 4, 4, 'red', { g: 0 }) + ln('M22 18H42', 2.6, '#ffc61a') + at(32, 30, 0.56, skull()) + pa('M12 44Q12 38 32 38Q52 38 52 44V56Q52 62 32 62Q12 62 12 56Z', 'red', { t: 'd' }) +
+    pa('M12 44Q12 50 32 50Q52 50 52 44Q52 38 32 38Q12 38 12 44Z', 'white', { t: 'v' }) + ln('M8 30L18 42M56 30L46 42', 2.6, '#8a5a2b'),
+  totem: () => at(32, 52, 0.46, skull()) + at(32, 32, 0.42, skull({ p: '#ff8a1a' })) + at(32, 13, 0.38, skull({ eye: 'angry', p: '#ff3d55' })) + ln('M14 26Q8 20 12 12M50 26Q56 20 52 12', 2.4),
+  cannon: () => ci(18, 52, 8, 'orange', { g: 0 }) + ci(42, 52, 8, 'orange', { g: 0 }) + pa('M8 44L44 28L50 38L14 54Z', 'dark', { t: 'd' }) + ci(48, 33, 6, 'dark', { g: 0 }) + ln('M24 38L28 46M34 34L38 42', 2.4, '#ffc61a') +
+    at(20, 20, 0.5, skull()) + pa('M8 18Q8 4 20 4Q32 4 32 18Z', 'blue', { t: 'd' }) + ci(20, 4, 3.4, 'yellow', { g: 0 }),
+  frost: () => [[32, 4, 0], [16, 10, -30], [48, 10, 30]].map(([x, y, r]) => g(`rotate(${r} ${x} ${y + 10})`, pa(`M${x} ${y}L${x + 5} ${y + 12}L${x} ${y + 18}L${x - 5} ${y + 12}Z`, 'cyan', { sw: 2 }))).join('') +
+    at(32, 38, 0.76, skull({ c: 'ice', p: '#22cdf0' })) + sp(56, 52, 4.5, '#c2faff') + sp(8, 50, 3.5, '#c2faff'),
   // v6 skeleton crew
   archer: () => ln('M50 6Q64 32 50 58', 4.4, '#8a5a2b') + ln('M50 6L50 58', 1.4, '#fff') + ln('M10 32H54', 2.4, '#8a5a2b') + pa('M54 28L62 32L54 36Z', 'steel', { sw: 1.8 }) + pa('M8 27L14 32L8 37L12 32Z', 'red', { sw: 1.6 }) +
     at(28, 34, 0.7, skull({ eye: 'angry', p: '#93e62e' })) + pa('M12 30Q12 8 28 8Q44 8 44 30Q36 18 28 18Q20 18 12 30Z', 'lime', { t: 'd' }),

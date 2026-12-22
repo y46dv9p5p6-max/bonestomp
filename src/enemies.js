@@ -29,8 +29,7 @@ const LOADERS = {
   slime: () => import('./models/slime.js'),
   hand: () => import('./models/hand.js'),
   mimic: () => import('./models/mimic.js'),
-  crewA: () => import('./models/crewA.js'),   // v7: balloon, viking, priest, barrel, pogo
-  crewB: () => import('./models/crewB.js'),   // v7: ninja, drummer, totem, cannon, frost
+  crew: () => import('./models/crew.js'),     // v7: balloon, viking, priest, barrel, pogo, ninja, drummer, totem, cannon, frost
 };
 const MODELS = {};
 export async function loadModels() {
@@ -68,16 +67,16 @@ export const TYPES = {
   digger: { hp: 1, speed: [0.55, 0.65], coins: 5, size: 0.36, rise: 1.0, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'digger' }, bones: true, digger: true },
   rider: { hp: 1, speed: [1.25, 1.45], coins: 7, size: 0.45, rise: 0.9, h: 1.2, cross: 1, model: 'dog', opts: { rider: true }, bones: true },
   // v7: ten more skeletons, each with its own trick
-  balloon: { hp: 1, speed: [0.6, 0.7], coins: 6, size: 0.42, rise: 1.0, h: 2.2, cross: 1, model: 'crewA', opts: { variant: 'balloon' }, bones: true },
-  viking: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.42, rise: 1.1, h: 1.6, cross: 1, model: 'crewA', opts: { variant: 'viking' }, bones: true },
-  priest: { hp: 1, speed: [0.45, 0.52], coins: 8, size: 0.4, rise: 1.2, h: 1.8, cross: 1, model: 'crewA', opts: { variant: 'priest' }, bones: true },
-  barrel: { hp: 1, speed: [1.55, 1.8], coins: 5, size: 0.45, rise: 0.8, h: 0.9, cross: 1, model: 'crewA', opts: { variant: 'barrel' }, bones: true },
-  pogo: { hp: 1, speed: [0.95, 1.1], coins: 6, size: 0.38, rise: 1.0, h: 1.7, cross: 1, model: 'crewA', opts: { variant: 'pogo' }, bones: true },
-  ninja: { hp: 1, speed: [1.0, 1.15], coins: 7, size: 0.36, rise: 0.9, h: 1.4, cross: 1, model: 'crewB', opts: { variant: 'ninja' }, bones: true },
-  drummer: { hp: 1, speed: [0.48, 0.56], coins: 7, size: 0.42, rise: 1.1, h: 1.8, cross: 1, model: 'crewB', opts: { variant: 'drummer' }, bones: true },
-  totem: { hp: 1, speed: [0.5, 0.6], coins: 9, size: 0.42, rise: 1.3, h: 2.4, cross: 1, model: 'crewB', opts: { variant: 'totem' }, bones: true, heavy: true },
-  cannon: { hp: 1, speed: [0.4, 0.48], coins: 8, size: 0.5, rise: 1.1, h: 1.4, cross: 1, model: 'crewB', opts: { variant: 'cannon' }, bones: true },
-  frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crewB', opts: { variant: 'frost' }, bones: true },
+  balloon: { hp: 1, speed: [0.6, 0.7], coins: 6, size: 0.42, rise: 1.0, h: 2.2, cross: 1, model: 'crew', opts: { variant: 'balloon' }, bones: true },
+  viking: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.42, rise: 1.1, h: 1.6, cross: 1, model: 'crew', opts: { variant: 'viking' }, bones: true },
+  priest: { hp: 1, speed: [0.45, 0.52], coins: 8, size: 0.4, rise: 1.2, h: 1.8, cross: 1, model: 'crew', opts: { variant: 'priest' }, bones: true },
+  barrel: { hp: 1, speed: [1.55, 1.8], coins: 5, size: 0.45, rise: 0.8, h: 0.9, cross: 1, model: 'crew', opts: { variant: 'barrel' }, bones: true },
+  pogo: { hp: 1, speed: [0.95, 1.1], coins: 6, size: 0.38, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'pogo' }, bones: true },
+  ninja: { hp: 1, speed: [1.0, 1.15], coins: 7, size: 0.36, rise: 0.9, h: 1.4, cross: 1, model: 'crew', opts: { variant: 'ninja' }, bones: true },
+  drummer: { hp: 1, speed: [0.48, 0.56], coins: 7, size: 0.42, rise: 1.1, h: 1.8, cross: 1, model: 'crew', opts: { variant: 'drummer' }, bones: true },
+  totem: { hp: 1, speed: [0.5, 0.6], coins: 9, size: 0.42, rise: 1.3, h: 2.4, cross: 1, model: 'crew', opts: { variant: 'totem' }, bones: true, heavy: true },
+  cannon: { hp: 1, speed: [0.4, 0.48], coins: 8, size: 0.5, rise: 1.1, h: 1.4, cross: 1, model: 'crew', opts: { variant: 'cannon' }, bones: true },
+  frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'frost' }, bones: true },
   mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
@@ -461,7 +460,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   const BALL_GEO = new THREE.SphereGeometry(0.12, 16, 12), BALL_MAT = new THREE.MeshStandardMaterial({ color: 0x1b1b22, metalness: 0.5, roughness: 0.3 });
   const MARK_GEO = new THREE.RingGeometry(0.62, 0.8, 40).rotateX(-Math.PI / 2), MARK_MAT = new THREE.MeshBasicMaterial({ color: 0xff3d3d, transparent: true, opacity: 0.8, depthWrite: false });
   function lob(e, fp) {
-    let b; try { b = MODELS.crewB?.makeCannonball?.(); } catch { b = null; }
+    let b; try { b = MODELS.crew?.makeCannonball?.(); } catch { b = null; }
     if (!b) b = new THREE.Mesh(BALL_GEO, BALL_MAT);
     const from = e.m.muzzlePos ? (e.m.root.updateMatrixWorld(true), e.m.root.localToWorld(e.m.muzzlePos.clone())) : at(e, 0.6);
     const to = new THREE.Vector3(fp.x, 0.1, fp.z);
@@ -804,7 +803,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             break;
           case 'drummer':   // drumming speeds up every skeleton around it
             e.m.setDrum?.(t * 7 + e.wob);
-            e.bark -= dt; if (e.bark <= 0) { e.bark = 0.55; if (Math.abs(e.x) < 7) say(e.x, 'playDrumBeat'); }
+            e.bark -= dt; if (e.bark <= 0) { e.bark = 1.1; if (Math.abs(e.x) < 7) say(e.x, 'playDrumBeat'); }
             for (const o of list) if (o !== e && o.mode === 'walk' && Math.hypot(o.x - e.x, o.z - e.z) < 3) o.drumBuff = 0.3;
             break;
           case 'totem':

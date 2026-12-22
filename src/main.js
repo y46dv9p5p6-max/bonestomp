@@ -747,13 +747,14 @@ const PERKS = [
   { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
-  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: 'nap', need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); } },
-  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: 'fence', rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
+  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); } },
+  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: ['CASTLE_ICONS', 'castle'], rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
   { id: 'midas', name: 'Midas toe', desc: 'All coins ×1.5 for this run.', icon: 'gold', rare: true, apply: s => { s.coinMult *= 1.5; } },
   { id: 'heavy', name: 'Heavy heel', desc: 'Stomps do +1 damage.', icon: 'heavy', rare: true, apply: s => { s.damage += 1; } },
 ];
+const perkIcon = p => (Array.isArray(p.icon) ? icon(...p.icon) : icon('ICONS', p.icon));
 function withPerks(s) {
   s.superGain = 1; s.superSize = 1;
   for (const id of run.perks || []) PERKS.find(p => p.id === id)?.apply(s);
@@ -777,7 +778,7 @@ function offerCards() {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'pcard' + (p.rare ? ' rare' : '');
     b.style.animationDelay = (0.08 + i * 0.12) + 's';
-    const ci = document.createElement('i'); ci.className = 'ci'; ci.innerHTML = icon('ICONS', p.icon) || icon('ICONS', 'gear');
+    const ci = document.createElement('i'); ci.className = 'ci'; ci.innerHTML = perkIcon(p) || icon('ICONS', 'gear');
     const t = document.createElement('b'); t.textContent = p.name;
     const d = document.createElement('span'); d.textContent = p.desc;
     b.append(ci, t, d);
@@ -796,7 +797,7 @@ function pickCard(p, el) {
   call('playCardPick'); if (p.rare) call('playPerkRare');
   p.now?.();
   st = withPerks(stats(save.owned));
-  setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', icon('ICONS', p.icon)); }, 480);
+  setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', perkIcon(p)); }, 480);
 }
 // an archer's arrow reached the foot
 function onArrowHit(pos) {
@@ -966,7 +967,7 @@ function castleFell() {
   world.home?.collapse?.();
   call('playCastleCollapse'); call('stopMusic');
   slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
-  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss', icon('EVENT_ICONS', 'castlehit') || icon('HUD_ICONS', 'castle'));
+  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
   updateCastleHud();
   endRun(true);
 }

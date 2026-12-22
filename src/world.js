@@ -1,11 +1,12 @@
-// The world: a cheerful claymation diorama of a meadow graveyard with a treasure hoard at the front.
+// The world: a cheerful claymation diorama of a meadow graveyard with the player's toy castle at the front.
 // Every prop is modelled in Blender (blender/world_props.py, blender/world_slab.py) as squeezed
 // plasticine blobs and shipped as base64 GLB modules. At load time each prop's coloured pieces are
 // merged into one vertex-coloured geometry and share one clay material with a procedural
 // fingerprint/smudge normal map painted on a canvas. Grass is thousands of instanced clay tufts that
 // sway in the wind and get squashed flat by stomps (all in the vertex shader).
 // Layout (SPEC.md): slab top at y = 0, x in [-8, 8], z in [-6, 6]; graves over the back two-thirds,
-// v5: no garden line any more: a treasure hoard (HOARD) sits at the front centre and the enemies come to steal from it.
+// v7: a little toy castle (HOARD = its spot and footprint) sits at the front centre; enemies come to attack it.
+// It has 3 lives shown by an authored damage model (blender/world_castle.py): world.home.setDamage(0..3).
 // LINE_Z is still exported for older code; nothing is drawn there.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -14,7 +15,7 @@ import { loadGLB } from './glb.js';
 
 export const W = 16, D = 12, LINE_Z = 3.6;
 export const PLAY = { x0: -6.6, x1: 6.6, z0: -5, z1: 3.6 };
-export const HOARD = { x: 0, z: 3.7, r: 0.95 };       // v5: treasure hoard (footprint radius r, at most 1.0 tall)
+export const HOARD = { x: 0, z: 3.7, r: 1.05 };       // v7: the castle (footprint radius r; about 2.0 tall with its flag). Name kept for old code
 
 const HX = 8, HZ = 6, RC = 0.75, LIP = 0.2;           // slab half extents, corner radius, rim radius
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -169,24 +170,30 @@ function extractProp(gltf, name, { ao = true, tl = false } = {}) {
   });
   return { body: body.length ? mergeGeometries(body) : null, glow: glow.length ? mergeGeometries(glow) : null };
 }
-// v5 hoard props: pieces with a 'gold*' material go to `gold` (glossy gold), 'jewel*' to `jewel`, the rest is clay
-function extractSplit(gltf, name) {
+// v7 castle props: pieces with a 'glow*' material go to `glow` (lit window), 'gloss*' to `gloss` (glossy toy plastic:
+// roof tiles, flag finials, the shield), 'cloth*' to `cloth` (the flag cloth, fluttered on the CPU), the rest is clay.
+// Also returns the prop's own transform (pos, quat) so pieces can sit where Blender put them.
+function extractCastle(gltf, name, { ao = true } = {}) {
   const node = gltf.scene.getObjectByName(name);
-  if (!node) throw new Error('world: missing prop ' + name);
+  if (!node) throw new Error('world: missing castle prop ' + name);
   gltf.scene.updateMatrixWorld(true);
   const inv = node.matrixWorld.clone().invert(), m = new THREE.Matrix4();
-  const out = { body: [], gold: [], jewel: [] };
+  const out = { body: [], gloss: [], glow: [], cloth: [] };
   node.traverse(o => {
     if (!o.isMesh) return;
     const g = o.geometry.clone();
     g.applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld));
-    const mn = o.material.name, kind = mn.startsWith('gold') ? 'gold' : mn.startsWith('jewel') ? 'jewel' : 'body';
-    const col = kind === 'body' ? deepen(o.material.color.clone()) : o.material.color.clone(), p = g.attributes.position, c = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+    const mn = o.material.name, kind = mn.startsWith('glow') ? 'glow' : mn.startsWith('gloss') ? 'gloss' : mn.startsWith('cloth') ? 'cloth' : 'body';
+    const col = kind === 'glow' ? o.material.color.clone() : deepen(o.material.color.clone()), p = g.attributes.position, c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const k = ao && kind === 'body' ? 0.62 + 0.38 * smooth(-0.02, 0.32, p.getY(i)) : 1;
+      c[i * 3] = col.r * k; c[i * 3 + 1] = col.g * k; c[i * 3 + 2] = col.b * k;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     out[kind].push(slim(g));
   });
   for (const k in out) out[k] = out[k].length ? mergeGeometries(out[k]) : null;
+  out.pos = node.position.clone(); out.quat = node.quaternion.clone();
   return out;
 }
 function placed(geo, x, z, { ry = 0, s = 1, sy = 1, tilt = 0, y = 0, tint = null } = {}) {
@@ -253,7 +260,8 @@ for (int i = 0; i < 4; i++) {
   float spring = age < 0.07 ? 1.0 : exp(-(age - 0.07) * 5.0) * cos((age - 0.07) * 15.0);
   sq += k * spring;
   float ring = age * 6.5 + Rr * 0.5;
-  float band = exp(-pow((d - ring) / 0.55, 2.0)) * exp(-age * 2.6) * uPow[i];
+  float bq = (d - ring) / 0.55;                            // (pow() of a negative base is NaN on many GPUs: black squares)
+  float band = exp(-bq * bq) * exp(-age * 2.6) * uPow[i];
   push += (d > 0.001 ? dv / d : vec2(0.0)) * band * 0.16;
   sq += band * 0.35;
 }
@@ -354,16 +362,19 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- load the Blender models
   const G = {};
-  const [slabGL, P, EV, HG] = await Promise.all([
+  const [slabGL, P, EV, CG] = await Promise.all([
     loadGLB(import('../assets/blender/world_slab.glb.js')).then(g => { prog(0.3); return g; }),
     loadGLB(import('../assets/blender/world_props.glb.js')).then(g => { prog(0.5); return g; }),
     loadGLB(import('../assets/blender/world_events.glb.js')).then(g => { prog(0.6); return g; }),
-    loadGLB(import('../assets/blender/world_hoard.glb.js')),
+    loadGLB(import('../assets/blender/world_castle.glb.js')),
   ]);
   for (const n of ['chest_base', 'chest_lid', 'volcano', 'geyser_base', 'bone_hand', 'pit_rim', 'shard', 'gnome_body', 'gnome_mallet',
     'picket', 'sprinkler', 'balloon', 'islet_a', 'islet_b']) G[n] = extractProp(EV, n);
   G.hedge = extractProp(EV, 'hedge', { tl: true });
-  for (const n of ['hoard_chest', 'hoard_lid', 'hoard_crown', 'hoard_goblet', 'hoard_bar']) G[n] = extractSplit(HG, n);
+  const CP = {};                                           // v7: the castle and its damage pieces (blender/world_castle.py)
+  for (const n of ['castle_0', 'castle_1', 'castle_2', 'castle_3', 'brk1_0', 'brk1_1', 'brk1_2', 'brk2_0', 'brk2_1', 'brk2_2', 'brk2_3', 'brk2_4']) CP[n] = extractCastle(CG, n);
+  for (const n of ['roof_fl_0', 'roof_fl_1', 'roof_fr', 'roof_k', 'flag_0', 'flag_1', 'flag_2', 'flag_3', 'chunk_stone', 'chunk_tile', 'chunk_plank']) CP[n] = extractCastle(CG, n, { ao: false });
+  { const d = CG.scene.getObjectByName('roof_fr_down'); CP.roof_fr_down = { pos: d.position.clone(), quat: d.quaternion.clone() }; }
   for (const n of ['cloud_a', 'cloud_b', 'cloud_c', 'meteor', 'parachute', 'shrine_skull']) G[n] = extractProp(EV, n, { ao: false });
   for (const n of ['giftbox', 'shrine']) G[n] = extractProp(EV, n);
   for (const n of ['tomb_round', 'tomb_cross', 'tomb_obelisk', 'tomb_cracked', 'tomb_heart', 'mound', 'tree_lolly', 'tree_cloud', 'tree_cone',
@@ -445,7 +456,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     put('lantern', x, z, { ry: rnd(-0.3, 0.3) }, 0.2);
     glowGeos.push(placed(G.lantern.glow, x, z, {}));
   }
-  // v5 front strip: a little path of flat stepping stones from the front edge up to the treasure hoard
+  // v5 front strip: a little path of flat stepping stones from the front edge up to the castle gate
   const pathStones = [[0.06, 5.06, 2.2, 0.3], [-0.1, 5.4, 2.05, -0.4], [0.08, 5.74, 1.85, 0.9]];
   for (const [x, z, s, ry] of pathStones) put('pebble', x, z, { s, sy: 0.32, ry, y: -0.012, tint: [0.5, 0.48, 0.56] }, 0.24);
   blockers.push([HOARD.x, HOARD.z, HOARD.r + 0.08]);
@@ -780,7 +791,7 @@ void main() { float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0
   for (const [, x, z, s] of trees) aoList.push([x, z, 1.9 * s]);
   for (const [, x, z, s] of bushes) aoList.push([x, z, 1.25 * s]);
   for (const [x, z] of lanterns) aoList.push([x, z, 0.5]);
-  const aoHoard = aoList.push([HOARD.x, HOARD.z - 0.08, 2.05]) - 1;                               // v5: soft contact shadow under the hoard
+  const aoHoard = aoList.push([HOARD.x, HOARD.z - 0.02, 2.5]) - 1;                                // v7: soft contact shadow under the castle
   const aoBase = aoList.length;
   for (const g of graves) aoList.push([g.stone.x, g.stone.z + 0.05, 1.25]);
   const aoMesh = new THREE.InstancedMesh(flatQuad(1), new THREE.MeshBasicMaterial({ color: 0x15401a, alphaMap: blobTex, opacity: 0.5, ...decalProps }), aoList.length);
@@ -1476,290 +1487,316 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     }
   }
 
-  // ================================================================ v5: the treasure hoard
-  // An open clay chest overflowing with gold: a coin heap (one mesh with a painted coin colour + normal map), a coin dome
-  // inside the chest, ~240 loose instanced coins, coin stacks, three gems, a crown, a goblet and gold bars.
-  // setAmount(k) sinks the heap and pops coins and items away from the top down (at 0 the chest stands empty);
-  // take() jiggles the pile and flips a coin out; give() makes the whole hoard hop happily with a sparkle burst.
-  const hoard = (() => {
-    const CZ = -0.16, CH = 0.42, FLOOR = 0.13, LID_OPEN = -1.95;   // chest centre z (local), rim height, inner floor, lid angle
-    const grp = new THREE.Group(); grp.name = 'hoard'; grp.position.set(HOARD.x, 0, HOARD.z); root.add(grp);
-    const bob = new THREE.Group(); grp.add(bob);                     // squash / hop pivot at the base
-    const RH = mulberry32(606), rh = (a, b) => a + RH() * (b - a);
-    // ---- textures: overlapping coins painted as a height field -> colour (dark gaps, bright rims) + normal map
-    const coinTex = (() => {
-      const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-      const g = c.getContext('2d'); g.fillStyle = '#2a2a2a'; g.fillRect(0, 0, S, S);
-      const wrap = draw => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.save(); g.translate(ox, oy); draw(); g.restore(); } };
-      for (let i = 0; i < 78; i++) {
-        const x = rh(0, S), y = rh(0, S), rad = rh(15, 20), sx = rh(0.6, 1), rot = rh(0, 6.28), v = rh(125, 175) | 0;
-        wrap(() => {
-          g.save(); g.translate(x, y); g.rotate(rot); g.scale(1, sx);
-          g.fillStyle = 'rgba(0,0,0,0.6)'; g.beginPath(); g.arc(1.5, 2.5, rad + 3.5, 0, 7); g.fill();
-          const gr = g.createLinearGradient(-rad, -rad, rad, rad);
-          gr.addColorStop(0, `rgb(${v + 45},${v + 45},${v + 45})`); gr.addColorStop(1, `rgb(${v - 35},${v - 35},${v - 35})`);
-          g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rad, 0, 7); g.fill();
-          g.strokeStyle = `rgb(${Math.min(255, v + 85)},${Math.min(255, v + 85)},${Math.min(255, v + 85)})`; g.lineWidth = 2.6; g.beginPath(); g.arc(0, 0, rad - 1.6, 0, 7); g.stroke();
-          g.strokeStyle = 'rgba(0,0,0,0.28)'; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, rad * 0.66, 0, 7); g.stroke();
-          g.restore();
-        });
+  // ================================================================ v7: the castle (replaces the treasure hoard)
+  // A toy castle with 3 lives. Each damage level (0 intact, 1 hurt, 2 badly hurt, 3 rubble) is its own Blender body;
+  // roofs, the flag and the pieces that break off are separate so they can fly. setDamage() swaps bodies under a
+  // squash + dust burst while the newly broken pieces tumble away; collapse() sinks the castle into a rubble heap.
+  const home = (() => {
+    const grp = new THREE.Group(); grp.name = 'castle'; grp.position.set(HOARD.x, 0, HOARD.z); root.add(grp);
+    const pivot = new THREE.Group(); grp.add(pivot);                  // squash / shake pivot at the base
+    const glossM = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.34, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.22, normalMap: fp, normalScale: new THREE.Vector2(0.2, 0.2) });
+    glossM.onBeforeCompile = moodHook; glossM.customProgramCacheKey = () => 'bonestomp-gloss';
+    const winM = vcGlow();
+    const msh = (geo, mat, shadow = true) => { const o = new THREE.Mesh(geo, mat); o.castShadow = shadow; o.receiveShadow = true; return o; };
+    const cloths = [];
+    const build = (P, parent = pivot, at = P.pos) => {
+      const g = new THREE.Group(); g.position.copy(at); g.quaternion.copy(P.quat);
+      if (P.body) g.add(msh(boxUV(P.body, 0.5), clay));
+      if (P.gloss) g.add(msh(boxUV(P.gloss, 0.5), glossM));
+      if (P.glow) g.add(msh(P.glow, winM, false));
+      if (P.cloth) {                                                  // flag cloth: keep the rest pose for the flutter
+        const geo = P.cloth.clone(), m = msh(geo, clay); g.add(m);
+        geo.computeBoundingBox();
+        cloths.push({ g, geo, rest: Float32Array.from(geo.attributes.position.array), ax: geo.boundingBox.min.x, ay: geo.boundingBox.max.y });
       }
-      const src = g.getImageData(0, 0, S, S).data;
-      const mk = () => { const cc = document.createElement('canvas'); cc.width = cc.height = S; const cg = cc.getContext('2d'); return [cc, cg, cg.createImageData(S, S)]; };
-      const [mc, mg, md] = mk(), [nc, ng, nd] = mk();
-      const Hh = (x, y) => src[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
-      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-        const i = (y * S + x) * 4, h = Hh(x, y);
-        md.data[i] = md.data[i + 1] = md.data[i + 2] = Math.min(255, (0.26 + 0.9 * h) * 255); md.data[i + 3] = 255;
-        const dx = (Hh(x + 1, y) - Hh(x - 1, y)) * 2.2, dy = (Hh(x, y + 1) - Hh(x, y - 1)) * 2.2, l = Math.hypot(dx, dy, 1);
-        nd.data[i] = (-dx / l * 0.5 + 0.5) * 255; nd.data[i + 1] = (dy / l * 0.5 + 0.5) * 255; nd.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; nd.data[i + 3] = 255;
-      }
-      mg.putImageData(md, 0, 0); ng.putImageData(nd, 0, 0);
-      const map = new THREE.CanvasTexture(mc), nrm = new THREE.CanvasTexture(nc);
-      map.colorSpace = THREE.SRGBColorSpace; nrm.colorSpace = THREE.NoColorSpace;
-      for (const t of [map, nrm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; }
-      return { map, nrm };
-    })();
-    // ---- materials: glossy toy gold (own env map so it can shine more than the matte clay world)
-    const goldP = { metalness: 0.75, roughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.15, envMap: envTex, envMapIntensity: 1, emissive: 0xff8a00, emissiveIntensity: 0.04 };
-    const goldM = new THREE.MeshPhysicalMaterial({ color: 0xe9a40e, ...goldP });
-    const pileM = new THREE.MeshPhysicalMaterial({ color: 0xe39c0c, map: coinTex.map, normalMap: coinTex.nrm, normalScale: new THREE.Vector2(1.1, -1.1), ...goldP, roughness: 0.5, clearcoat: 0.15 });
-    const coinM = new THREE.MeshPhysicalMaterial({ color: 0xdcdcdc, ...goldP, metalness: 0.55, roughness: 0.45, clearcoat: 0.15 });
-    const jewelM = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.1, clearcoat: 1, envMap: envTex, envMapIntensity: 1.6 });
-    const golds = [goldM, pileM, coinM];
-    const msh = (geo, mat) => { const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; return o; };
-    const propGroup = P => { const g = new THREE.Group(); if (P.body) g.add(msh(boxUV(P.body.clone(), 0.5), clay)); if (P.gold) g.add(msh(P.gold, goldM)); if (P.jewel) g.add(msh(P.jewel, jewelM)); return g; };
-    // ---- the chest with its open lid (hinge on the back top edge)
-    const chest = propGroup(G.hoard_chest); chest.position.z = CZ; bob.add(chest);
-    const lid = propGroup(G.hoard_lid); lid.position.set(0, CH, -0.28); lid.rotation.x = LID_OPEN; chest.add(lid);
-    // ---- the coin heap around the chest (a height field) and the coin dome inside it
-    const blobH = (x, z, cx, cz, rx, rz, h) => { const d = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2; return d < 1 ? h * Math.pow(1 - d, 0.7) : 0; };
-    const inChest = (x, z, pad = 0) => Math.abs(x) < 0.43 + pad && z > CZ - 0.255 - pad && z < CZ + 0.255 + pad;
-    const heapH = (x, z) => {
-      let h = Math.max(blobH(x, z, 0, 0.3, 0.76, 0.55, 0.27), blobH(x, z, -0.6, -0.3, 0.33, 0.34, 0.16), blobH(x, z, 0.6, -0.08, 0.35, 0.38, 0.21), blobH(x, z, 0.18, -0.62, 0.3, 0.2, 0.07));
-      if (h > 0) h += 0.022 * (vnoise(x * 11 + 3, z * 11) - 0.5) * smooth(0, 0.06, h);
-      return inChest(x, z) ? Math.min(h, 0.1) : h;
+      g.userData.home = { p: g.position.clone(), q: g.quaternion.clone() };
+      parent.add(g); return g;
     };
-    const domeH = (x, z) => 0.3 + 0.18 * Math.max(0, 1 - (x / 0.44) ** 2) * Math.max(0, 1 - ((z - CZ) / 0.27) ** 2) + 0.02 * (vnoise(x * 12, z * 12 + 5) - 0.5);
-    const heapGeo = (() => {
-      const NR = 28, NA = 76, pos = [0, heapH(0, 0), 0], idx = [];
-      for (let i = 1; i <= NR; i++) for (let j = 0; j < NA; j++) {
-        const r = 0.95 * i / NR, a = j / NA * 6.2832, x = Math.cos(a) * r, z = Math.sin(a) * r, h = heapH(x, z);
-        pos.push(x, h > 0.002 ? h : -0.03, z);
-      }
-      for (let j = 0; j < NA; j++) idx.push(0, 1 + (j + 1) % NA, 1 + j);
-      for (let i = 1; i < NR; i++) for (let j = 0; j < NA; j++) {
-        const a = 1 + (i - 1) * NA + j, b = 1 + (i - 1) * NA + (j + 1) % NA;
-        idx.push(a, b, a + NA, b, b + NA, a + NA);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-      const uv = []; for (let i = 0; i < pos.length; i += 3) uv.push(pos[i] / 0.5, pos[i + 2] / 0.5);
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      return g;
-    })();
-    const heap = msh(heapGeo, pileM); bob.add(heap);
-    const domeGeo = new THREE.PlaneGeometry(0.84, 0.5, 20, 12).rotateX(-Math.PI / 2).translate(0, 0, CZ);
-    { const p = domeGeo.attributes.position, uv = domeGeo.attributes.uv; for (let i = 0; i < p.count; i++) { p.setY(i, domeH(p.getX(i), p.getZ(i))); uv.setXY(i, p.getX(i) / 0.5 + 0.3, p.getZ(i) / 0.5); } domeGeo.computeVertexNormals(); }
-    const dome = msh(domeGeo, pileM); dome.position.y = FLOOR; bob.add(dome);
-    // ---- loose coins: on the heap ('g'), on the dome ('d'), lying flat on the grass ('f') and in little stacks ('s')
-    const coinL = [];
-    const near = (x, z, d) => coinL.some(c => (c.s === 'g' || c.s === 'd' || c.s === 'f') && (c.x - x) ** 2 + (c.z - z) ** 2 < d * d);
-    const nrmAt = (fn, x, z) => { const e = 0.03; return new THREE.Vector3(-(fn(x + e, z) - fn(x - e, z)) / (2 * e), 1, -(fn(x, z + e) - fn(x, z - e)) / (2 * e)).normalize(); };
-    const UP = new THREE.Vector3(0, 1, 0), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-    const coinQ = (n, tilt) => qa.setFromUnitVectors(UP, n).multiply(qb.setFromEuler(e.set(rh(-tilt, tilt), rh(0, 6.28), rh(-tilt, tilt)))).clone();
-    for (let t = 0, n = 0; t < 4000 && n < 115; t++) {
-      const a = rh(0, 6.2832), r = Math.sqrt(RH()) * 0.92, x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (inChest(x, z, 0.06)) continue;
-      const h = heapH(x, z);
-      if (h < 0.03 || near(x, z, 0.09)) continue;
-      const hn = h / 0.42;
-      coinL.push({ s: 'g', x, z, q: coinQ(nrmAt(heapH, x, z), 0.45), th: 0.04 + 0.9 * clamp01(0.65 * hn + 0.35 * RH()) }); n++;
-    }
-    for (let t = 0, n = 0; t < 3000 && n < 44; t++) {
-      const x = rh(-0.37, 0.37), z = CZ + rh(-0.2, 0.2);
-      if (near(x, z, 0.08)) continue;
-      coinL.push({ s: 'd', x, z, q: coinQ(nrmAt(domeH, x, z), 0.5), th: 0.3 + 0.66 * clamp01(0.5 * (domeH(x, z) - 0.3) / 0.18 + 0.5 * RH()) }); n++;
-    }
-    for (let i = 0; i < 9; i++) {                    // a little cascade of coins spilling over the front rim
-      const u = i / 8, x = 0.2 + 0.12 * Math.sin(i * 2.3) + 0.05 * u, y = 0.44 - u * 0.2;
-      coinL.push({ s: 'w', x, z: CZ + 0.3 + 0.02 * u, y, q: coinQ(new THREE.Vector3(0, 0.6, 1).normalize(), 0.5), th: 0.72 + 0.25 * (1 - u) });
-    }
-    for (let t = 0, n = 0; t < 2000 && n < 16; t++) {
-      const a = rh(0, 6.2832), r = rh(0.55, 0.97), x = Math.cos(a) * r, z = Math.sin(a) * r;
-      if (heapH(x, z) > 0.004 || inChest(x, z, 0.1) || z < CZ - 0.5 || near(x, z, 0.12)) continue;
-      coinL.push({ s: 'f', x, z, y: 0.011, q: coinQ(UP, 0.08), th: 0.02 + 0.22 * RH() }); n++;
-    }
-    [[0.8, 0.42, 6], [-0.84, 0.3, 4], [-0.26, 0.86, 3]].forEach(([x, z, n], k) => {
-      for (let i = 0; i < n; i++) coinL.push({ s: 's', x: x + rh(-0.008, 0.008), z: z + rh(-0.008, 0.008), y: 0.011 + i * 0.021, q: coinQ(UP, 0.05), th: 0.06 + (0.12 + 0.22 * k) * 0 + 0.55 * (i + 1) / n * (1 - 0.25 * k) });
-    });
-    const coinGeo = new THREE.CylinderGeometry(0.062, 0.062, 0.02, 18);
-    const coinIM = new THREE.InstancedMesh(coinGeo, coinM, coinL.length);
-    coinIM.castShadow = coinIM.receiveShadow = true; coinIM.frustumCulled = false;
-    const coinCols = ['#ffcc1a', '#ffc010', '#ffd630', '#f8b80c', '#ffdb44'].map(h => new THREE.Color(h));
-    coinL.forEach((c, i) => { coinIM.setColorAt(i, coinCols[(RH() * coinCols.length) | 0]); c.vis = 1; c.px = c.x; c.py = 0; c.pz = c.z; });
-    bob.add(coinIM);
-    // ---- gems, crown, goblet, gold bars
-    const gemGeo = (() => {
-      const a = new THREE.CylinderGeometry(0.48, 1, 0.42, 8, 1).translate(0, 0.21, 0).toNonIndexed();
-      const b = new THREE.ConeGeometry(1, 0.85, 8, 1).rotateX(Math.PI).translate(0, -0.425, 0).toNonIndexed();
-      const g = mergeGeometries([a, b]); g.computeVertexNormals(); return g;
-    })();
-    const gemMat = col => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.12, metalness: 0.15, clearcoat: 1, flatShading: true, envMap: envTex, envMapIntensity: 1.5, emissive: col, emissiveIntensity: 0.06 });
-    const gemMats = [];
-    const items = [];
-    const addItem = (o, x, z, s, th, surf, yo, rot, col) => { o.scale.setScalar(s); o.rotation.copy(rot); bob.add(o); items.push({ o, x, z, s, th, surf, yo, col, vis: 1, t: 1 }); };
-    const gem = (col, x, z, th, surf, rot) => { const m = gemMat(col); gemMats.push(m); const o = new THREE.Group(); o.add(msh(gemGeo, m)); addItem(o, x, z, 0.115, th, surf, 0.035, rot, col); };
-    gem(0x1238e8, 0.6, -0.04, 0.84, 'g', new THREE.Euler(0.4, 0.4, -0.3));       // sapphire (goes first)
-    gem(0x05a84c, 0.2, CZ + 0.05, 0.62, 'd', new THREE.Euler(0.45, -0.3, 0.2));     // emerald
-    gem(0xc8001e, -0.27, 0.42, 0.42, 'g', new THREE.Euler(0.5, 0.2, 0.15));        // ruby
-    addItem(propGroup(G.hoard_crown), -0.16, CZ + 0.03, 1.15, 0.24, 'd', -0.012, new THREE.Euler(0.3, 0.5, -0.22), 0xffd35a);
-    addItem(propGroup(G.hoard_goblet), -0.6, 0.5, 1.1, 0.12, 'g', -0.01, new THREE.Euler(0.06, 0.5, 0.1), 0xffd35a);
-    const bars = new THREE.Group();                  // three gold bars in a little pyramid (one merged mesh)
-    bars.add(msh(mergeGeometries([[0, 0, -0.055, 0], [0, 0, 0.055, 0], [0, 0.068, 0, 0.12]].map(([x, y, z, ry]) => G.hoard_bar.gold.clone().rotateY(ry).translate(x, y, z))), goldM));
-    addItem(bars, -0.7, 0.02, 1.15, 0.3, 'g', -0.01, new THREE.Euler(0, 0.55, 0.06), 0xffd35a);
-    // ---- glints: twinkling star sprites, a warm halo and a gentle golden light (night)
-    const starTex = canvasTex(64, 64, g => {
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,0.8)'); gr.addColorStop(0.15, 'rgba(255,255,255,0.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-      g.fillStyle = '#fff'; g.beginPath();
-      for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, b = a + Math.PI / 4; g.lineTo(32 + Math.cos(a) * 31, 32 + Math.sin(a) * 31); g.quadraticCurveTo(32 + Math.cos(b) * 4, 32 + Math.sin(b) * 4, 32 + Math.cos(a + Math.PI / 2) * 31, 32 + Math.sin(a + Math.PI / 2) * 31); }
-      g.fill();
-    });
-    const stars = Array.from({ length: PHONE ? 6 : 8 }, (_, i) => {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, color: 0xfff0b0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-      sp.scale.setScalar(0.001); sp.renderOrder = 5; bob.add(sp);
-      return { sp, t: -i * 0.3 - rh(0, 0.3), life: 0.8, s: 0.2, spin: 1 };
-    });
+    const bodies = [0, 1, 2, 3].map(i => build(CP['castle_' + i]));
+    const roofFL = [build(CP.roof_fl_0), build(CP.roof_fl_1)], roofFR = build(CP.roof_fr), roofK = build(CP.roof_k);
+    const flags = [0, 1, 2].map(i => build(CP['flag_' + i], roofK, CP['flag_' + i].pos.clone().sub(CP.roof_k.pos)));
+    const flag3 = build(CP.flag_3);
+    const brk1 = [0, 1, 2].map(i => build(CP['brk1_' + i], grp)), brk2 = [0, 1, 2, 3, 4].map(i => build(CP['brk2_' + i], grp));
+    for (const b of [...brk1, ...brk2]) b.visible = false;
+    const DOWN = CP.roof_fr_down, roofTilt = new THREE.Quaternion();
+    // night: the keep window glows and casts a little warm light (the one point light the hoard used to have)
+    const lightH = new THREE.PointLight(0xffb850, 0, 3.4, 1.6); lightH.position.set(0, 0.95, 0.15); grp.add(lightH);
     const haloH = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, color: 0xffc35a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
-    haloH.position.set(0, 0.45, 0.05); haloH.scale.set(3.2, 2.4, 1); grp.add(haloH);
-    const lightH = new THREE.PointLight(0xffb850, 0, 3.6, 1.6); lightH.position.set(0, 1.05, 0.4); grp.add(lightH);
+    haloH.position.set(0, 0.92, 0.05); haloH.scale.setScalar(0.9); grp.add(haloH);
+
+    // ---- debris: instanced stones, roof tiles and planks with simple physics (they keep their spin when they land)
+    function makeChunks(P, mat, n) {
+      const im = new THREE.InstancedMesh(boxUV(mergeGeometries([P.body, P.gloss].filter(Boolean)), 0.5), mat, n);
+      im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false; im.visible = false;
+      for (let i = 0; i < n; i++) { m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); }
+      root.add(im);
+      const st = Array.from({ length: n }, () => ({ t: 9, life: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: 1 }));
+      let next = 0, live = false;
+      const dq = new THREE.Quaternion(), ax = new THREE.Vector3();
+      return {
+        im,
+        emit(x, y, z, vx, vy, vz, s = 1, life = r2(1.4, 2.0)) {
+          const c = st[next]; next = (next + 1) % n;
+          c.t = 0; c.life = life; c.s = s; c.p.set(x, y, z); c.v.set(vx, vy, vz);
+          c.q.setFromEuler(e.set(r2(0, 6), r2(0, 6), r2(0, 6))); c.w.set(r2(-12, 12), r2(-12, 12), r2(-12, 12));
+          live = true; im.visible = true;
+        },
+        update(dt) {
+          if (!live) return;
+          let any = false;
+          for (let i = 0; i < n; i++) {
+            const c = st[i];
+            if (c.t > c.life) { if (c.t < 90) { c.t = 99; m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); any = true; } continue; }
+            any = true; c.t += dt; c.v.y -= 12 * dt;
+            c.p.addScaledVector(c.v, dt);
+            const rest = 0.03 * c.s;
+            if (c.p.y < rest) { c.p.y = rest; c.v.y *= -0.3; c.v.x *= 0.55; c.v.z *= 0.55; c.w.multiplyScalar(0.5); }
+            const wl = c.w.length();
+            if (wl > 1e-3) { dq.setFromAxisAngle(ax.copy(c.w).divideScalar(wl), wl * dt); c.q.premultiply(dq); }
+            const u = c.t / c.life, k = c.s * (u < 0.75 ? 1 : Math.max(0, 1 - (u - 0.75) / 0.25));
+            m4.compose(c.p, c.q, sv.set(k, k, k)); im.setMatrixAt(i, m4);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          live = any; im.visible = any;
+        },
+      };
+    }
+    const stones = makeChunks(CP.chunk_stone, clay, PHONE ? 36 : 56), tiles = makeChunks(CP.chunk_tile, glossM, 20), planks = makeChunks(CP.chunk_plank, clay, 10);
+
+    // ---- tumbling pieces: a broken-off group flies with spin, bounces, then shrinks away (life) or stays (life = 0)
+    const tumblers = [];
+    const tw = new THREE.Vector3(), tq = new THREE.Quaternion();
+    function tumble(o, vx, vy, vz, spin, life = 2.2, rest = 0.05) {
+      o.visible = true;
+      const wp = o.getWorldPosition(new THREE.Vector3()), wq = o.getWorldQuaternion(new THREE.Quaternion());
+      grp.attach(o);                                                  // keep its pose, fly in castle space
+      o.position.copy(grp.worldToLocal(wp)); o.quaternion.copy(grp.quaternion.clone().invert().multiply(wq));
+      tumblers.push({ o, v: new THREE.Vector3(vx, vy, vz), w: new THREE.Vector3(r2(-1, 1), r2(-1, 1), r2(-1, 1)).normalize().multiplyScalar(spin), t: 0, life, rest, s0: o.scale.x });
+    }
+    function updateTumblers(dt) {
+      for (let i = tumblers.length - 1; i >= 0; i--) {
+        const b = tumblers[i]; b.t += dt;
+        b.v.y -= 11 * dt; b.o.position.addScaledVector(b.v, dt);
+        if (b.o.position.y < b.rest) {
+          if (b.v.y < -1.5) puffRing(grp.position.x + b.o.position.x, grp.position.z + b.o.position.z, 0.25, 4, null, 0.04);
+          b.o.position.y = b.rest; b.v.y *= -0.28; b.v.x *= 0.5; b.v.z *= 0.5; b.w.multiplyScalar(0.45);
+        }
+        const wl = b.w.length();
+        if (wl > 1e-3) { tq.setFromAxisAngle(tw.copy(b.w).divideScalar(wl), wl * dt); b.o.quaternion.premultiply(tq); }
+        if (b.life > 0 && b.t > b.life) {
+          const k = Math.max(0, 1 - (b.t - b.life) / 0.35);
+          b.o.scale.setScalar(b.s0 * k + 1e-4);
+          if (k <= 0) { b.o.visible = false; tumblers.splice(i, 1); }
+        }
+      }
+    }
+    function restore(o, parent) {                                     // put a piece back where Blender had it
+      parent.add(o); o.position.copy(o.userData.home.p); o.quaternion.copy(o.userData.home.q); o.scale.setScalar(1);
+    }
+
     // ---- state
-    let K = 1, Kt = 1, dirty = true, sq = 0, sqv = 0, hopT = 9, lidA = 0, lidV = 0, flash = 0;
-    const kgOf = k => Math.pow(k, 0.75);
-    const surfY = (it, kg, kd) => it.surf === 'd' ? FLOOR + domeH(it.x, it.z) * kd : heapH(it.x, it.z) * kg;
-    const topLocal = out => {
-      const kg = kgOf(K), yd = FLOOR + (K > 0.01 ? domeH(0, CZ) * K : 0.005), yh = heapH(0, 0.3) * kg;
-      return yh > yd ? out.set(0, yh + 0.02, 0.3 * (0.5 + 0.5 * kg)) : out.set(0, yd + 0.02, CZ);
-    };
-    const pickGlint = st => {                        // a random visible coin or item for a star to sit on
-      for (let k = 0; k < 8; k++) {
-        if (RH() < 0.25 && items.length) { const it = items[(RH() * items.length) | 0]; if (it.vis) { st.sp.position.set(it.o.position.x, it.o.position.y + 0.06, it.o.position.z + 0.04); return true; } continue; }
-        const c = coinL[(RH() * coinL.length) | 0];
-        if (c.vis > 0.5) { st.sp.position.set(c.px, c.py + 0.035, c.pz + 0.035); return true; }
+    let level = 0, sq = 0, sqv = 0, shT = 9, shK = 0, flagK = 0, fall = null, col = null, smokeT = 0;
+    const lp = new THREE.Vector3();
+    const at = (x, y, z) => lp.set(x, y, z).applyMatrix4(pivot.matrixWorld);
+    function configure() {
+      const L = level;
+      bodies.forEach((b, i) => { b.visible = i === L; b.position.set(0, 0, 0); b.scale.set(1, 1, 1); });
+      restore(roofFL[0], pivot); restore(roofFL[1], pivot); restore(roofK, pivot); restore(roofFR, pivot);
+      roofFL[0].visible = L === 0; roofFL[1].visible = L === 1 || L === 2; roofK.visible = L < 3; roofFR.visible = L < 3;
+      if (L >= 2) {                                                   // a crooked keep roof, the front-right roof lies in front
+        roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.05, 0, -0.1)));
+        roofFL[1].quaternion.multiply(roofTilt.setFromEuler(e.set(0.07, 0, 0.06)));
+        roofFR.position.copy(DOWN.pos); roofFR.quaternion.copy(DOWN.quat);
       }
-      return false;
-    };
-    const burstAt = (x, y, z, n, cols, sp = 1.4) => {
-      for (let i = 0; i < n; i++) sparks.emit({ x: x + r2(-0.08, 0.08), y, z: z + r2(-0.08, 0.08), vx: r2(-sp, sp), vy: r2(1.2, 3.2), vz: r2(-sp, sp), g: 3.5, drag: 1.8, life: r2(0.45, 0.85), s0: r2(0.12, 0.2), s1: 0.02, col: cols[i % cols.length] });
-    };
-    const GOLDSP = [0xffd35a, 0xfff4c0, 0xffb830];
-    function layout() {
-      const kg = kgOf(K), kd = K, sxz = 0.5 + 0.5 * kg;            // the heap sinks and pulls in toward the chest
-      heap.visible = kg > 0.01; heap.scale.set(sxz, Math.max(0.01, kg), sxz);
-      { const [ax, az, as] = aoList[aoHoard], k = as * (0.6 + 0.4 * kg); m4.compose(pv.set(ax, 0.004, az), q.identity(), sv.set(k, 1, k * 0.85)); aoMesh.setMatrixAt(aoHoard, m4); aoMesh.instanceMatrix.needsUpdate = true; }
-      dome.visible = kd > 0.01; dome.scale.y = Math.max(0.01, kd);
-      coinL.forEach((c, i) => {
-        const v = clamp01((K - c.th) / 0.06);
-        c.vis = v;
-        c.px = c.s === 'g' ? c.x * sxz : c.x; c.pz = c.s === 'g' ? c.z * sxz : c.z;
-        c.py = c.s === 'g' ? heapH(c.x, c.z) * kg + 0.004 : c.s === 'd' ? FLOOR + domeH(c.x, c.z) * kd + 0.004 : c.s === 'w' ? Math.max(c.y, heapH(c.x, c.z) * kg) : c.y;
-        const k = v <= 0 ? 0 : smooth(0, 1, v) * (1 + 0.25 * Math.sin(v * Math.PI));
-        m4.compose(pv.set(c.px, c.py, c.pz), c.q, sv.set(k, k, k)); coinIM.setMatrixAt(i, m4);
-      });
-      coinIM.instanceMatrix.needsUpdate = true;
-      for (const it of items) {
-        const want = K > it.th ? 1 : 0;
-        if (want !== it.vis) {
-          it.vis = want; it.t = 0;
-          const wp = it.o.position;
-          burstAt(grp.position.x + wp.x, wp.y + 0.1, grp.position.z + wp.z, want ? 8 : 14, [it.col, 0xffffff, 0xfff0a0], want ? 0.8 : 1.3);
-        }
-        const f = it.surf === 'g' ? sxz : 1;
-        it.o.position.set(it.x * f, surfY(it, kg, kd) + it.yo, it.z * f);
+      flags.forEach((f, i) => { f.visible = i === Math.min(L, 2); });
+      flag3.visible = L === 3; flag3.scale.setScalar(1);
+      for (const b of [...brk1, ...brk2]) b.visible = false;
+      m4.compose(pv.set(aoList[aoHoard][0], 0.004, aoList[aoHoard][1]), q.identity(), sv.set(aoList[aoHoard][2] * (L === 3 ? 1.05 : 1), 1, aoList[aoHoard][2] * 0.85));
+      aoMesh.setMatrixAt(aoHoard, m4); aoMesh.instanceMatrix.needsUpdate = true;
+    }
+    function stopAnims() {
+      for (const b of tumblers) b.o.visible = false;
+      tumblers.length = 0; fall = null; col = null;
+      for (const b of [...brk1, ...brk2]) restore(b, grp);
+    }
+    // a burst of stones (and tiles) from a point on the castle (castle-local coordinates, x/z outward bias)
+    function debris(x, y, z, n, sp = 1, tilesToo = 0) {
+      pivot.updateMatrixWorld();
+      for (let i = 0; i < n; i++) {
+        const a = Math.atan2(z - 0.0, x) + r2(-0.9, 0.9), v = r2(1, 2.6) * sp, wpos = at(x + r2(-0.06, 0.06), y + r2(-0.05, 0.05), z + r2(-0.04, 0.04));
+        const set = i < tilesToo ? tiles : stones;
+        set.emit(wpos.x, wpos.y, wpos.z, Math.cos(a) * v, r2(1.8, 3.8) * Math.sqrt(sp), Math.sin(a) * v, r2(0.6, 1.15));
       }
     }
-    function jiggle(k) { sqv += 3.2 * k; lidV += 2.2 * k; }
+    function dustAt(x, y, z, n, r = 0.3, col = null) {
+      pivot.updateMatrixWorld(); const w = at(x, y, z);
+      for (let i = 0; i < n; i++) {
+        const a = r2(0, 6.283), sp = r2(0.4, 1.4);
+        dust.emit({ x: w.x + Math.cos(a) * r * 0.4, y: w.y + r2(-0.05, 0.1), z: w.z + Math.sin(a) * r * 0.4, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp, vy: r2(0.3, 1.2), drag: 2.5, g: -0.3,
+          life: r2(0.7, 1.1), s0: r2(0.14, 0.22), s1: r2(0.4, 0.6), col: col ?? [0xe9dfcc, 0xd8cbb3, 0xf3ecdc][i % 3], a: 0.85 });
+      }
+    }
+    // shake + squash + a few stones off the walls; fx/fz (world) = where the blow came from (debris flies off that side)
+    function hit(power = 1, fx, fz) {
+      const pw = Math.max(0.3, Math.min(2.5, +power || 1));
+      sqv += 3.2 * pw; shT = 0; shK = pw; flagK = Math.min(2, flagK + 1.2 * pw);
+      let a = r2(-2.4, -0.7);                                         // default: the front half
+      if (fx !== undefined && fz !== undefined) a = Math.atan2(fz - HOARD.z, fx - HOARD.x);
+      const x = Math.cos(a) * 0.55, z = Math.sin(a) * 0.45;
+      debris(x, r2(0.3, 0.6), z, Math.round(3 + 2.5 * pw), 0.9);
+      dustAt(x, 0.35, z, Math.round(4 + 3 * pw), 0.3);
+      for (let i = 0; i < 6; i++) { const w = at(x, 0.4, z); sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-1.6, 1.6), vy: r2(1, 2.5), vz: r2(-1.6, 1.6), g: 4, drag: 2, life: 0.35, s0: 0.14, s1: 0.02, col: 0xfff2c0 }); }
+      puffRing(grp.position.x, grp.position.z, 0.95, Math.round(6 + 4 * pw), null, 0.05);
+    }
+    function breakTo(L) {
+      pivot.updateMatrixWorld();
+      if (L === 1) {
+        brk1.forEach((b, i) => { restore(b, grp); tumble(b, (i === 1 ? 1 : -1) * r2(0.4, 0.9), r2(2.6, 3.4), r2(1.3, 2.0), r2(6, 10), 2.4, 0.055); });
+        dustAt(-0.29, 0.62, 0.32, 6, 0.2); dustAt(0.29, 0.62, 0.32, 6, 0.2); dustAt(-0.5, 1.15, 0.45, 4, 0.15, 0xf0b89a);
+        debris(0, 0.6, 0.35, 6, 1, 2);
+        hit(1.4);
+      } else if (L === 2) {
+        brk2.forEach((b, i) => { restore(b, grp); tumble(b, r2(-0.6, 0.6), r2(1.6, 2.6), r2(1.8, 2.8), r2(5, 9), 2.6, i < 3 ? 0.03 : 0.05); });
+        fall = { t: 0, p0: roofFR.position.clone(), q0: roofFR.quaternion.clone(), landed: false };
+        dustAt(0, 0.25, 0.4, 10, 0.3); dustAt(-0.3, 0.45, 0.35, 10, 0.3); dustAt(0.62, 0.7, 0.32, 8, 0.25);
+        debris(-0.3, 0.45, 0.35, 10, 1.1); debris(0.62, 0.75, 0.32, 6, 0.9, 3);
+        for (let i = 0; i < 3; i++) { const w = at(0, 0.2, 0.36); planks.emit(w.x, w.y, w.z, r2(-1, 1), r2(1.5, 3), r2(1.5, 2.6), 1); }
+        hit(1.8);
+      }
+      configure();
+      if (L === 2 && fall) { roofFR.position.copy(fall.p0); roofFR.quaternion.copy(fall.q0); }   // it falls from up there
+    }
+    function setDamage(L, animate = true) {
+      L = Math.max(0, Math.min(3, Math.round(+L || 0)));
+      if (L === level && !col) return;
+      if (L === 3 && animate) { collapse(); return; }
+      if (!animate || L < level) { stopAnims(); level = L; configure(); return; }
+      if (col) { stopAnims(); }
+      while (level < L) { level++; breakTo(level); }
+    }
+    function collapse() {
+      if (col || level === 3) return;
+      stopAnims();
+      const from = level;
+      col = { t: 0, from, swapped: false };
+      configure();
+      pivot.updateMatrixWorld();
+      // the roofs (and the flag on the keep) tumble off outward
+      const out = [[roofK, 0, 0.4, 0], [from === 0 ? roofFL[0] : roofFL[1], -1, 0.2, 0.4]];
+      if (from < 2) out.push([roofFR, 1, 0.2, 0.4]);
+      for (const [o, sx, , sz] of out) tumble(o, sx * r2(0.9, 1.4) + r2(-0.3, 0.3), r2(2.6, 3.6), 0.9 + sz + r2(0, 0.5), r2(4, 7), 1.5, 0.12);
+      hit(2.2);
+      sqv += 4;
+    }
+    function updateCollapse(dt) {
+      const c = col; c.t += dt; const t = c.t;
+      const cur = bodies[c.from], rub = bodies[3];
+      const u = smooth(0.12, 1.0, t);
+      cur.position.set(Math.sin(t * 57) * 0.035 * (1 - u), -1.25 * u * u, Math.cos(t * 43) * 0.02 * (1 - u));
+      cur.scale.set(1 + 0.12 * u, Math.max(0.05, 1 - 0.5 * u), 1 + 0.12 * u);
+      if (t > 0.3) {
+        rub.visible = true;
+        const k = easeBack((t - 0.3) / 0.65);
+        rub.scale.set(1.12 - 0.12 * clamp01((t - 0.3) / 0.65), Math.max(0.01, k), 1.12 - 0.12 * clamp01((t - 0.3) / 0.65));
+        rub.position.y = -0.25 * (1 - clamp01((t - 0.3) / 0.5));
+      } else rub.visible = false;
+      if (t > 0.95) { flag3.visible = true; flag3.scale.setScalar(Math.max(0.001, easeBack((t - 0.95) / 0.35))); if (!c.flagged) { c.flagged = true; flagK = 2; } } else flag3.visible = false;
+      // continuous debris and dust while it goes down; three big dust waves
+      if (t < 0.95 && Math.random() < dt * 30) debris(r2(-0.7, 0.7), r2(0.2, 0.9) * (1 - u), r2(-0.2, 0.5), 1, 1.2, Math.random() < 0.3 ? 1 : 0);
+      for (const [tt, n, r] of [[0.05, 10, 0.8], [0.35, 18, 1.1], [0.7, 18, 1.3], [1.05, 12, 1.2]]) {
+        if (t - dt < tt && t >= tt) {
+          for (let i = 0; i < n; i++) {
+            const a = i / n * 6.283 + r2(-0.2, 0.2), sp = r2(0.8, 2.0) * r;
+            dust.emit({ x: grp.position.x + Math.cos(a) * r * 0.6, y: r2(0.05, 0.6), z: grp.position.z + Math.sin(a) * r * 0.5, vx: Math.cos(a) * sp, vz: Math.sin(a) * sp * 0.8, vy: r2(0.5, 1.8), drag: 2.2, g: -0.35,
+              life: r2(1.0, 1.6), s0: r2(0.25, 0.4), s1: r2(0.7, 1.05), col: [0xe9dfcc, 0xd8cbb3, 0xcfc2ab, 0xf3ecdc][i % 4], a: 0.85 });
+          }
+          sqv += 2; shT = 0; shK = 1.2;
+        }
+      }
+      if (t > 1.25) {
+        level = 3; col = null; cur.visible = false; cur.position.set(0, 0, 0); cur.scale.set(1, 1, 1);
+        rub.position.set(0, 0, 0); rub.scale.set(1, 1, 1); flag3.scale.setScalar(1);
+      }
+    }
+    function updateFall(dt) {
+      const f = fall; f.t += dt;
+      const D = 0.75, u = clamp01(f.t / D);
+      if (!f.landed) {
+        const e2 = u * u * (1.6 - 0.6 * u);                           // accelerate toward the ground
+        const ctrl = tw.copy(f.p0).lerp(DOWN.pos, 0.35); ctrl.y = f.p0.y + 0.35;
+        const a = (1 - e2) * (1 - e2), b = 2 * (1 - e2) * e2, c = e2 * e2;
+        roofFR.position.set(a * f.p0.x + b * ctrl.x + c * DOWN.pos.x, a * f.p0.y + b * ctrl.y + c * DOWN.pos.y, a * f.p0.z + b * ctrl.z + c * DOWN.pos.z);
+        roofFR.quaternion.slerpQuaternions(f.q0, DOWN.quat, smooth(0, 1, Math.min(1, u * 1.15)));
+        if (u >= 1) {
+          f.landed = true; f.t = 0;
+          const w = grp.localToWorld(tw.copy(DOWN.pos));
+          puffRing(w.x, w.z, 0.5, 12, null, 0.05);
+          for (let i = 0; i < 6; i++) tiles.emit(w.x + r2(-0.15, 0.15), 0.15, w.z + r2(-0.15, 0.15), r2(-1.5, 1.5), r2(1.5, 3), r2(-0.5, 1.8), r2(0.7, 1.1));
+          sqv += 1.5;
+        }
+      } else {
+        const k = Math.exp(-f.t * 7) * Math.abs(Math.sin(f.t * 18));
+        roofFR.position.copy(DOWN.pos); roofFR.position.y += 0.07 * k;
+        if (f.t > 0.6) { roofFR.position.copy(DOWN.pos); fall = null; }
+      }
+    }
+    const v3 = new THREE.Vector3();
     function update(dt) {
-      if (Math.abs(Kt - K) > 1e-4) { K += (Kt - K) * Math.min(1, dt * 5); if (Math.abs(Kt - K) < 0.003) K = Kt; dirty = true; }
-      if (dirty) { layout(); dirty = false; }
-      // squash spring, happy hop, lid flap
-      if (hopT < 0.34) {
-        hopT += dt;
-        if (hopT >= 0.34) {                          // landing: squash, lid flap, a soft ring of puffs around the pile
-          sqv += 5.5; lidV += 7;
-          for (let i = 0; i < 10; i++) { const a = i / 10 * 6.283 + r2(-0.2, 0.2); dust.emit({ x: grp.position.x + Math.cos(a) * 0.95, y: 0.06, z: grp.position.z + Math.sin(a) * 0.9, vx: Math.cos(a) * r2(1, 1.8), vz: Math.sin(a) * r2(1, 1.8), vy: r2(0.2, 0.7), drag: 3.5, g: -0.3, life: r2(0.5, 0.8), s0: 0.12, s1: r2(0.26, 0.36), col: 0xfff0c8, a: 0.7 }); }
+      if (col) updateCollapse(dt);
+      if (fall) updateFall(dt);
+      updateTumblers(dt);
+      stones.update(dt); tiles.update(dt); planks.update(dt);
+      // squash spring and shake
+      sqv += (-sq * 240 - sqv * 9) * dt; sq += sqv * dt;
+      const s = Math.max(-0.22, Math.min(0.25, sq));
+      pivot.scale.set(1 + 0.45 * s, 1 - s, 1 + 0.45 * s);
+      if (shT < 0.6) {
+        shT += dt; const k = Math.exp(-shT * 9) * shK;
+        pivot.position.set(Math.sin(shT * 62) * 0.04 * k, 0, Math.cos(shT * 47) * 0.015 * k);
+        pivot.rotation.z = Math.sin(shT * 51) * 0.025 * k;
+      } else { pivot.position.set(0, 0, 0); pivot.rotation.z = 0; }
+      // flag flutter: a travelling wave along the cloth, stronger for a moment after stomps and hits
+      flagK = Math.max(0, flagK - dt * 1.2);
+      for (const c of cloths) {
+        if (!c.g.visible || !c.g.parent?.visible) continue;
+        const p = c.geo.attributes.position, a = p.array, amp = 0.012 + 0.03 * Math.min(1.5, flagK);
+        for (let i = 0; i < p.count; i++) {
+          const x = c.rest[i * 3], y = c.rest[i * 3 + 1], d = Math.hypot(x - c.ax, y - c.ay);
+          a[i * 3 + 2] = c.rest[i * 3 + 2] + Math.sin(T * (7 + 5 * Math.min(1, flagK)) - d * 24) * amp * Math.min(1, d / 0.12);
+          a[i * 3 + 1] = y + Math.sin(T * 5.3 - d * 17) * amp * 0.25 * Math.min(1, d / 0.12);
         }
+        p.needsUpdate = true;
       }
-      const hop = hopT < 0.34 ? Math.sin(Math.PI * hopT / 0.34) * 0.2 : 0;
-      sqv += (-sq * 240 - sqv * 8.5) * dt; sq += sqv * dt;
-      const s = Math.max(-0.3, Math.min(0.35, sq + 0.008 * Math.sin(T * 2.3)));
-      bob.position.y = hop;
-      bob.scale.set(1 + 0.55 * s, 1 - s, 1 + 0.55 * s);
-      lidV += (-lidA * 170 - lidV * 9) * dt; lidA += lidV * dt;
-      lid.rotation.x = LID_OPEN + Math.max(-0.25, Math.min(0.9, lidA)) + 0.025 * Math.sin(T * 1.7);
-      // items pop in / out
-      for (const it of items) {
-        if (it.t > 0.6) continue;
-        it.t += dt;
-        const u = it.t, k = it.vis ? easeBack(u / 0.4) : (u < 0.08 ? 1 + u / 0.08 * 0.35 : Math.max(0, 1.35 * (1 - (u - 0.08) / 0.17)));
-        it.o.scale.setScalar(it.s * Math.max(0.0001, k));
-        it.o.visible = k > 0.001;
-      }
-      // glow: day = a faint warm sheen, night = a soft golden glow and light
-      flash = Math.max(0, flash - dt * 1.6);
-      const gk = glowK, envK = clamp01(lit.env / 0.3);
-      for (const m of golds) { m.emissiveIntensity = 0.04 + 0.2 * gk + 0.6 * flash; m.envMapIntensity = 0.35 + 0.65 * envK; }
-      for (const m of gemMats) { m.emissiveIntensity = 0.06 + 0.5 * gk + 0.6 * flash; m.envMapIntensity = 0.5 + 1.0 * envK; }
-      const fill = 0.25 + 0.75 * kgOf(K);
-      haloH.material.opacity = (0.04 + 0.32 * gk) * fill * (0.9 + 0.1 * Math.sin(T * 2.1)) + 0.35 * flash;
-      lightH.intensity = (2.0 * gk * fill) * (0.92 + 0.08 * Math.sin(T * 2.7)) + 2.5 * flash;
-      // twinkling stars
-      for (const st of stars) {
-        st.t += dt;
-        if (st.t >= st.life) {
-          if (K < 0.02 || !pickGlint(st)) { st.t = -0.5; st.sp.scale.setScalar(0.001); continue; }
-          st.t = -rh(0.05, 1.1) * (1.4 - gk * 0.6); st.life = rh(0.55, 0.95); st.s = rh(0.16, 0.28); st.spin = rh(-1.5, 1.5);
+      // night glow from the keep window (only while it is still lit), smoke and embers when badly hurt
+      const lit1 = level < 2 && !col;
+      winM.emissiveIntensity = 0.7 + 1.9 * glowK;
+      lightH.intensity = lit1 ? 1.8 * glowK * (0.92 + 0.08 * Math.sin(T * 2.7)) : 0;
+      haloH.material.opacity = lit1 ? 0.75 * glowK : 0;
+      if (level === 2 && !col) {
+        smokeT += dt;
+        pivot.updateMatrixWorld();
+        if (Math.random() < dt * 5) {
+          const src = Math.random() < 0.6 ? at(0.62 + r2(-0.08, 0.08), 0.62, 0.32 + r2(-0.08, 0.08)) : at(-0.3 + r2(-0.08, 0.08), 0.32, 0.36);
+          dust.emit({ x: src.x, y: src.y, z: src.z, vx: r2(0.05, 0.22), vy: r2(0.45, 0.8), vz: r2(-0.08, 0.08), drag: 0.6, g: -0.18,
+            life: r2(1.8, 2.6), s0: r2(0.12, 0.18), s1: r2(0.55, 0.8), col: [0x8a8590, 0x6f6a75, 0x9c96a0][(Math.random() * 3) | 0], a: 0.5 });
         }
-        if (st.t < 0) { st.sp.scale.setScalar(0.001); continue; }
-        const u = st.t / st.life, k = Math.sin(Math.PI * u) ** 2 * st.s * (1 + 0.4 * flash);
-        st.sp.scale.setScalar(k + 0.001); st.sp.material.rotation = st.spin * u + 0.3;
-        st.sp.material.opacity = 0.75 + 0.25 * gk;
+        if (Math.random() < dt * 2.5) { const w = at(0.62 + r2(-0.1, 0.1), 0.6, 0.32); sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-0.2, 0.2), vy: r2(0.5, 1.1), vz: r2(-0.2, 0.2), drag: 1, life: r2(0.6, 1), s0: r2(0.08, 0.13), s1: 0.01, col: 0xff8a30 }); }
       }
     }
-    const tv = new THREE.Vector3();
+    configure();
     return {
       x: HOARD.x, z: HOARD.z, r: HOARD.r, root: grp,
-      // k 0..1: how full the hoard is (animated; coins and gems pop away from the top down, the chest stays)
-      setAmount(k) { Kt = clamp01(+k || 0); },
-      get amount() { return Kt; },
-      // world position of the top of the pile (no effects)
-      top() { grp.updateMatrixWorld(); return grp.localToWorld(topLocal(new THREE.Vector3())); },
-      // an enemy grabs loot: the pile jiggles, a coin flips out with a sparkle burst; returns the top of the pile (world)
-      take() {
-        sqv += 4.5; lidV += 3.5;
-        grp.updateMatrixWorld();
-        const wp = grp.localToWorld(topLocal(new THREE.Vector3()));
-        if (K > 0.01) {
-          const a = r2(-2.2, 2.2), sp = r2(0.5, 1.0);
-          coins.emit({ x: wp.x, y: wp.y + 0.04, z: wp.z, vx: Math.sin(a) * sp, vz: Math.abs(Math.cos(a)) * sp * 0.8 + 0.25, vy: r2(3.6, 4.6), life: r2(1.0, 1.3), spin: r2(-16, 16), flat: 1 });
-          burstAt(wp.x, wp.y + 0.05, wp.z, 12, GOLDSP, 1.1);
-          flash = Math.max(flash, 0.35);
-        } else puffRing(wp.x, wp.z, 0.3, 5, 0xe8d6b0, wp.y);
-        return wp;
-      },
-      // loot comes back: a happy hop, lid flap and a sparkle burst
-      give() {
-        hopT = 0; sqv -= 3.5; lidV -= 4; flash = 1;
-        const wp = grp.localToWorld(topLocal(tv.set(0, 0, 0)));
-        for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283; sparks.emit({ x: wp.x + Math.cos(a) * 0.3, y: wp.y + 0.1, z: wp.z + Math.sin(a) * 0.3, vx: Math.cos(a) * r2(1.4, 2.4), vy: r2(1.5, 3.5), vz: Math.sin(a) * r2(1.4, 2.4), g: 3, drag: 1.6, life: r2(0.6, 1.1), s0: r2(0.15, 0.26), s1: 0.02, col: [0xffd35a, 0xffffff, 0xfff0a0, 0xffb0d0][i % 4] }); }
-        for (const st of stars) st.t = st.life;            // every star re-twinkles right away
-      },
-      jiggle, update,
+      get level() { return col ? 3 : level; },
+      setDamage, hit, collapse,
+      reset() { stopAnims(); level = 0; sq = sqv = 0; shT = 9; configure(); },
+      // world position above the castle (for floaters, hearts lost, etc.)
+      top() { grp.updateMatrixWorld(); const lv = col ? 3 : level; return grp.localToWorld(new THREE.Vector3(0, lv >= 3 ? 0.95 : lv === 2 ? 1.85 : 2.1, 0.25)); },
+      nudge(k) { flagK = Math.min(2, flagK + k * 1.5); sqv += 0.6 * k; },     // nearby stomps: the flag flutters, a tiny wobble
+      update, meshes: [stones.im, tiles.im, planks.im],
     };
   })();
 
-  // ---- garden upgrades (v5: they guard the treasure hoard)
+  // ---- garden upgrades (v7: they guard the castle)
   // Fence pickets on an arc of radius 2.1 and the thorn hedge on an arc of 1.6 around HOARD, over the back and both sides
   // (angle a = 0 is straight behind the hoard, -z; +-2.57 rad reaches round to the front, which stays open as a gate).
   const FENCE_R = 2.1, HEDGE_R = 1.6, ARC = 2.57, NSLOT = 13;
@@ -1834,7 +1871,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   function sprinklerBurst() { if (!upg.sprinkler) return; sprayT = 0; for (const a of [0, -1.6, 1.6, Math.PI]) impact(HOARD.x + Math.sin(a) * 1.9, HOARD.z - Math.cos(a) * 1.9, 1.1, 0.5); }
 
   // ---- extra lanterns (no point lights: emissive + halo only)
-  const extraLanterns = [[7.35, 3.25], [-7.4, -4.3], [-1.78, 5.56], [1.8, 5.58]];      // v5: two lanterns light the way to the hoard
+  const extraLanterns = [[7.35, 3.25], [-7.4, -4.3], [-1.78, 5.56], [1.8, 5.58]];      // v5: two lanterns light the way to the castle
   {
     const parts = [], glows = [];
     for (const [x, z] of extraLanterns) { parts.push(boxUV(placed(G.lantern.body, x, z, { s: 0.85 }), 0.9)); glows.push(placed(G.lantern.glow, x, z, { s: 0.85 })); }
@@ -2203,7 +2240,7 @@ if (aWing > 0.5) { float fa = -0.35 + 1.25 * (0.5 + 0.5 * sin(uTime * aPh.x + aP
   const warmGroup = new THREE.Group(); warmGroup.position.y = -3; warmGroup.scale.setScalar(0.01);
   for (const m of [goldMat, holeMat, craterMat, lavaMat, waterMat, coinMat, vcGlowMat, skullMat, markMat]) warmGroup.add(new THREE.Mesh(PG.hand, m));
   root.add(warmGroup);
-  const warmList = [dust.pts, sparks.pts, drops.im, lavaBits.im, coins.im, crackMesh, shardMesh, fence.im, hedge.im, scareU.m, sprinkU.m];
+  const warmList = [dust.pts, sparks.pts, drops.im, lavaBits.im, coins.im, crackMesh, shardMesh, fence.im, hedge.im, scareU.m, sprinkU.m, ...home.meshes];
   let warm = 2;
 
   // ---- runtime state
@@ -2343,7 +2380,7 @@ void main() {
     const pw = Math.min(1.6, Math.max(0.35, power));
     V.uImp.value[impIdx].set(x, z, r, T); V.uPow.value[impIdx] = pw;
     impIdx = (impIdx + 1) % 4;
-    { const d = Math.hypot(x - HOARD.x, z - HOARD.z); if (d < r + 2.2) hoard.jiggle(pw * 0.7 * (1 - d / (r + 2.2))); }   // v5: the coins rattle
+    { const d = Math.hypot(x - HOARD.x, z - HOARD.z); if (d < r + 2.2) home.nudge(pw * 0.7 * (1 - d / (r + 2.2))); }   // v7: the castle flag flutters
     for (let i = 0; i < nShown; i++) {               // nearby tombstones wobble a little
       const g = graves[i], d = Math.hypot(g.stone.x - x, g.stone.z - z);
       if (d < r * 2.6 + 0.5 && g._pop < 0) shakeGrave(g, 0.45 * pw * (1 - d / (r * 2.6 + 0.5)));
@@ -2363,7 +2400,7 @@ void main() {
     V.uTime.value = T;
     renderer.getDrawingBufferSize(dbs);
     ffU.uScale.value = ptScale.value = dbs.y / (2 * Math.tan(THREE.MathUtils.degToRad(15)));
-    updateCracks(dt); updateCraters(dt); updateHoles(dt); updateProps(dt); updateUpgrades(dt); hoard.update(dt);
+    updateCracks(dt); updateCraters(dt); updateHoles(dt); updateProps(dt); updateUpgrades(dt); home.update(dt);
     updateSky(dt); updateCritters(); update6(dt);
     dust.update(dt); sparks.update(dt); drops.update(dt); lavaBits.update(dt); coins.update(dt);
     if (warm > 0) { if (--warm === 0) root.remove(warmGroup); else for (const o of warmList) o.visible = true; }
@@ -2428,8 +2465,10 @@ void main() {
     crack, crater, hole, spawnProp, resetGround,
     setUpgrades, sprinklerBurst,
     gnome: () => gnomeH,
-    // v5: the treasure hoard { x, z, r, setAmount(k), take() -> Vector3, give(), top() -> Vector3, amount, root }
-    hoard: { x: hoard.x, z: hoard.z, r: hoard.r, root: hoard.root, setAmount: hoard.setAmount, take: hoard.take, give: hoard.give, top: hoard.top, get amount() { return hoard.amount; } },
+    // v7: the castle with 3 lives { x, z, r, root, level, setDamage(0..3, animate = true), hit(power = 1, fromX, fromZ), collapse(), reset(), top() -> Vector3 }
+    home: { x: home.x, z: home.z, r: home.r, root: home.root, get level() { return home.level; }, setDamage: home.setDamage, hit: home.hit, collapse: home.collapse, reset: home.reset, top: home.top },
+    // compatibility shim for code written for the v5 treasure hoard (no-ops; take() returns the castle top)
+    hoard: { x: home.x, z: home.z, r: home.r, root: home.root, setAmount() {}, take: () => home.top(), give() {}, top: home.top, amount: 1 },
     sun, hemi, root,
     _renderInfo: () => renderer.info,           // v6 test hook (perf checks)
   };

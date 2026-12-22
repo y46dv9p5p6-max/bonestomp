@@ -1,7 +1,7 @@
 // screenshot the running game (title hidden) to compare with the world preview
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
-const root = '/home/user/bonestomp-field', out = process.argv[2], w = +(process.argv[3] || 1100), h = +(process.argv[4] || 760), act = process.argv[5] || '';
+const root = require('path').resolve(__dirname, '..'), out = process.argv[2], w = +(process.argv[3] || 1100), h = +(process.argv[4] || 760), act = process.argv[5] || '';
 const srv = http.createServer((q, s) => { const p = path.join(root, decodeURIComponent(q.url.split('?')[0])) + (q.url.endsWith('/') ? 'index.html' : '');
   fs.readFile(p, (e, d) => { if (e) { s.writeHead(404); s.end(); return; } s.writeHead(200, { 'Content-Type': p.endsWith('.js') ? 'text/javascript' : 'text/html' }); s.end(d); }); }).listen(0, async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader'] });

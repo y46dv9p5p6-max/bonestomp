@@ -4265,3 +4265,36 @@ export function duckMusic(amount = 0.5, seconds = 0.6) {
     g.setTargetAtTime(1, t + hold, 0.3);
   } catch (e) { /* ignore */ }
 }
+
+// ---------- v7: the castle, the manual Super Stomp and the ten new skeletons ----------
+// Composed from the existing recipes so they share the same mix, voice cap and levels.
+const later = (ms, f) => setTimeout(() => { try { f(); } catch (e) { /* ignore */ } }, ms);
+export function playAttackWindup() { playRattle(); later(110, () => playBonelingSqueak()); }
+export function playCastleHit(level = 1) {
+  const k = Math.max(1, Math.min(3, level | 0));
+  playStoneBreak(); playExplosion(0.45 + 0.25 * k); later(50, () => playArmorClang());
+  if (k >= 2) later(140, () => playStoneBreak());
+  if (k >= 3) later(220, () => playGroundBreak());
+}
+export function playCastleCollapse() {
+  playGroundBreak(); playBigFall(); duckMusic(0.8, 2.2);
+  later(220, () => playStoneBreak()); later(480, () => playExplosion(1.2)); later(760, () => playStoneBreak()); later(1100, () => playExhausted());
+}
+export function playCastleWarning() { playBossWarning(); }
+export function playSuperActivate() { playZap(); playWhoosh(1); }
+export function playBalloonPop() { playJellyPop(); }
+export function playBalloonFloat() { playBubbleWobble(); }
+export function playShieldBlock(hp = 1) { playArmorClang(); if (hp <= 0) later(60, () => playStoneBreak()); }
+export function playPriestRevive() { playSummon(); later(150, () => playMageCast()); }
+export function playBarrelRoll() { playRoll(); }
+export function playBarrelBreak() { playPumpkinCrack(); later(70, () => playPoof()); }
+export function playPogoBoing() { playJellySquish(); }
+export function playNinjaDodge() { playPoof(); playWhoosh(0.8); }
+export function playNinjaVanish() { playPoof(); }
+export function playDrumBeat() { playBigStep(); }
+export function playTotemTopple() { playRattle(); later(90, () => playBoneCollapse()); }
+export function playCannonFire() { playExplosion(0.6); }
+export function playCannonWhistle() { playMeteorWhistle(); }
+export function playCannonImpact() { playMeteorImpact(); }
+export function playFrostBurst() { playIceShatter(); }
+export function playFreezeNearby() { playFreeze(); }

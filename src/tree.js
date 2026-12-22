@@ -70,7 +70,7 @@ export const NODES = [
   { id: 'scare', b: 'garden', name: 'Scarecrow', desc: 'Skeletons near your castle walk 30% slower.', cost: 120, x: 268, lv: 3.4, req: 'fence' },
   { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Skeletons at your castle take 40% longer to bash it, per rank. More time to stomp them!', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
   { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts skeletons away from your castle.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
-  { id: 'walls', b: 'garden', name: 'Stone walls', desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
+  { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'castle'], desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
   { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the skeleton closest to your castle every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
 ];
 // v6 economy: progress has to be earned. Every price is 1.6x (rounded to a friendly number).
