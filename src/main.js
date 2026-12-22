@@ -741,14 +741,13 @@ function offerCards() {
   });
   box.hidden = false;
   call('playCardsAppear');
-  if (picks.some(p => p.rare)) setTimeout(() => call('playPerkRare'), 420);
 }
 function pickCard(p, el) {
   if (!run.cardsOpen) return;
   run.cardsOpen = false;
   run.perks.push(p.id);
   for (const c of $('cardRow').children) c.classList.add(c === el ? 'picked' : 'gone');
-  call('playCardPick');
+  call('playCardPick'); if (p.rare) call('playPerkRare');
   p.now?.();
   st = withPerks(stats(save.owned));
   setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', icon('ICONS', p.icon)); }, 480);

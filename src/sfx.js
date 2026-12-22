@@ -14,6 +14,8 @@
 // v5: the soap-bubble pop (playBubblePop, the hero sound: squish + plop + sub + droplets,
 // then a kind-flavoured "ta-da-DING", climbing the pentatonic on streaks), bubble spawn /
 // wobble, power-up "effect starts" cues, title-screen foot sounds and the treasure hoard.
+// v6: Archer / Bomber / Digger / Bone Rider skeletons, the Super Stomp (charge tick, ready
+// shimmer, the biggest impact in the game), perk cards and side-banner whooshes.
 // withPan(p, fn) pans every sound started inside fn(). Each play*() call is one
 // voice group with a priority (0 ambient, 1 normal, 2 core feedback); above
 // MAX_GROUPS concurrent sounds the oldest group of the lowest priority is faded out.
@@ -3357,6 +3359,473 @@ export const playJackpot = sound('jackpot', (t) => {
   }
   sparkle(st, 12, 1.2, 0.015, 3000, 5500, 0.35);
 }, 1, 2);
+
+// ================================================================ v6: new skeletons
+//
+// Archer, Bomber, Digger and Bone Rider skeletons, the Super Stomp meter, perk cards and
+// side banners. Same recipe pattern as v5: a body function (live fallback), a few
+// pre-rendered variations, and a group level / priority that fits the existing mix.
+
+// Flickering filtered hiss: n random gain steps from g0 to g1 while the band moves f0 -> f1.
+function flicker(t, d, f0, f1, g0, g1, n = 24, o = {}) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf; src.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = o.type || 'bandpass'; f.Q.value = o.Q ?? 0.7;
+  f.frequency.setValueAtTime(f0, t);
+  f.frequency.exponentialRampToValueAtTime(f1, t + d);
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  g.gain.setValueAtTime(0, t);
+  for (let k = 0; k < n; k++) {
+    const u = k / n;
+    g.gain.linearRampToValueAtTime(lerp(g0, g1, u) * rand(0.35, 1), t + 0.02 + u * (d - 0.06));
+  }
+  g.gain.linearRampToValueAtTime(0, t + d);
+  src.connect(f); f.connect(g);
+  const nodes = [f, g, ...tail(g, o.pan || 0, o.out, o.rev)];
+  src.start(t, Math.random() * 0.5); src.stop(t + d + 0.02);
+  noteEnd(t + d + 0.02);
+  track(src, nodes);
+}
+
+// Squeaky rubber-toy reed: a sine + octave edge + a narrow noise "reed" following pts.
+function squeak(t, pts, gain, o = {}) {
+  const end = pts[pts.length - 1][0];
+  const a = Math.min(0.012, end * 0.2);
+  tone({ type: 'sine', t, pts, gpts: [[a, gain], [end * 0.62, gain * 0.78], [end, 0]], vibrato: o.vib, pan: o.pan, rev: o.rev });
+  tone({ type: 'triangle', t, pts: pts.map(([d, v]) => [d, v * 2]), gpts: [[a, gain * 0.17], [end * 0.55, gain * 0.1], [end * 0.95, 0]], pan: o.pan });
+  sweep({ t, dur: end, type: 'bandpass', Q: 5, fpts: pts.map(([d, v]) => [d, v * 2]), gpts: [[a, gain * 0.38], [end * 0.62, gain * 0.27], [end, 0]], pan: o.pan });
+}
+
+// The arrow shaft stuck and quivering: a cartoon "dwoinng".
+function quiver(t, f, gain, dur = 0.4) {
+  tone({ type: 'triangle', t, pts: [[0, f], [dur, f * 0.9]], gpts: [[0.005, gain], [dur * 0.45, gain * 0.55], [dur, 0]], vibrato: { rate: 21, depth: f * 0.12 }, filter: { type: 'lowpass', freq: 1800, Q: 1 } });
+  tone({ type: 'sine', t, pts: [[0, f * 2], [dur * 0.6, f * 1.8]], gpts: [[0.005, gain * 0.25], [dur * 0.6, 0]], vibrato: { rate: 21, depth: f * 0.24 } });
+}
+
+// ---- Archer skeleton
+
+// Drawing the bow (~0.5 s): a creaky stick-slip stretch (a slow pulse train ringing two
+// woody resonances, speeding up as the string tightens), a rising tension whine, leather rub.
+function bowDrawBody(t, p = 1) {
+  const d = 0.5;
+  tone({ type: 'sawtooth', t, pts: [[0, 15 * p], [d * 0.85, 46 * p], [d, 40 * p]], gpts: [[0.05, 0.9], [d * 0.8, 1.35], [d, 0]],
+    filter: { type: 'bandpass', Q: 9, pts: [[0, 900 * p], [d, 1250 * p]] } });
+  tone({ type: 'sawtooth', t: t + 0.012, pts: [[0, 19 * p], [d * 0.85, 55 * p], [d - 0.012, 50 * p]], gpts: [[0.05, 0.5], [d * 0.8, 0.8], [d - 0.012, 0]],
+    filter: { type: 'bandpass', Q: 12, pts: [[0, 2000 * p], [d, 2500 * p]] }, pan: 0.15 });
+  // String tension: a thin, rising whine.
+  tone({ type: 'triangle', t, pts: [[0, 240 * p], [d, 420 * p]], gpts: [[0.15, 0.012], [d * 0.9, 0.03], [d, 0]], vibrato: { rate: 7, depth: 4 }, filter: { type: 'lowpass', freq: 2000, Q: 1 } });
+  // Leather and wood rubbing.
+  sweep({ t, dur: d, type: 'bandpass', Q: 2, fpts: [[0, 700], [d, 1100]], gpts: [[0.1, 0.02], [d * 0.85, 0.03], [d, 0]] });
+  // Fully drawn: a tiny "tk" of the arrow nock settling.
+  noise({ t: t + d - 0.03, attack: 0.0005, dur: 0.008, gain: 0.05, type: 'bandpass', freq: 2600, Q: 3 });
+}
+export const playBowDraw = sound('bowDraw', (t) => {
+  if (playPre('bowDraw', t, { jitter: 0.8 })) return;
+  bowDrawBody(t, rand(0.94, 1.06));
+}, 1, 1);
+recipe('bowDraw', 4.6, 0.6, 3, (t, i) => bowDrawBody(t, [1, 0.93, 1.07][i % 3]), { drive: 0.5, room: 0.07 });
+
+// Arrow loosed: a string snap, a wobbling "twang" (plucked string modes) and the "fwip" of
+// the arrow zipping away.
+function arrowShootBody(t, p = 1) {
+  noise({ t, attack: 0.0003, dur: 0.006, gain: 0.22, type: 'bandpass', freq: 2600, Q: 1.2 });
+  wood(t, 260 * p, 0.12);
+  const f = 175 * p;
+  modal(t, f, [[1, 1, 0.32], [2, 0.6, 0.22], [3, 0.35, 0.14], [4, 0.2, 0.09], [5, 0.12, 0.06], [6.02, 0.06, 0.04]], { gain: 0.05, bend: 1.06 });
+  tone({ type: 'triangle', t, pts: [[0, f * 1.12], [0.03, f], [0.3, f * 0.97]], gpts: [[0.003, 0.1], [0.12, 0.045], [0.32, 0]], vibrato: { rate: 19, depth: f * 0.05 } });
+  tone({ type: 'sawtooth', t, pts: [[0, f * 1.12], [0.03, f], [0.22, f * 0.97]], gpts: [[0.003, 0.05], [0.08, 0.015], [0.22, 0]],
+    filter: { type: 'lowpass', Q: 2, pts: [[0, 3200], [0.2, 400]] }, vibrato: { rate: 19, depth: f * 0.05 } });
+  sweep({ t: t + 0.01, dur: 0.2, type: 'bandpass', Q: 2.2, fpts: [[0, 900], [0.06, 3600], [0.2, 1500]], gpts: [[0.04, 0.12], [0.2, 0]], panPts: [[0, 0], [0.2, rand(-0.5, 0.5)]] });
+  sweep({ t: t + 0.015, dur: 0.12, type: 'highpass', Q: 0.7, fpts: [[0, 3500], [0.12, 5000]], gpts: [[0.03, 0.025], [0.12, 0]] });
+}
+export const playArrowShoot = sound('arrowShoot', (t) => {
+  if (playPre('arrowShoot', t, { jitter: 1 })) return;
+  arrowShootBody(t, rand(0.93, 1.07));
+}, 1.2, 1);
+recipe('arrowShoot', 3.4, 0.5, 3, (t, i) => arrowShootBody(t, [1, 0.92, 1.08][i % 3]), { drive: 0.6, room: 0.08 });
+
+// An arrow hits the foot: a cartoon THWACK (smack + rubbery thump + woody shaft "tok"),
+// the shaft quivering "dwoinng" and a squeaky-toy yelp "OW!" (rubber, no voice).
+function arrowHitFootBody(t, p = 1) {
+  noise({ t, attack: 0.0003, dur: 0.008, gain: 0.32, type: 'bandpass', freq: 2800, Q: 1 });
+  noise({ t, attack: 0.001, dur: 0.05, gain: 0.2, type: 'lowpass', freq: 1400, freqEnd: 300, Q: 1 });
+  thump({ t, f0: 230, f1: 80, glide: 0.05, dur: 0.14, gain: 0.3, drive: 1.8 });
+  wood(t + 0.002, 420 * p, 0.18);
+  quiver(t + 0.01, 330 * p, 0.08, 0.42);
+  // "OW!": jumps up, holds, sags. Then a small "-ow" as the toy re-inflates.
+  const f = 1150 * p;
+  squeak(t + 0.055, [[0, f * 0.75], [0.03, f * 1.38], [0.13, f * 1.24], [0.26, f * 0.8]], 0.13, { vib: { rate: 34, depth: f * 0.025 } });
+  squeak(t + 0.34, [[0, f * 0.85], [0.03, f * 1.05], [0.12, f * 0.72]], 0.06, { vib: { rate: 30, depth: f * 0.02 }, pan: 0.15 });
+  // Little cartoon stars.
+  sparkle(t + 0.12, 3, 0.25, 0.012, 3200, 4800, 0.25);
+}
+export const playArrowHitFoot = sound('arrowHitFoot', (t) => {
+  duckMusic(0.25, 0.3);
+  if (playPre('arrowHitFoot', t, { jitter: 0.8 })) return;
+  arrowHitFootBody(t, rand(0.95, 1.05));
+}, 1.1, 2);
+recipe('arrowHitFoot', 3.5, 0.7, 3, (t, i) => arrowHitFootBody(t, [1, 0.94, 1.06][i % 3]), { drive: 0.7, room: 0.08 });
+
+// An arrow misses: a "thunk" into the dirt, a puff of soil and a short quiver.
+function arrowMissBody(t, p = 1) {
+  noise({ t, attack: 0.0005, dur: 0.01, gain: 0.14, type: 'bandpass', freq: 1800, Q: 1.2 });
+  wood(t, 330 * p, 0.16);
+  thump({ t, f0: 170, f1: 70, glide: 0.04, dur: 0.08, gain: 0.15, drive: 1.5 });
+  noise({ t, attack: 0.002, dur: 0.07, gain: 0.11, type: 'lowpass', freq: 1100, freqEnd: 300, Q: 1 });
+  grains(t + 0.01, 5, 0.12, 0.055, 500, 1800, { width: 0.4 });
+  quiver(t + 0.008, 360 * p, 0.045, 0.28);
+}
+export const playArrowMiss = sound('arrowMiss', (t) => {
+  if (playPre('arrowMiss', t, { jitter: 1 })) return;
+  arrowMissBody(t, rand(0.93, 1.07));
+}, 1, 1);
+recipe('arrowMiss', 3.6, 0.45, 3, (t, i) => arrowMissBody(t, [1, 0.92, 1.08][i % 3]), { drive: 0.6, room: 0.07 });
+
+// ---- Bomber skeleton
+
+// The keg's fuse is lit (~1.2 s, one-shot): a match-like "fsst", a flickering sizzle getting
+// hotter, sparks crackling denser and a low tense hum of the powder warming up.
+function kegFuseBody(t) {
+  const d = 1.2;
+  sweep({ t, dur: 0.14, type: 'bandpass', Q: 0.9, fpts: [[0, 1800], [0.05, 3800], [0.14, 2800]], gpts: [[0.012, 0.09], [0.14, 0]] });
+  noise({ t, attack: 0.0004, dur: 0.008, gain: 0.08, type: 'bandpass', freq: 3000, Q: 1 });
+  flicker(t + 0.05, d - 0.05, 2600, 3800, 0.035, 0.07, 26, { Q: 0.8 });
+  grains(t + 0.06, 26, d - 0.14, 0.075, 1800, 5000, { curve: 0.75, fade: -0.4, dmin: 0.002, dmax: 0.006, width: 0.35 });
+  tone({ type: 'triangle', t, pts: [[0, 90], [d, 170]], gpts: [[0.3, 0.018], [d - 0.05, 0.045], [d, 0]], vibrato: { rate: 9, depth: 5 }, filter: { type: 'lowpass', freq: 600, Q: 1 } });
+}
+export const playKegFuse = sound('kegFuse', (t) => {
+  if (playPre('kegFuse', t, { jitter: 0.6 })) return;
+  kegFuseBody(t);
+}, 1, 1);
+recipe('kegFuse', 5.2, 1.3, 2, kegFuseBody, { drive: 0.4, room: 0.06 });
+
+// The powder keg blows: a sharp "KA-" crack and wood snap, a huge saturated "BOOM", fire
+// crackle, wood splinters, staves and a hoop clattering down, and the bomber's bones raining.
+function kegBoomBody(t) {
+  noise({ t, attack: 0.0003, dur: 0.012, gain: 0.45, type: 'highpass', freq: 2200, Q: 0.6 });
+  noise({ t, attack: 0.0005, dur: 0.03, gain: 0.32, type: 'bandpass', freq: 1800, freqEnd: 900, Q: 1 });
+  wood(t, 380, 0.28, -0.1);
+  wood(t + 0.004, 520, 0.2, 0.2);
+  thump({ t, f0: 140, f1: 28, glide: 0.28, dur: 0.85, gain: 0.58, drive: 3.2 });
+  tone({ type: 'sine', t, attack: 0.003, dur: 1.0, f0: 72, f1: 27, glide: 0.55, gain: 0.28 });
+  noise({ t, attack: 0.003, dur: 1.0, gain: 0.5, type: 'lowpass', freq: 2600, freqEnd: 100, Q: 0.9, rev: 0.3 });
+  noise({ t: t + 0.01, attack: 0.01, dur: 0.4, gain: 0.22, type: 'bandpass', freq: 800, freqEnd: 260, Q: 1 });
+  grains(t + 0.02, 24, 1.0, 0.13, 1800, 6000, { curve: 2, fade: 0.8, dmin: 0.002, dmax: 0.008, width: 0.85 });
+  // Splinters: snappy wooden cracks flying right after the blast.
+  for (let i = 0; i < 10; i++) {
+    const u = Math.random() ** 1.6, at = t + 0.01 + u * 0.25, pan = rand(-0.8, 0.8);
+    noise({ t: at, attack: 0.0003, dur: rand(0.004, 0.01), gain: rand(0.1, 0.18) * (1 - 0.5 * u), type: 'bandpass', freq: rand(2200, 4200), Q: rand(3, 7), pan });
+    wood(at, rand(700, 1400), rand(0.06, 0.11) * (1 - 0.5 * u), pan);
+  }
+  // Staves clonking down and a barrel hoop ringing as it rolls away.
+  for (let i = 0; i < 7; i++) {
+    const u = Math.random();
+    wood(t + 0.35 + u * 0.9, rand(240, 480), rand(0.08, 0.15) * (1 - 0.5 * u), rand(-0.85, 0.85));
+  }
+  const hs = Math.random() < 0.5 ? -1 : 1;
+  metal(t + rand(0.5, 0.6), rand(700, 800), 0.03, 0.4 * hs, 0.5);
+  metal(t + rand(0.75, 0.85), rand(720, 820), 0.018, 0.6 * hs, 0.4);
+  // Bones rattling down everywhere.
+  for (let i = 0; i < 12; i++) {
+    const u = i / 11;
+    boneClack(t + 0.3 + u ** 1.3 * 0.9 + rand(0, 0.04), rand(1300, 2800) * (1 - 0.3 * u), 0.2 * (1 - 0.6 * u) * rand(0.7, 1), rand(-0.85, 0.85), rand(500, 900));
+  }
+  noise({ t: t + 0.1, attack: 0.15, dur: 1.3, gain: 0.13, type: 'lowpass', freq: 260, freqEnd: 60, Q: 1.2, rev: 0.5 });
+}
+/** Powder keg explosion. size 0.6..1.6 (louder, deeper and longer with size). */
+export const playKegBoom = sound('kegBoom', (t, size = 1) => {
+  const S = clamp(num(size, 1), 0.6, 1.6);
+  const g = 0.5 + 0.28 * S;
+  duckMusic(clamp(0.35 + 0.25 * S, 0.4, 0.8), 0.5 + 0.5 * S);
+  if (playPre('kegBoom', t, { gain: g, rate: clamp(S ** -0.25, 0.88, 1.14), jitter: 0.6 })) {
+    if (S >= 1.3) thump({ t, f0: 90, f1: 26, glide: 0.3, dur: 0.7, gain: 0.4 * (S - 1), drive: 2.5 });
+    return;
+  }
+  subMix(g, () => kegBoomBody(t));
+}, 1, 2);
+recipe('kegBoom', 3.0, 2.0, 3, kegBoomBody, { drive: 1.4, room: 0.12, sr: 32000 });
+
+// ---- Digger skeleton
+
+// One shovel stroke: the blade bites the dirt (gritty metal scrape + a tiny ring), soil flicked off.
+function shovelDigBody(t, p = 1) {
+  const gp = [];
+  for (let k = 0; k < 9; k++) gp.push([0.012 + k * 0.016, rand(0.025, 0.07) * (1 - k * 0.06)]);
+  gp.push([0.16, 0]);
+  sweep({ t, dur: 0.16, type: 'bandpass', Q: 6, fpts: [[0, 2600 * p], [0.16, 1900 * p]], gpts: gp });
+  sweep({ t, dur: 0.18, type: 'bandpass', Q: 1.2, fpts: [[0, 900], [0.18, 500]], gpts: [[0.015, 0.09], [0.12, 0.06], [0.18, 0]] });
+  metal(t, 1700 * p, 0.01, 0, 0.25);
+  grains(t + 0.01, 8, 0.16, 0.08, 400, 1600, { dmin: 0.006, dmax: 0.02, width: 0.3 });
+  noise({ t: t + 0.17, attack: 0.004, dur: 0.06, gain: 0.05, type: 'bandpass', freq: 1200, freqEnd: 600, Q: 1 });
+  grains(t + 0.18, 5, 0.1, 0.05, 600, 2200, { width: 0.6 });
+}
+export const playShovelDig = sound('shovelDig', (t) => {
+  if (playPre('shovelDig', t, { jitter: 1.2 })) return;
+  shovelDigBody(t, rand(0.92, 1.08));
+}, 2, 0);
+recipe('shovelDig', 5.3, 0.4, 3, (t, i) => shovelDigBody(t, [1, 0.9, 1.1][i % 3]), { drive: 0.5, room: 0.06 });
+
+// The digger bursts out of the ground: a dirt explosion, a cork-like pop and a cheeky
+// two-note "ta-DA!" (plucks doubled by a kazoo).
+function diggerPopBody(t) {
+  thump({ t, f0: 150, f1: 50, glide: 0.07, dur: 0.18, gain: 0.3, drive: 2 });
+  noise({ t, attack: 0.002, dur: 0.16, gain: 0.24, type: 'lowpass', freq: 1800, freqEnd: 250, Q: 0.9 });
+  noise({ t, attack: 0.0004, dur: 0.012, gain: 0.2, type: 'bandpass', freq: 2200, Q: 1 });
+  grains(t + 0.005, 16, 0.25, 0.15, 400, 2400, { curve: 1.5, width: 0.7, dmax: 0.025 });
+  for (let i = 0; i < 5; i++) rock(t + 0.1 + Math.random() * 0.4, rand(500, 1200), rand(0.05, 0.09), rand(-0.7, 0.7));
+  tone({ type: 'sine', t: t + 0.01, attack: 0.002, dur: 0.08, f0: 260, f1: 1100, glide: 0.07, gain: 0.17 });
+  const a = t + 0.15, b = t + 0.25, fa = mtof(79), fb = mtof(84);
+  ding(a, fa, 0.08, 0.09, { ring: 0.6 });
+  ding(b, fb, 0.45, 0.11, { rev: 0.2 });
+  voice({ t: a, dur: 0.08, gain: 0.045, type: 'sawtooth', shift: 1.4, attack: 0.006, pitch: [[0, fa], [0.08, fa]], vowels: [[0, 'a'], [0.08, 'a']] });
+  voice({ t: b, dur: 0.38, gain: 0.055, type: 'sawtooth', shift: 1.4, attack: 0.008, pitch: [[0, fb * 0.97], [0.04, fb], [0.38, fb]], vowels: [[0, 'a'], [0.3, 'aa']], vib: { rate: 7, depth: 12 }, rev: 0.15 });
+  sparkle(b, 3, 0.2, 0.012, 3000, 5000, 0.25);
+}
+export const playDiggerPop = sound('diggerPop', (t) => {
+  if (playPre('diggerPop', t, { jitter: 0 })) return;
+  diggerPopBody(t);
+}, 1, 1);
+recipe('diggerPop', 5.4, 0.8, 3, diggerPopBody, { drive: 0.8, room: 0.09 });
+
+// ---- Bone Rider
+
+// The rider is knocked off its hound: a helmet CLANK, the rider's bones tumbling along the
+// ground (bouncing and slowing) and the hound's startled "yip-yip!".
+function riderKnockoffBody(t) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  noise({ t, attack: 0.0004, dur: 0.01, gain: 0.26, type: 'bandpass', freq: 3200, Q: 1.2 });
+  thump({ t, f0: 260, f1: 110, glide: 0.035, dur: 0.08, gain: 0.2, drive: 1.8 });
+  metal(t, rand(600, 700), 0.085, 0, 0.55);
+  let at = t + 0.11, gap = 0.085, g = 0.42;
+  for (let i = 0; i < 8; i++) {
+    const pan = side * lerp(0.1, 0.65, i / 7);
+    boneClack(at, rand(1500, 2600), g, pan, rand(550, 850));
+    if (Math.random() < 0.5) boneClack(at + rand(0.008, 0.016), rand(2200, 3000), g * 0.4, pan);
+    at += gap * rand(0.85, 1.15); gap *= 0.8; g *= 0.8;
+  }
+  metal(t + 0.3, rand(900, 1000), 0.02, side * 0.5, 0.25);
+  const p = rand(0.95, 1.08);
+  [[0.05, 0.12, 1], [0.2, 0.2, 1.08]].forEach(([d, len, k]) => voice({
+    t: t + d, dur: len, gain: 0.07, type: 'sawtooth', attack: 0.005, shift: 1.45,
+    pitch: [[0, 880 * p * k], [0.035, 1280 * p * k], [len, 680 * p * k]], vowels: [[0, 'e'], [len * 0.35, 'a'], [len, 'o']],
+    vib: { rate: 16, depth: 30 }, pan: -side * 0.2,
+  }));
+}
+export const playRiderKnockoff = sound('riderKnockoff', (t) => {
+  if (playPre('riderKnockoff', t, { jitter: 0.6 })) return;
+  riderKnockoffBody(t);
+}, 2, 2);
+recipe('riderKnockoff', 5.5, 0.9, 3, riderKnockoffBody, { drive: 0.7, room: 0.08 });
+
+// Hound galloping: a quick bony "ta-ka-TAK" (three hoof clacks) over soft dirt thuds.
+function gallopBody(t, p = 1) {
+  [[0, 0.6], [0.05, 0.78], [0.1, 1]].forEach(([d, g], i) => {
+    const pan = (i - 1) * 0.12;
+    boneClack(t + d, rand(1500, 2000) * p, 0.15 * g, pan, rand(550, 680) * p);
+    noise({ t: t + d, attack: 0.001, dur: 0.03, gain: 0.05 * g, type: 'lowpass', freq: 700, freqEnd: 250, Q: 1, pan });
+    tone({ type: 'sine', t: t + d, attack: 0.001, dur: 0.04, f0: 150, f1: 85, glide: 0.03, gain: 0.06 * g });
+  });
+}
+export const playGallop = sound('gallop', (t) => {
+  if (playPre('gallop', t, { jitter: 1.2 })) return;
+  gallopBody(t, rand(0.92, 1.08));
+}, 1.7, 0);
+recipe('gallop', 4.7, 0.3, 4, (t, i) => gallopBody(t, [1, 0.9, 1.1, 0.96][i % 4]), { drive: 0.5, room: 0.05 });
+
+// ================================================================ v6: Super Stomp
+
+// Meter filling. k 0..1: a tiny tick climbing the pentatonic (two octaves) as the meter fills.
+const SUPER_SCALE = [72, 74, 76, 79, 81, 84, 86, 88, 91, 93, 96];
+export const playSuperCharge = sound('superCharge', (t, k = 0) => {
+  const K = clamp(num(k, 0), 0, 1);
+  const f = mtof(SUPER_SCALE[Math.round(K * (SUPER_SCALE.length - 1))]);
+  noise({ t, attack: 0.0004, dur: 0.005, gain: 0.025, type: 'bandpass', freq: 2500 + 1500 * K, Q: 2 });
+  tone({ type: 'sine', t, attack: 0.001, dur: 0.06, f0: f * 0.98, f1: f, glide: 0.012, gain: 0.05 });
+  tone({ type: 'sine', t, attack: 0.002, dur: 0.035, f0: f * 0.5, f1: f, glide: 0.03, gain: 0.02 });
+  tone({ type: 'triangle', t, attack: 0.001, dur: 0.025, f0: f * 2, gain: 0.006 });
+}, 1, 0);
+
+// Meter full: a riser into a glowing "power ready" DING, a celesta run, a choir swelling in
+// and a shimmer that hangs in the air (~1 s).
+function superReadyBody(t) {
+  sweep({ t, dur: 0.32, type: 'bandpass', Q: 1.5, fpts: [[0, 600], [0.3, 4000]], gpts: [[0.28, 0.06], [0.32, 0]] });
+  tone({ type: 'sawtooth', t, pts: [[0, mtof(48)], [0.3, mtof(60)]], gpts: [[0.25, 0.045], [0.3, 0.035], [0.32, 0]], filter: { type: 'lowpass', Q: 4, pts: [[0, 300], [0.3, 2400]] } });
+  [72, 76, 79, 84, 88].forEach((x, i) => celesta(t + i * 0.055, mtof(x), 0.055, null, lerp(-0.4, 0.4, i / 4)));
+  const D = t + 0.3;
+  ding(D, mtof(96), 0.9, 0.11, { rev: 0.3 });
+  ding(D, mtof(84), 0.8, 0.08, { rev: 0.3, pan: -0.2 });
+  glass(D + 0.02, mtof(91), 0.025, 0.3, 1.5);
+  [60, 64, 67, 72].forEach((x, i) => voice({
+    t: D - 0.05 + i * 0.02, dur: 0.85, gain: 0.035, type: 'sawtooth', attack: 0.2, shift: 1.05,
+    pitch: [[0, mtof(x)], [0.85, mtof(x)]], vowels: [[0, 'o'], [0.4, 'a'], [0.85, 'aa']],
+    vib: { rate: 5.5, depth: mtof(x) * 0.006 }, rev: 0.45, pan: (i - 1.5) * 0.3,
+  }));
+  [84, 88, 91].forEach((x, i) => tone({ type: 'sine', t: D, attack: 0.1, dur: 0.7, f0: mtof(x), gain: 0.018, vibrato: { rate: 6.5, depth: 6 }, rev: 0.4, pan: (i - 1) * 0.4 }));
+  sweep({ t: D, dur: 0.8, type: 'highpass', Q: 0.7, fpts: [[0, 3500], [0.8, 5000]], gpts: [[0.1, 0.025], [0.8, 0]], rev: 0.4 });
+  tone({ type: 'triangle', t: D, attack: 0.004, dur: 0.6, f0: mtof(36), gain: 0.12 });
+  thump({ t: D, f0: 120, f1: 55, glide: 0.05, dur: 0.15, gain: 0.12, drive: 1.4 });
+  bubShower(D, 12, 0.7, 0.03, 0, 0.35);
+}
+export const playSuperReady = sound('superReady', (t) => {
+  duckMusic(0.35, 0.9);
+  if (playPre('superReady', t, { jitter: 0 })) return;
+  superReadyBody(t);
+}, 1.2, 2);
+recipe('superReady', 6.8, 1.3, 2, superReadyBody, { drive: 0.5, room: 0.1, sr: 32000 });
+
+// SUPER STOMP: the biggest hit in the game (~2 s). The heavy stomp plus a giant sub drop
+// that keeps falling, the earth cracking open, a huge brass "BWAAAM" power chord, debris
+// raining back down, glassy shards ringing out over a bright wash, and a rolling tail.
+function superStompBody(t) {
+  stompBody(t, 2);
+  thump({ t, f0: 170, f1: 24, glide: 0.55, dur: 1.3, gain: 0.52, drive: 3.2 });
+  tone({ type: 'sine', t, attack: 0.004, dur: 1.6, f0: 64, f1: 22, glide: 1.2, gain: 0.24 });
+  noise({ t, attack: 0.0003, dur: 0.014, gain: 0.38, type: 'bandpass', freq: 2400, Q: 0.6 });
+  noise({ t, attack: 0.004, dur: 1.1, gain: 0.45, type: 'lowpass', freq: 2200, freqEnd: 80, Q: 0.9, rev: 0.35 });
+  // Earth crack: a splitting crackle racing outwards and a groaning creak.
+  let at = t + 0.008;
+  for (let i = 0; i < 14; i++) {
+    const pan = rand(-0.8, 0.8);
+    noise({ t: at, attack: 0.0003, dur: rand(0.004, 0.012), gain: rand(0.18, 0.28) * (1 - i / 18), type: 'bandpass', freq: rand(1500, 4200), Q: rand(2, 5), pan });
+    if (i % 2 === 0) rock(at, rand(200, 450), 0.13, pan);
+    at += rand(0.012, 0.03);
+  }
+  tone({ type: 'sawtooth', t: t + 0.05, attack: 0.04, dur: 0.6, pts: [[0, 62], [0.2, 85], [0.6, 48]], gain: 0.11,
+    filter: { type: 'bandpass', Q: 6, pts: [[0, 380], [0.25, 650], [0.6, 300]] }, vibrato: { rate: 21, depth: 5 } });
+  // Brass "BWAAAM": a low C power chord bending up into tune, opening fast, closing slowly.
+  const B = t + 0.015;
+  [[36, 0.055], [43, 0.042], [48, 0.042], [55, 0.028], [60, 0.022]].forEach(([x, g], i) => {
+    const f = mtof(x);
+    for (const d of [-10, 0, 10]) {
+      tone({
+        type: 'sawtooth', t: B, pts: [[0, f * 0.94], [0.07, f], [1.9, f * 0.985]], detune: d + rand(-3, 3),
+        gpts: [[0.03, g], [0.4, g * 0.75], [1.3, g * 0.4], [1.95, 0]],
+        filter: { type: 'lowpass', Q: 1.3, pts: [[0, 180], [0.08, Math.min(f * 9, 2600)], [1.9, f * 1.6]] },
+        pan: clamp((i - 2) * 0.18 + d / 40, -1, 1), rev: 0.3,
+      });
+    }
+  });
+  // Debris rain: rocks and pebbles falling back for ~1.7 s, thinning out.
+  for (let i = 0; i < 24; i++) {
+    const u = Math.random();
+    rock(t + 0.25 + u ** 1.2 * 1.6, rand(350, 1500), rand(0.05, 0.12) * (1 - 0.6 * u), rand(-0.9, 0.9));
+  }
+  grains(t + 0.2, 34, 1.7, 0.065, 800, 3200, { curve: 1.5, fade: 0.75, width: 0.9 });
+  // Glassy shimmer: crystal shards ringing out over a bright wash.
+  for (let i = 0; i < 8; i++) glass(t + 0.08 + i * 0.07 + rand(0, 0.03), mtof(pick([84, 88, 91, 96])), 0.028 * (1 - i / 12), rand(-0.7, 0.7), 1.4);
+  sweep({ t: t + 0.05, dur: 1.8, type: 'highpass', Q: 0.7, fpts: [[0, 3000], [1.8, 5000]], gpts: [[0.15, 0.035], [1.8, 0]], rev: 0.45 });
+  bubShower(t + 0.15, 18, 1.5, 0.035, 0, 0.4);
+  crash(t + 0.01, 0.065, 1.9);
+  noise({ t: t + 0.15, attack: 0.2, dur: 1.9, gain: 0.17, type: 'lowpass', freq: 240, freqEnd: 50, Q: 1.2, rev: 0.5 });
+}
+export const playSuperStomp = sound('superStomp', (t) => {
+  duckMusic(0.9, 1.8);
+  if (playPre('superStomp', t, { jitter: 0.2, gain: 0.88 })) return;   // the buffer is ~1 dB denser (bus saturation)
+  superStompBody(t);
+}, 1.35, 2);
+recipe('superStomp', 2.6, 2.8, 2, superStompBody, { drive: 1.4, room: 0.12, sr: 32000 });
+
+// ================================================================ v6: perk cards
+
+// Three cards fan out (left, centre, right): papery "fwip"s, a soft snap and a celesta note
+// each, over a magical shimmering rise.
+function cardsAppearBody(t) {
+  [-0.55, 0, 0.55].forEach((pan, i) => {
+    const at = t + i * 0.09;
+    sweep({ t: at, dur: 0.16, type: 'bandpass', Q: 1.6, fpts: [[0, 700], [0.1, 3200], [0.16, 2200]], gpts: [[0.08, 0.075], [0.16, 0]], panPts: [[0, pan * 0.3], [0.16, pan]] });
+    noise({ t: at + 0.13, attack: 0.0005, dur: 0.012, gain: 0.065, type: 'bandpass', freq: 2400, Q: 1.5, pan });
+    tone({ type: 'sine', t: at + 0.13, attack: 0.002, dur: 0.04, f0: 600, f1: 380, glide: 0.03, gain: 0.06, pan });
+    celesta(at + 0.12, mtof([79, 84, 88][i]), 0.05, null, pan);
+  });
+  sweep({ t, dur: 0.6, type: 'bandpass', Q: 1, fpts: [[0, 1200], [0.5, 4200]], gpts: [[0.3, 0.028], [0.6, 0]], rev: 0.35 });
+  [72, 76, 79].forEach((x, i) => tone({ type: 'triangle', t: t + 0.1, attack: 0.15, dur: 0.5, f0: mtof(x), gain: 0.024, vibrato: { rate: 5.5, depth: 3 }, rev: 0.35, pan: (i - 1) * 0.35, filter: { type: 'lowpass', freq: 2200, Q: 0.5 } }));
+  bubShower(t + 0.15, 9, 0.55, 0.024, 0, 0.35);
+}
+export const playCardsAppear = sound('cardsAppear', (t) => {
+  if (playPre('cardsAppear', t, { jitter: 0 })) return;
+  cardsAppearBody(t);
+}, 1.2, 1);
+recipe('cardsAppear', 8.6, 0.95, 2, cardsAppearBody, { drive: 0.4, room: 0.1, sr: 32000 });
+
+// Hovering a card: a soft papery tick.
+export const playCardHover = sound('cardHover', (t) => {
+  const f = rand(1450, 1700);
+  noise({ t, attack: 0.0004, dur: 0.007, gain: 0.025, type: 'bandpass', freq: 2600, Q: 1.5 });
+  tone({ type: 'sine', t, attack: 0.001, dur: 0.035, f0: f, f1: f * 0.92, glide: 0.03, gain: 0.045 });
+  tone({ type: 'sine', t, attack: 0.001, dur: 0.018, f0: f * 2.76, gain: 0.005 });
+}, 1, 0);
+
+// Picking a card: a snap, a bright DING with a warm bass, a fast rising arpeggio and a
+// sparkling bell chord where it lands.
+function cardPickBody(t, w = 1) {
+  noise({ t, attack: 0.0005, dur: 0.015, gain: 0.1, type: 'bandpass', freq: 2200, Q: 1.4 });
+  thump({ t, f0: 160, f1: 70, glide: 0.04, dur: 0.1, gain: 0.14, drive: 1.4 });
+  ding(t + 0.01, mtof(84), 1.1, 0.14, { rev: 0.25 });
+  ding(t + 0.01, mtof(91), 0.8, 0.055, { rev: 0.25, pan: 0.2 });
+  tone({ type: 'triangle', t, attack: 0.004, dur: 0.6, f0: mtof(48), gain: 0.12 });
+  const arp = [72, 76, 79, 84, 88, 91, 96];
+  arp.forEach((x, i) => chime(t + 0.08 + i * 0.045 * w, mtof(x), i === arp.length - 1 ? 0.45 : 0.07, 0.065, { pan: lerp(-0.5, 0.5, i / 6), rev: 0.2 }));
+  sweep({ t: t + 0.05, dur: 0.35, type: 'bandpass', Q: 1.2, fpts: [[0, 1500], [0.33, 4600]], gpts: [[0.3, 0.03], [0.35, 0]], rev: 0.25 });
+  const E = t + 0.08 + (arp.length - 1) * 0.045 * w;
+  ding(E, mtof(96), 0.9, 0.06, { rev: 0.3 });
+  ding(E + 0.02, mtof(88), 0.8, 0.045, { rev: 0.3, pan: -0.25 });
+  tone({ type: 'triangle', t: E, attack: 0.004, dur: 0.5, f0: mtof(60), gain: 0.07 });
+  bubShower(E, 12, 0.7, 0.032, 0, 0.35);
+}
+export const playCardPick = sound('cardPick', (t) => {
+  duckMusic(0.35, 0.8);
+  if (playPre('cardPick', t, { jitter: 0 })) return;
+  cardPickBody(t, rand(0.95, 1.05));
+}, 1.3, 2);
+recipe('cardPick', 8.7, 1.3, 2, (t, i) => cardPickBody(t, BUB_W[i % 3]), { drive: 0.5, room: 0.1, sr: 32000 });
+
+// A rare card: an extra flourish on top of playCardPick (play both together). A harp
+// glissando over two octaves lands just after the pick's DING on a golden bell, a choir
+// "aaah" and a shower of sparkles.
+function perkRareBody(t) {
+  const S = t + 0.1;
+  const sc = [72, 74, 76, 77, 79, 81, 83, 84, 86, 88, 89, 91, 93, 95, 96];
+  sc.forEach((x, i) => {
+    const at = S + i * 0.022, u = i / (sc.length - 1), f = mtof(x);
+    tone({ type: 'triangle', t: at, attack: 0.002, dur: 0.35, f0: f, gain: 0.035 * (0.6 + 0.4 * u), pan: Math.sin(u * 5) * 0.5, rev: 0.25 });
+    tone({ type: 'sine', t: at, attack: 0.001, dur: 0.12, f0: f * 2, gain: 0.008, pan: Math.sin(u * 5) * 0.5 });
+  });
+  const D = S + sc.length * 0.022 + 0.02;
+  bell(D, mtof(96), [1, 2, 2.4, 3, 4.2], [0.055, 0.028, 0.018, 0.013, 0.007], [1.4, 1, 0.8, 0.5, 0.35], { rev: 0.35 });
+  ding(D, mtof(84), 1.1, 0.07, { rev: 0.3, pan: -0.2 });
+  glass(D + 0.04, mtof(103), 0.015, 0.3, 1.2);
+  [67, 72, 76, 79].forEach((x, i) => voice({
+    t: D - 0.04 + i * 0.015, dur: 1.0, gain: 0.032, type: 'sawtooth', attack: 0.12, shift: 1.08,
+    pitch: [[0, mtof(x) * 0.985], [0.08, mtof(x)], [1.0, mtof(x)]], vowels: [[0, 'o'], [0.3, 'a'], [1.0, 'aa']],
+    vib: { rate: 5.5, depth: mtof(x) * 0.007 }, rev: 0.45, pan: (i - 1.5) * 0.3,
+  }));
+  tone({ type: 'triangle', t: D, attack: 0.004, dur: 0.8, f0: mtof(36), gain: 0.1 });
+  thump({ t: D, f0: 110, f1: 50, glide: 0.06, dur: 0.25, gain: 0.12, drive: 1.5 });
+  crash(D, 0.03, 0.9);
+  sweep({ t: S, dur: 1.2, type: 'highpass', Q: 0.7, fpts: [[0, 3200], [1.2, 5000]], gpts: [[0.4, 0.03], [1.2, 0]], rev: 0.4 });
+  bubShower(D, 16, 0.9, 0.032, 0, 0.4);
+}
+export const playPerkRare = sound('perkRare', (t) => {
+  duckMusic(0.5, 1.2);
+  if (playPre('perkRare', t, { jitter: 0 })) return;
+  perkRareBody(t);
+}, 1.2, 2);
+recipe('perkRare', 8.8, 1.7, 2, perkRareBody, { drive: 0.5, room: 0.1, sr: 32000 });
+
+// ================================================================ v6: banners
+
+// A banner slides in from the side: a soft quick whoosh and a tiny "ti-ding" (quiet, frequent).
+export const playBannerWhoosh = sound('bannerWhoosh', (t) => {
+  const d = rand(0.2, 0.24);
+  sweep({ t, dur: d, type: 'bandpass', Q: 1.3, fpts: [[0, 500], [d * 0.6, 2400], [d, 1400]], gpts: [[d * 0.55, 0.055], [d, 0]] });
+  sweep({ t: t + d * 0.3, dur: d * 0.6, type: 'highpass', Q: 0.7, fpts: [[0, 4000], [d * 0.6, 5000]], gpts: [[d * 0.3, 0.01], [d * 0.6, 0]] });
+  const at = t + d * 0.72, f = mtof(pick([88, 91, 93, 96]));
+  tone({ type: 'sine', t: at, attack: 0.001, dur: 0.05, f0: f * 0.75, gain: 0.018 });
+  tone({ type: 'sine', t: at + 0.045, attack: 0.001, dur: 0.24, f0: f, gain: 0.03, rev: 0.25 });
+  tone({ type: 'sine', t: at + 0.045, attack: 0.001, dur: 0.04, f0: f * 2.76, gain: 0.004 });
+}, 1.3, 0);
 
 // ---------------------------------------------------------------- background music
 //

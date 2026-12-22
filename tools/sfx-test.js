@@ -1,6 +1,9 @@
 // Offline render check for src/sfx.js (v5: bubble-pop level/punch/length checks for every
-// kind and streak, title-foot, treasure-hoard sounds and mixes over the music).
+// kind and streak, title-foot, treasure-hoard sounds and mixes over the music; v6: level /
+// length targets for the new skeleton, Super Stomp, perk-card and banner sounds, the Super
+// Stomp must be the biggest hit, and an army-fight and a card-pick mix over the music).
 // Usage: node tools/sfx-test.js [outDir]   (default outDir: <tmp>/bonestomp-sfx)
+//        ONLY=playSuperStomp,playKegBoom node tools/sfx-test.js   (just those + their v6 checks)
 // Serves the project folder, opens a tiny page in headless Chromium that imports
 // src/sfx.js, pre-renders the buffer bank (_prerender), then renders every sound
 // both from buffers ("pre", what the game plays once ready) and as live synthesis
@@ -93,10 +96,31 @@ const SOUNDS = [
   ['playFootBoop', [[], [], [], []]], ['playFootTickle', [[], []]], ['playBattleStart', [[]]],
   ['playLootGrab', [[], []]], ['playLootRun', [[], []]], ['playLootSaved', [[], []]], ['playLootLost', [[]]],
   ['playNoStomp', [[], []]], ['playGoldenHit', [[1], [2], [3], ['x']]],
+  // v6: archer, bomber, digger, bone rider, Super Stomp, perk cards, banners (incl. bad input)
+  ['playBowDraw', [[], []]], ['playArrowShoot', [[], [], []]], ['playArrowHitFoot', [[], []]], ['playArrowMiss', [[], []]],
+  ['playKegFuse', [[]]], ['playKegBoom', [[0.6], [1], [1.6], ['x'], [99]]],
+  ['playShovelDig', [[], [], []]], ['playDiggerPop', [[], []]], ['playRiderKnockoff', [[], []]], ['playGallop', [[], [], []]],
+  ['playSuperCharge', [[0], [0.25], [0.5], [0.75], [1], ['bad'], [-1], [7]]], ['playSuperReady', [[]]], ['playSuperStomp', [[], []]],
+  ['playCardsAppear', [[]]], ['playCardHover', [[], [], []]], ['playCardPick', [[], []]], ['playPerkRare', [[]]],
+  ['playBannerWhoosh', [[], [], []]],
 ];
+// v6 level / length targets for one call: [rms100 min, max (dB), length min, max (s, to -50 dBFS), args].
+// Loud moments sit near the battle start (-9 dB) / explosion; UI ticks and frequent cues stay far below.
+const V6 = {
+  playBowDraw: [-34, -22, 0.4, 0.8], playArrowShoot: [-30, -18, 0.2, 0.7], playArrowHitFoot: [-24, -13, 0.4, 0.9],
+  playArrowMiss: [-32, -19, 0.15, 0.6], playKegFuse: [-34, -24, 1.0, 1.4],
+  playKegBoom: [-12, -6.5, 1.0, 2.3, [1]], playKegBoom_small: [-15, -8, 0.9, 2.3, [0.6]], playKegBoom_big: [-10, -5.5, 1.1, 2.5, [1.6]],
+  playShovelDig: [-38, -26, 0.15, 0.45], playDiggerPop: [-26, -15, 0.4, 1.0], playRiderKnockoff: [-27, -15, 0.45, 1.0],
+  playGallop: [-38, -26, 0.1, 0.35], playSuperCharge: [-46, -32, 0.03, 0.2, [0.5]], playSuperReady: [-24, -14, 0.8, 1.4],
+  playSuperStomp: [-10, -6, 1.7, 2.8], playCardsAppear: [-30, -18, 0.5, 1.0], playCardHover: [-50, -36, 0.02, 0.12],
+  playCardPick: [-21, -12, 0.8, 1.4], playPerkRare: [-24, -13, 1.0, 1.8], playBannerWhoosh: [-40, -28, 0.2, 0.6],
+};
 const GAPS = { playExplosion: 2.4, playThunder: 3.2, playBigFall: 2.0, playKingRoar: 1.8, playMeteorWhistle: 1.8,
   playMeteorImpact: 2.4, playBloodMoon: 2.8, playWind: 2.0, playShrine: 2.2, playJackpot: 2.6, playMimicBurst: 1.8,
-  playBubblePop: 1.8, playBattleStart: 2.4 };
+  playBubblePop: 1.8, playBattleStart: 2.4, playSuperStomp: 3.0, playKegBoom: 2.6, playPerkRare: 2.0, playSuperReady: 1.8,
+  playKegFuse: 1.8, playCardPick: 1.6 };
+// ONLY=playSuperStomp,playKegBoom node tools/sfx-test.js  -> just those sounds + the v6 checks (quick iteration).
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 
 function wav(b64, sr) {
   const pcm = Buffer.from(b64, 'base64');
@@ -234,10 +258,42 @@ const srv = http.createServer((q, s) => {
   if (pre.keys !== pre.recipes) { console.log('PRE-RENDER INCOMPLETE'); bad++; }
 
   for (const [name, variants, label = name] of SOUNDS) {
+    if (ONLY && !ONLY.includes(name)) continue;
     const GAP = GAPS[name] || 1.6;
     const calls = variants.map((args, i) => [0.05 + i * GAP, name, args]);
     await run(label, { kind: 'sound', calls, dur: 0.05 + variants.length * GAP + 0.4, wav: true });
     await run(label + '~live', { kind: 'sound', calls, dur: 0.05 + variants.length * GAP + 0.4, wav: true, pre: false });
+  }
+
+  // v6: level, length and peak of every new sound (one call each, buffers and live), the Super
+  // Stomp must be the biggest hit (louder than the keg boom and the battle start), and the
+  // frequent cues (gallop, dig, charge tick, card hover, banner) must stay well under the action.
+  const v6Rows = [], v6Lvl = {};
+  for (const pre of [true, false]) {
+    for (const [label, [lo, hi, lmin, lmax, args = []]] of Object.entries(V6)) {
+      const name = label.split('_')[0];
+      if (ONLY && !ONLY.includes(name)) continue;
+      const r = await pg.evaluate((j) => window.render(j), { kind: 'sound', calls: [[0.05, name, args]], dur: 3.2, pre });
+      const db = 20 * Math.log10(r.rms100 || 1e-9), len = r.lastLoud - 0.05;
+      const ok = !r.thrown.length && !r.nan && r.peak < 0.98 && db >= lo && db <= hi && len >= lmin && len <= lmax;
+      if (!ok) bad++;
+      if (pre) v6Lvl[label] = db;
+      v6Rows.push(`${(pre ? 'pre ' : 'live') + ' ' + label.padEnd(20)} rms100 ${db.toFixed(1).padStart(6)} dB [${lo}..${hi}]  peak ${r.peak.toFixed(2)}  len ${len.toFixed(2)} s [${lmin}..${lmax}]  >6k ${(100 * r.hi).toFixed(0)}% <120 ${(100 * r.lo).toFixed(0)}%${ok ? '' : '  <-- FAIL ' + r.thrown.join(';')}`);
+    }
+  }
+  if (v6Rows.length) console.log('v6 levels:\n  ' + v6Rows.join('\n  '));
+  if (v6Lvl.playSuperStomp !== undefined && v6Lvl.playKegBoom !== undefined) {
+    const bs = await pg.evaluate((j) => window.render(j), { kind: 'sound', calls: [[0.05, 'playBattleStart', []]], dur: 2.4 });
+    const bsDb = 20 * Math.log10(bs.rms100);
+    const okBig = v6Lvl.playSuperStomp > v6Lvl.playKegBoom_big - 0.3 && v6Lvl.playSuperStomp >= bsDb - 0.5;
+    console.log(`super stomp is the biggest hit: ${okBig ? 'OK' : 'FAILED'} (super ${v6Lvl.playSuperStomp.toFixed(1)} dB, keg boom 1/1.6 ${v6Lvl.playKegBoom.toFixed(1)}/${v6Lvl.playKegBoom_big.toFixed(1)} dB, battle start ${bsDb.toFixed(1)} dB)`);
+    if (!okBig) bad++;
+  }
+  if (ONLY) {
+    if (errs.length) { console.log(errs.join('\n')); bad += errs.length; }
+    console.log(bad ? `\n${bad} problem(s)` : '\nall sounds OK');
+    await b.close(); srv.close();
+    process.exit(bad ? 1 : 0);
   }
 
   // Bubble pop (the hero sound): every kind and streak, buffers and live, one call per render.
@@ -276,6 +332,19 @@ const srv = http.createServer((q, s) => {
   for (let i = 0; i < 5; i++) loot.push([0.9 + i * 0.2, 'playStomp', [1.2]], [0.9 + i * 0.2, 'playKill', [1]], [0.92 + i * 0.2, 'playLootSaved', []]);
   loot.push([1.2, 'playNoStomp', []], [2.2, 'playLootLost', []], [2.5, 'playBubblePop', ['double', 4]], [2.65, 'playPowerUp', ['double']]);
   await run('MIX_loot_chaos', { kind: 'sound', calls: loot, dur: 4.2, wav: true, music: { night: 1, intensity: 1 } });
+  // v6 mixes over the music: a skeleton-army fight into a Super Stomp, and a perk-card pick.
+  const army = [[0.05, 'playBannerWhoosh', []]];
+  for (let i = 0; i < 4; i++) army.push([0.1 + i * 0.25, 'playBowDraw', []], [0.6 + i * 0.25, 'playArrowShoot', []], [0.75 + i * 0.25, i % 2 ? 'playArrowMiss' : 'playArrowHitFoot', []]);
+  for (let i = 0; i < 8; i++) army.push([0.1 + i * 0.13, 'playGallop', []], [0.15 + i * 0.2, 'playShovelDig', []]);
+  army.push([0.2, 'playKegFuse', []], [1.4, 'playKegBoom', [1.2]], [1.5, 'playKegBoom', [0.7]], [0.9, 'playDiggerPop', []], [1.1, 'playRiderKnockoff', []]);
+  for (let i = 0; i < 6; i++) army.push([0.3 + i * 0.2, 'playStomp', [1.2]], [0.3 + i * 0.2, 'playKill', [1]], [0.3 + i * 0.2, 'playBoneCollapse', []], [0.32 + i * 0.2, 'playSuperCharge', [i / 5]]);
+  army.push([1.6, 'playSuperReady', []], [1.7, 'playBannerWhoosh', []], [2.8, 'playWhoosh', [1]], [2.95, 'playSuperStomp', []], [2.97, 'playMultiKill', [7]]);
+  for (let i = 0; i < 7; i++) army.push([2.96 + i * 0.01, 'playCrunch', [0.9]], [2.96 + i * 0.01, 'playBoneCollapse', []], [3.05 + i * 0.07, 'playCoinPop', [i + 4]]);
+  await run('MIX_v6_army', { kind: 'sound', calls: army, dur: 5.6, wav: true, music: { night: 1, intensity: 1 } });
+  const cards = [[0.1, 'playBannerWhoosh', []], [0.3, 'playCardsAppear', []]];
+  for (let i = 0; i < 6; i++) cards.push([0.9 + i * 0.12, 'playCardHover', []]);
+  cards.push([1.8, 'playCardPick', []], [1.8, 'playPerkRare', []], [3.6, 'playCardsAppear', []], [4.3, 'playCardHover', []], [4.6, 'playCardPick', []]);
+  await run('MIX_v6_cards', { kind: 'sound', calls: cards, dur: 6.2, wav: true, music: { night: 0, intensity: 0.3 } });
   // withPan: hard left / hard right must land in one channel.
   await run('PAN_left_right', { kind: 'sound', calls: [[0.05, 'PANL', []], [0.8, 'PANR', []]], dur: 1.6, wav: true });
   // Layering stress tests.
