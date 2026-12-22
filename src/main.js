@@ -390,6 +390,8 @@ function hud() {
   if (shownCoins !== c) { shownCoins = c; $('nCoins').textContent = c.toLocaleString(); }
   const f = run.energy / run.max;
   $('eFill').style.width = (100 * clamp(f, 0, 1)) + '%';
+  $('sFill').style.width = (100 * clamp(run.superK || 0, 0, 1)) + '%';
+  $('super').classList.toggle('ready', !!run.superReady);
   $('eBar').classList.toggle('low', f < 0.3);
   const boss = enemies?.boss;
   $('boss').hidden = !boss;
@@ -479,6 +481,10 @@ const INTRO = {
   ghost: ['Sheet Spooks!', 'Your foot goes right through them while they\'re see-through.'],
   pumpkin: ['Jack Rollers!', 'Two stomps to crack. Hit one while it rolls for a STRIKE!'],
   mage: ['Skull Mages!', 'They teleport forward. Stomp them while they charge up!'],
+  archer: ['Skeleton Archers!', 'They stop and shoot at your foot. Keep it moving to dodge the arrows!'],
+  bomber: ['Bomb Skeletons!', 'Stomp one and it blows up: everything nearby goes with it. Don\'t let it reach your treasure!'],
+  digger: ['Digger Skeletons!', 'They tunnel under the lawn and pop up near your treasure. Wait for them to come up!'],
+  rider: ['Bone Riders!', 'A skeleton riding a bone hound. The first stomp knocks the rider off.'],
   slime: ['Gloops!', 'Splits into smaller Gloops. Squash them all!'],
   bat: ['Bone Bats!', 'They fly too high. Stomp them when they swoop down.'],
   hand: ['Grabby Hands!', 'They pop up right next to your treasure and snatch gold. Stomp them fast!'],
@@ -489,8 +495,9 @@ const INTRO = {
 };
 // when each enemy first shows up, and how often it appears after that
 // v5c: skeletons only (plus the two bosses)
-const UNLOCK = { skeleton: 1, boneling: 2, knight: 3, hound: 4, big: 5, mage: 6 };
-const WEIGHT = { skeleton: 5, boneling: 2.4, knight: 2, hound: 1.5, big: 1, mage: 1.1 };
+// v6: slower progression, a new skeleton every couple of waves
+const UNLOCK = { skeleton: 1, boneling: 3, knight: 4, archer: 6, hound: 7, bomber: 9, big: 10, digger: 12, mage: 14, rider: 16 };
+const WEIGHT = { skeleton: 5, boneling: 2.2, knight: 2, archer: 1.4, hound: 1.5, bomber: 1.1, big: 1, digger: 1.2, mage: 1.1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
   swarm: { name: 'SWARM!', desc: 'Huge packs of bonelings', min: 3 },
@@ -500,7 +507,10 @@ const MODS = {
   gold: { name: 'GOLD FEVER!', desc: 'Coins ×1.5 and a golden skeleton', min: 3 },
   chaos: { name: 'CHAOS!', desc: 'Every kind of skeleton at once', min: 5 },
   hounds: { name: 'THE PACK!', desc: 'A pack of bone hounds', min: 4 },
-  mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 7 },
+  mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 15 },
+  volley: { name: 'ARROW STORM!', desc: 'Archers! Keep your foot moving', min: 8 },
+  kegs: { name: 'POWDER KEGS!', desc: 'Bombers everywhere: chain the blasts!', min: 11 },
+  tunnels: { name: 'TUNNELS!', desc: 'Diggers pop up right at your treasure', min: 13 },
 };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function waveList(n, mod) {
@@ -511,25 +521,28 @@ function waveList(n, mod) {
   if (mod === 'armored') w.knight = (w.knight || 0) + 7;
   if (mod === 'hounds') w.hound = (w.hound || 0) + 6;
   if (mod === 'mages') w.mage = (w.mage || 0) + 5;
+  if (mod === 'volley') w.archer = (w.archer || 0) + 5;
+  if (mod === 'kegs') w.bomber = (w.bomber || 0) + 5;
+  if (mod === 'tunnels') w.digger = (w.digger || 0) + 5;
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   const roll = () => { let r = Math.random() * total; for (const [t, k] of Object.entries(w)) { r -= k; if (r <= 0) return t; } return 'skeleton'; };
   const packSize = () => (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2);
   const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
-  const count = Math.min(34, 6 + 2 * n);
+  const count = Math.min(34, 5 + Math.round(1.4 * n));
   const rest = [];
   // brand-new enemies get two guaranteed appearances so you can learn them
   for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
   while (rest.length < count - 2) rest.push(slot(roll()));
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
-  if (n % 10 === 0) q.splice(5, 0, 'king');
-  else if (n % 5 === 0) q.splice(5, 0, 'brute');
+  if (n % 16 === 0) q.splice(5, 0, 'king');
+  else if (n % 8 === 0) q.splice(5, 0, 'brute');
   return q;
 }
 const qType = q => (typeof q === 'string' ? q : q.type);
 const graveCount = n => Math.min(world.graves.length, 3 + n);
 function startWave(n) {
-  const boss = n % 5 === 0;
+  const boss = n % 8 === 0;
   const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
   run.mod = !boss && n >= 3 && Math.random() < 0.45 ? pick(pool) : null;
   run.finisher = false;
@@ -549,13 +562,14 @@ function startWave(n) {
 function startRun() {
   sfx.initAudio();
   call('startMusic');
-  st = stats(save.owned);
+  run.perks = [];
+  st = withPerks(stats(save.owned));
   foot.setGear(st.gear);
   enemies.clear();
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); hoardLevel();
   state = 'run';
 
@@ -573,7 +587,7 @@ function exhausted() {
     banner('Second wind!'); if (sfx.playLevelUp) call('playLevelUp'); else sfx.playUpgrade();
     return;
   }
-  state = 'rest'; restT = 0;
+  state = 'rest'; restT = 0; run.cardsOpen = false; $('cards').hidden = true;
   // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
   run.queue.length = 0;
   enemies.crumbleAll?.();
@@ -601,7 +615,7 @@ function drawTree() {
   renderTree(box, save.owned, save.coins, (id, cost) => {
     const gearBefore = st.gear;
     save.coins -= cost; save.owned[id] = (save.owned[id] | 0) + 1; persist();
-    st = stats(save.owned); foot.setGear(st.gear);
+    st = withPerks(stats(save.owned)); foot.setGear(st.gear);
     world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
     call('playBuy');
     if (st.gear !== gearBefore) setTimeout(() => call('playLevelUp'), 180);
@@ -647,7 +661,110 @@ function finisher(pos) {
 
 
 const COMBO_TIERS = [[3, 'Nice!'], [5, 'Great!'], [8, 'Bone-crushing!'], [12, 'Stomptastic!'], [18, 'LEGENDARY!']];
+// ---------- v6: Super Stomp ----------
+// every squashed skeleton fills the meter; when it's full the next stomp shakes the whole area
+function chargeSuper(k) {
+  if (run.superReady || state !== 'run') return;
+  run.superK = Math.min(1, (run.superK || 0) + k * st.superGain);
+  call('playSuperCharge', run.superK);
+  if (run.superK >= 1) {
+    run.superReady = true;
+    call('playSuperReady');
+    banner('SUPER STOMP ready!', 'Your next stomp shakes the whole area', 'gold', icon('ICONS', 'quake'));
+    fx.ring(foot.root.position.x, foot.root.position.z, 1.6, 0xffd23f);
+  }
+}
+function superStomp(x, z) {
+  run.superReady = false; run.superK = 0;
+  const r = 3.4 * st.superSize, p = new THREE.Vector3(x, 0, z);
+  const res = enemies.stomp(x, z, r, st, { quake: true, crit: true, blast: true });
+  stompPowers(x, z, r); stompProps(x, z, r);
+  call('playSuperStomp'); call('duckMusic', 0.3, 1.4);
+  ground.stomp(x, z, 1.6, 3); world.impact?.(x, z, r, 3);
+  fx.explosion?.(x, z, r * 0.8);
+  for (let i = 0; i < 4; i++) setTimeout(() => fx.ring(x, z, r * (0.5 + i * 0.32), [0xffffff, 0xffd23f, 0xff8a1f, 0xffe07a][i]), i * 70);
+  fx.dust(x, z, r); fx.dust(x, z, r * 0.6); fx.dirt(x, z, 30); fx.coins(p.clone().setY(0.5), 8);
+  hitstop(0.2); slowmo(1.1); addTrauma(1); punch(1.4, p); fovKick = Math.max(fovKick, 3.2); flash();
+  pow(['SUPER STOMP!!'], p.clone().setY(2), 'big');
+  if (res.hits) setTimeout(() => floater(`${res.hits} squashed!`, p.clone().setY(2.6), 'gain'), 350);
+  stomp.squash = 1;
+  return res;
+}
+// ---------- v6: perk cards (every 3 waves, pick 1 of 3; they last for the run) ----------
+const PERKS = [
+  { id: 'soles', name: 'Thick soles', desc: 'Stomps hit a 15% bigger area.', icon: 'wide', apply: s => { s.radius *= 1.15; } },
+  { id: 'zoom', name: 'Zoomies', desc: 'Stomp 15% faster.', icon: 'quick', apply: s => { s.rate *= 1.15; } },
+  { id: 'pockets', name: 'Deep pockets', desc: '+1 coin for every skeleton.', icon: 'bounty', apply: s => { s.bounty += 1; } },
+  { id: 'snack', name: 'Toe snack', desc: '+20 max energy and fill it up now.', icon: 'massage', apply: s => { s.energy += 20; }, now: () => { run.max += 20; run.energy = run.max; } },
+  { id: 'chain', name: 'Combo chain', desc: 'Combos last 1 second longer and go 4 higher.', icon: 'combo', apply: s => { s.comboWindow += 1; s.comboCap += 4; } },
+  { id: 'battery', name: 'Super battery', desc: 'The Super Stomp meter fills 50% faster.', icon: 'quake', apply: s => { s.superGain *= 1.5; } },
+  { id: 'crater', name: 'Crater maker', desc: 'Super Stomps are 30% bigger.', icon: 'sinkhole', apply: s => { s.superSize *= 1.3; } },
+  { id: 'bubbles', name: 'Bubble luck', desc: 'More power-up bubbles drop.', icon: 'lucky', apply: s => { s.lucky += 0.08; } },
+  { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
+  { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
+  { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
+  { id: 'fingers', name: 'Butterfingers', desc: 'Thieves carrying gold run 35% slower.', icon: 'bugspray', apply: s => { s.slowLoot = true; } },
+  { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
+  { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
+  { id: 'midas', name: 'Midas toe', desc: 'All coins ×1.5 for this run.', icon: 'gold', rare: true, apply: s => { s.coinMult *= 1.5; } },
+  { id: 'heavy', name: 'Heavy heel', desc: 'Stomps do +1 damage.', icon: 'heavy', rare: true, apply: s => { s.damage += 1; } },
+];
+function withPerks(s) {
+  s.superGain = 1; s.superSize = 1;
+  for (const id of run.perks || []) PERKS.find(p => p.id === id)?.apply(s);
+  return s;
+}
+function offerCards() {
+  if (run.cardsOpen) return;
+  const pool = PERKS.filter(p => !(p.rare && run.perks.includes(p.id)) && !['fingers', 'shock', 'quake'].some(id => p.id === id && run.perks.includes(id)));
+  const picks = [];
+  while (picks.length < 3 && pool.length) {
+    const rareOK = Math.random() < 0.22;
+    const cands = pool.filter(p => !!p.rare === rareOK && !picks.includes(p));
+    const c = pick(cands.length ? cands : pool.filter(p => !picks.includes(p)));
+    if (!c) break; picks.push(c);
+  }
+  run.cardsOpen = true;
+  const box = $('cards'), row = $('cardRow');
+  row.textContent = '';
+  picks.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pcard' + (p.rare ? ' rare' : '');
+    b.style.animationDelay = (0.08 + i * 0.12) + 's';
+    const ci = document.createElement('i'); ci.className = 'ci'; ci.innerHTML = icon('ICONS', p.icon) || icon('ICONS', 'gear');
+    const t = document.createElement('b'); t.textContent = p.name;
+    const d = document.createElement('span'); d.textContent = p.desc;
+    b.append(ci, t, d);
+    b.addEventListener('pointerenter', () => call('playCardHover'));
+    b.addEventListener('click', () => pickCard(p, b));
+    row.append(b);
+  });
+  box.hidden = false;
+  call('playCardsAppear');
+  if (picks.some(p => p.rare)) setTimeout(() => call('playPerkRare'), 420);
+}
+function pickCard(p, el) {
+  if (!run.cardsOpen) return;
+  run.cardsOpen = false;
+  run.perks.push(p.id);
+  for (const c of $('cardRow').children) c.classList.add(c === el ? 'picked' : 'gone');
+  call('playCardPick');
+  p.now?.();
+  st = withPerks(stats(save.owned));
+  setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', icon('ICONS', p.icon)); }, 480);
+}
+// an archer's arrow reached the foot
+function onArrowHit(pos) {
+  const cost = Math.round(5 * st.hurtMult);
+  run.energy -= cost; run.arrowHits++;
+  call('playArrowHitFoot');
+  pow(['THWACK!', 'OUCH!', 'PING!'], pos, 'hurt');
+  floater(`-${cost} energy`, pos.clone().add(new THREE.Vector3(0, -0.5, 0)), 'bad');
+  if (run.arrowHits <= 2) floater('Keep your foot moving to dodge arrows!', pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
+  foot.stub?.(); addTrauma(0.3); hurtFlash();
+}
 function onKill(e, pos, how, tag) {
+  chargeSuper(e.T.boss ? 0.3 : e.T.heavy ? 0.08 : 0.05);
   if (state === 'run' && !run.queue.length && !run.finisher && enemies.alive <= 1 && run.wave > 0) finisher(pos);
   else punch(0.22, pos);
   run.combo = now - run.lastKill < st.comboWindow ? run.combo + 1 : 1;
@@ -721,6 +838,10 @@ function onHit(e, pos, kind) {
   else if (kind === 'pumpkin') pow(['CRACK!', 'THWOK!'], pos);
   else if (kind === 'mimic') pow(['CHING!', 'KA-CHING!'], pos);
   else if (kind === 'blink') return;
+  else if (kind === 'dirt') { pow(['DIRT!', 'MISSED!'], pos, 'small'); if (run.digHints++ < 2) floater('It\'s underground! Wait for it to pop up', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
+  else if (kind === 'pop') { pow(['TA-DA!', 'SURPRISE!'], pos, 'small'); return; }
+  else if (kind === 'knockoff') { pow(['KNOCKED OFF!', 'YEEHAW!'], pos, 'big'); hitstop(0.08); addTrauma(0.25); punch(0.5, pos); }
+
   else if (kind === 'golden') {
     pow(['DING!', 'KA-CHING!', 'BLING!'], pos, 'big');
     const c = 6 + run.wave; reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
@@ -1077,6 +1198,7 @@ function impact(x, z) {
   let r = st.radius;
   const opts = {};
   if (st.quake && run.stomps % 8 === 0) { opts.quake = true; r *= 2.6; }
+  else if (run.superReady) { superStomp(x, z); return; }
   else if (run.mega > 0) { run.mega--; opts.crit = true; r *= 2; }
   else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
   const res = enemies.stomp(x, z, r, st, opts);
@@ -1162,15 +1284,17 @@ function update(rdt) {
       }
     } else if (!enemies.alive && run.pause <= 0) {
       run.pause = 2.8;
-      const bonus = Math.round((3 + run.wave * 1.5) * st.coinMult);
+      const bonus = Math.round((2 + run.wave) * st.coinMult);
       save.coins += bonus; run.coins += bonus; persist();
       run.energy = Math.min(run.max, run.energy + st.waveHeal);
       banner(`Wave ${run.wave} cleared!`, `+${bonus} coins, +${st.waveHeal} energy`);
       sfx.playCleared();
       flyCoins(new THREE.Vector3(0, 1, 0), bonus);
+      if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300);
+
     }
-    if (run.pause > 0) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
-    run.energy -= dt * 1.25 * st.drain * (1 + 0.05 * (run.wave - 1));
+    if (run.pause > 0 && !run.cardsOpen) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
+    if (!run.cardsOpen) run.energy -= dt * 1.25 * st.drain * (1 + 0.05 * (run.wave - 1));
     if (st.icepack && !run.iceUsed && run.energy < run.max * 0.25) {
       run.iceUsed = true; run.energy += 20;
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
@@ -1217,7 +1341,7 @@ function update(rdt) {
   for (const o of [...popping]) { o.b.update(rdt, now, null); if (o.b.done) popping.splice(popping.indexOf(o), 1); }
   updateProps(dt);
   if (ground) ground.update(dt);
-  events?.update(dt, state === 'run', run.wave % 5 === 0 && !!enemies.boss);
+  events?.update(dt, state === 'run' && !run.cardsOpen, !!enemies.boss);
 
   // fatigue shows on the foot: slower, redder, sweaty, trembling
   const fat = state === 'title' ? 0 : clamp(1 - run.energy / run.max, 0, 1);
@@ -1226,7 +1350,8 @@ function update(rdt) {
   const HH = HOARD(), overHoard = state === 'run' && pointerOn && Math.hypot(foot.root.position.x - HH.x, foot.root.position.z - HH.z) < HH.r + 0.2;
   if (overHoard && !wasOverHoard && now - noStompT > 2.5) { noStompT = now; call('playNoStomp'); floater('Not on your treasure!', new THREE.Vector3(HH.x, 2.3, HH.z), 'bad'); }
   wasOverHoard = overHoard;
-  const engaged = state === 'run' && pointerOn && !overHoard;
+  const engaged = state === 'run' && pointerOn && !overHoard && !run.cardsOpen;
+
   const frac = stomp.t % 1;
   const rate = st.rate * (1 - 0.35 * fat) * (run.rageT > 0 ? 2.2 : 1);
   if (state === 'run' && (engaged || frac > 0.66)) {
@@ -1317,7 +1442,8 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape },
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit,
+    footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
   ground = createGround({ world, enemies, sfx, fx, stats: () => st, wave: () => run.wave, hooks: {
@@ -1359,7 +1485,7 @@ async function start(data) {
   state = 'title';
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });
-  window.__game = { save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { offerCards, chargeSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); } };
 }
 const hot = window.claude?.hot;

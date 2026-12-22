@@ -29,7 +29,7 @@ export const NODES = [
   { id: 'gold', b: 'gear', name: 'Golden boot', desc: '+50% coins from everything.', cost: 3000, x: 0, lv: 9.4, req: 'steel', gear: 'gold' },
   // stamina: low on the left
   { id: 'stretch', b: 'stamina', name: 'Toe stretches', desc: 'The foot tires 7% slower per rank.', cost: [10, 28, 65], x: -150, lv: 0.95, req: 'bare' },
-  { id: 'massage', b: 'stamina', name: 'Foot massage', desc: '+15 max energy per rank.', cost: [30, 75, 160], x: -468, lv: 2.0, req: 'stretch' },
+  { id: 'massage', b: 'stamina', name: 'Foot massage', desc: '+12 max energy per rank.', cost: [30, 75, 160], x: -468, lv: 2.0, req: 'stretch' },
   { id: 'pedicure', b: 'stamina', name: 'Pedicure', desc: 'Stubbed toes, stolen gold and explosions hurt half as much.', cost: 110, x: -366, lv: 2.95, req: 'massage' },
   { id: 'nap', b: 'stamina', name: 'Power nap', desc: '+15 energy back after each wave, per rank.', cost: [80, 210], x: -482, lv: 3.2, req: 'massage' },
   { id: 'iron', b: 'stamina', name: 'Iron arches', desc: 'Stomping costs half as much energy.', cost: 600, x: -372, lv: 5.05, req: 'pedicure' },
@@ -72,6 +72,10 @@ export const NODES = [
   { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts enemies away from your treasure.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
   { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the closest thief every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
 ];
+// v6 economy: progress has to be earned. Every price is 1.6x (rounded to a friendly number).
+const COST_MULT = 1.6;
+const friendly = c => (c < 50 ? Math.round(c * COST_MULT) : c < 500 ? Math.round(c * COST_MULT / 5) * 5 : Math.round(c * COST_MULT / 10) * 10);
+for (const n of NODES) n.cost = Array.isArray(n.cost) ? n.cost.map(friendly) : friendly(n.cost);
 const BY_ID = Object.fromEntries(NODES.map(n => [n.id, n]));
 export const maxRank = n => Array.isArray(n.cost) ? n.cost.length : 1;
 export const costOf = (n, rank) => Array.isArray(n.cost) ? n.cost[rank] : n.cost;
@@ -90,7 +94,7 @@ export function stats(owned) {
   const r = id => owned[id] | 0, has = id => r(id) > 0;
   return {
     gear: [...GEAR_ORDER].reverse().find(has) || 'bare',
-    energy: 55 * (has('sock') ? 1.2 : 1) + 15 * r('massage'),   // v5b: start weak, upgrades matter
+    energy: 40 * (has('sock') ? 1.2 : 1) + 12 * r('massage'),   // v6: start weak, upgrades matter
     drain: 1 - 0.07 * r('stretch'),
     stompCost: has('iron') ? 0.25 : 0.5,
     radius: 0.6 * (has('sandal') ? 1.15 : 1) * (1 + 0.12 * r('wide')),

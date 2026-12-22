@@ -30,7 +30,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .pill svg{width:24px;height:24px}
 .bump{animation:bump .22s}
 @keyframes bump{50%{transform:scale(1.2)}}
-.energy{display:flex;align-items:center;gap:8px;padding:6px 12px;flex:0 1 270px}
+.energy{display:flex;align-items:center;gap:8px;padding:6px 12px;flex:0 1 230px}
 .energy span{font-size:14px}
 .bar{flex:1;height:16px;background:#dfe9c8;border-radius:9px;overflow:hidden;min-width:80px;box-shadow:inset 0 2px 3px #0002}
 .bar i{display:block;height:100%;background:linear-gradient(#b9f27a,#62c13a);border-radius:9px;transition:width .2s}
@@ -53,7 +53,30 @@ button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
 @keyframes bicopop{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
 .bico2{flex:none;display:block;width:52px;height:52px;line-height:0;filter:drop-shadow(0 3px 0 #0002)}.bico2 svg{width:52px;height:52px}
 @media (max-width:600px){#banner{top:124px;left:8px;padding:8px 14px 8px 8px}#banner .bt{font-size:20px}#banner small{font-size:12px}.bico2,.bico2 svg{width:40px;height:40px}}
-#boss{position:fixed;left:50%;top:70px;transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-events:none}
+#super{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:#fff;box-shadow:0 4px 0 #0002;font:700 13px/1 Fredoka,system-ui;color:#8a5a00;transition:transform .2s}
+#super .sbar{width:64px;height:12px;border-radius:8px;background:#f4e6c0;overflow:hidden;box-shadow:inset 0 2px 3px #0002}
+#super .sbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffd23f,#ff8a1f);border-radius:8px;transition:width .25s}
+#super.ready{background:linear-gradient(135deg,#ffe46b,#ff9a1f);color:#fff;animation:superp .7s ease-in-out infinite alternate;text-shadow:0 2px 0 #b0600a}
+#super.ready .sbar i{background:linear-gradient(90deg,#fff,#fff6c8)}
+@keyframes superp{from{transform:scale(1)}to{transform:scale(1.09);box-shadow:0 0 22px #ffcf3f,0 4px 0 #0002}}
+#cards{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(#1b3a2acc,#0c1d14ee);color:#fff;text-align:center;font-family:Fredoka,system-ui}
+#cards h2{margin:0;font:700 clamp(30px,5vw,48px)/1 Fredoka,system-ui;text-shadow:0 4px 0 #0005;animation:cardsT .5s cubic-bezier(.3,1.6,.5,1)}
+#cards p{margin:8px 0 22px;opacity:.85;font-size:16px}
+#cardRow{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;padding:0 12px}
+.pcard{width:190px;min-height:250px;border:0;border-radius:22px;padding:18px 14px;background:linear-gradient(170deg,#ffffff,#e7f7ec);color:#1f4a33;box-shadow:0 8px 0 #2f6b48,0 18px 40px #0006;cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:cardIn .55s cubic-bezier(.3,1.5,.5,1) forwards;transition:transform .15s}
+.pcard:hover,.pcard:focus-visible{transform:translateY(-10px) rotate(-1.5deg) scale(1.04);outline:none}
+.pcard .ci{width:84px;height:84px;line-height:0}.pcard .ci svg{width:84px;height:84px}
+.pcard b{font-size:21px;line-height:1.1}.pcard span{font-size:14px;line-height:1.35;opacity:.9}
+.pcard.rare{background:linear-gradient(170deg,#fff4c2,#ffc94a);box-shadow:0 8px 0 #b0700a,0 0 30px #ffd23f99,0 18px 40px #0006;color:#5a3200}
+.pcard.rare::before{content:'RARE';font-size:12px;letter-spacing:2px;background:#ff8a1f;color:#fff;padding:3px 10px;border-radius:9px}
+.pcard.picked{animation:cardPick .5s ease-in forwards}.pcard.gone{animation:cardGone .35s ease-in forwards}
+@keyframes cardIn{0%{opacity:0;transform:translateY(80px) rotate(8deg) scale(.7)}100%{opacity:1;transform:none}}
+@keyframes cardPick{0%{transform:scale(1.05)}40%{transform:scale(1.18) rotate(-3deg)}100%{transform:scale(.3) translateY(-300px);opacity:0}}
+@keyframes cardGone{to{transform:translateY(90px) scale(.8);opacity:0}}
+@keyframes cardsT{0%{transform:scale(.3)}100%{transform:scale(1)}}
+@media (max-width:600px){#super{order:6}#super .sbar{width:60px}.pcard{width:150px;min-height:200px;padding:12px 10px}.pcard .ci,.pcard .ci svg{width:60px;height:60px}.pcard b{font-size:17px}}
+#boss{position:fixed;left:50%;top:70px;
+transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-events:none}
 #boss b{font:700 20px/1 Fredoka,system-ui;color:#fff;text-shadow:0 2px 0 #6b1f12,0 4px 10px #0005}
 #boss .bar{height:18px;margin-top:4px;background:#5a1d14aa;box-shadow:0 3px 0 #6b1f12}
 #boss .bar i{background:linear-gradient(#ff9a7a,#e2402a)}
@@ -201,6 +224,7 @@ button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
   <span class="pill" id="pCoins" title="Coins"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="nCoins">0</span></span>
   <span class="pill" id="wave"><i class="hico" id="wIco"></i><span id="waveT">Wave –</span></span>
   <div class="energy" title="Foot energy: drains over time, with every stomp, when an enemy crosses the line, and when you stub your toe"><i class="hico" id="eIco"></i><span>Energy</span><div class="bar" id="eBar"><i id="eFill"></i></div></div>
+  <div id="super" title="Super Stomp: fills up as you squash skeletons. When it's full, your next stomp shakes the whole field."><b>SUPER</b><div class="sbar"><i id="sFill"></i></div></div>
   <button id="gfx" type="button">Graphics: fancy</button>
   <button id="mute" type="button">Sound on</button>
 </header>
@@ -209,6 +233,7 @@ button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
 <div id="powers" aria-hidden="true"></div>
 <div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
 <div id="floaters"></div>
+<div id="cards" hidden><h2>Pick a perk!</h2><p>It lasts until the end of this run.</p><div id="cardRow"></div></div>
 <p id="hint" class="off">Point at the thieves. Your foot stomps by itself. Upgrade it to stomp faster!</p>
 
 <section id="title" class="panel">

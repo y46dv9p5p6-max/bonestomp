@@ -70,6 +70,23 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     // golden: three stomps
     E.clear(); { const gd = mk('golden', -2, 0); gd.speed = 0; S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive1 = E.list.includes(gd); S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive2 = E.list.includes(gd); S(-2, 0); step(3);
       log.push(['golden takes 3 stomps', alive1 && alive2 && !E.list.includes(gd)]); }
+    // v6: archer shoots an arrow at the foot; standing still gets you hit
+    E.clear(); { G.aimAt(0, 0.5); const ar = mk('archer', 0, -2.5); ar.speed = 0; ar.shootT = 0.5; const en0 = G.run.energy; ar.mode = 'walk'; for (let i = 0; i < 120; i++) step(1);
+      log.push(['archer arrow hits a still foot', G.run.arrowHits > 0 || G.run.energy < en0 - 3]); }
+    // v6: bomber explodes on stomp and takes neighbours with it
+    E.clear(); { const bm = mk('bomber', -1, -1); const nb = mk('skeleton', -0.2, -1.4); bm.mode = nb.mode = 'walk'; S(-1, -1); step(60); log.push(['bomber blows up neighbours', gone(bm) && gone(nb)]); }
+    // v6: digger can't be hit underground, then pops up near the hoard
+    E.clear(); { const dg = mk('digger', 1, -3); dg.mode = 'walk'; step(10); const under = dg.under; S(dg.x, dg.z); const survived = E.list.includes(dg);
+      let n = 0; while (dg.under && n++ < 900) step(1); log.push(['digger immune underground, pops up', under && survived && !dg.under]); S(dg.x, dg.z); S(dg.x, dg.z); step(5); log.push(['digger squashed after popping up', gone(dg)]); }
+    // v6: rider: first stomp knocks off the rider (spawns a skeleton), hound remains
+    E.clear(); { const rd = mk('rider', 2, -2); rd.speed = 0; rd.mode = 'walk'; S(2, -2); log.push(['rider knocked off', rd.type === 'hound' && E.list.some(e => e.type === 'skeleton')]); }
+    // v6: super stomp: fill meter, next stomp clears a big area
+    E.clear(); { G.run.superReady = false; G.run.superK = 0; G.chargeSuper(1.1); const ready = G.run.superReady; const far = [mk('skeleton', 2.6, 0), mk('skeleton', -2.5, 0.5), mk('skeleton', 0, -2.6)]; far.forEach(e => e.mode = 'walk');
+      G.impact(0, 0); step(30); log.push(['super stomp ready and clears a big area', ready && !G.run.superReady && far.every(gone)]); }
+    // v6: perk cards open, pick one, stats change
+    { const r0 = G.st().radius; G.run.perks = []; G.offerCards(); const cards = [...document.querySelectorAll('#cardRow .pcard')]; const open = G.run.cardsOpen && cards.length === 3;
+      const idx = cards.findIndex(c => c.textContent.includes('Thick soles')); (cards[idx >= 0 ? idx : 0]).click();
+      log.push(['perk cards: 3 offered, pick applies', open && !G.run.cardsOpen && G.run.perks.length === 1 && (idx < 0 || G.st().radius > r0 * 1.1)]); }
     // gift
     G.gift(-2, -1); G.props[0].t = 2; G.impact(-2, -1); log.push(['gift opened', G.props.length === 0]);
     // every event starts and ends without errors

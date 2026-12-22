@@ -60,6 +60,11 @@ export const TYPES = {
   slime2: { hp: 1, speed: [0.75, 0.85], coins: 2, size: 0.32, rise: 0.3, h: 0.5, cross: 0.6, model: 'slime', opts: { size: 0.6 }, split: 'slime3' },
   slime3: { hp: 1, speed: [0.95, 1.1], coins: 2, size: 0.22, rise: 0.3, h: 0.3, cross: 0.3, model: 'slime', opts: { size: 0.35 } },
   hand: { hp: 1, speed: [0, 0], coins: 4, size: 0.42, rise: 0, h: 0, cross: 0, still: true },
+  // v6 skeleton crew
+  archer: { hp: 1, speed: [0.42, 0.5], coins: 4, size: 0.36, rise: 1.1, h: 1.5, cross: 1, model: 'skeleton', opts: { variant: 'archer' }, bones: true, ranged: true },
+  bomber: { hp: 1, speed: [0.5, 0.6], coins: 4, size: 0.4, rise: 1.0, h: 1.4, cross: 2, model: 'skeleton', opts: { variant: 'bomber' }, bones: true, bomb: true },
+  digger: { hp: 1, speed: [0.55, 0.65], coins: 5, size: 0.36, rise: 1.0, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'digger' }, bones: true, digger: true },
+  rider: { hp: 1, speed: [1.25, 1.45], coins: 7, size: 0.45, rise: 0.9, h: 1.2, cross: 1, model: 'dog', opts: { rider: true }, bones: true },
   mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
@@ -128,7 +133,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       ht: 0, summonT: 5, summon: 0, stepT: 0,
       loot: 0, lootM: null, ox: rnd(-0.75, 0.75), exitX: 0, exitZ: 0, hd: 99, fenceCD: 0,
     };
-    if (type === 'hound') e.wobF = rnd(1.4, 2.1);
+    if (type === 'hound' || type === 'rider') e.wobF = rnd(1.4, 2.1);
+    if (type === 'archer') { e.shootT = rnd(2, 4); e.draw = 0; }
     m.root.position.set(x, 0, z);
     if (mode === 'rise') { m.setRise?.(1); e.y = -T.h; }
     list.push(e);
@@ -237,6 +243,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75)) { res.air++; continue; }
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
+        // a digger tunnelling under the lawn: the foot just hits dirt
+        if (e.T.digger && e.under) { res.clinks++; hooks.onHit(e, at(e, 0.3), 'dirt'); continue; }
         // Grabby Hand still under the dirt
         if (e.type === 'hand' && e.ht < 0.2) { res.clinks++; continue; }
       }
@@ -271,6 +279,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
         if (e.armor) { e.armor = 0; e.m.setArmor?.(0); hooks.onArmor?.(e, 'helmet', at(e, 1.4)); }
       // falls through: an unarmoured knight is a skeleton
+      case 'archer': case 'digger':
       case 'skeleton':
         if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
         e.mode = 'down'; e.mt = 0; e.y = 0; e.vy = 0;
@@ -322,12 +331,22 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         fx.dirt(e.x, e.z, 10);
         hooks.onHit(e, at(e, 0.6), 'mole');
         return;
-      case 'beetle':
+      case 'beetle': case 'bomber':
         if (e.fuseT > 0 || opts.blast) { explode(e, st); return; }
         e.fuseT = FUSE; e.panic = 2; e.side = Math.random() < 0.5 ? -1 : 1;
-        sfx.playFuse?.();
+        if (e.type === 'bomber' && sfx.playKegFuse) say(e.x, 'playKegFuse'); else sfx.playFuse?.();
         hooks.onHit(e, at(e, 0.6), 'fuse');
         return;
+      case 'rider': {
+        // the first stomp knocks the rider off; the hound keeps running on its own
+        e.m.setRider?.(false);
+        const r = spawnAt('skeleton', e.x + 0.35, e.z - 0.2, 1, 'walk'); r.mode = 'down'; r.mt = 0;
+        fx.bones(at(e, 0.9), 4, false);
+        say(e.x, sfx.playRiderKnockoff ? 'playRiderKnockoff' : 'playBoneCollapse');
+        e.type = 'hound'; e.T = TYPES.hound; e.panic = 1.2;
+        hooks.onHit(e, at(e, 1.1), 'knockoff');
+        return;
+      }
       case 'brute': case 'king': {
         e.hp -= (opts.blast ? 2 : dmg) + (st.whack ? 1 : 0);
 
@@ -346,6 +365,47 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       }
     }
   }
+
+  // Archer arrows: aimed at where the foot is when the string is released, so moving the foot dodges them
+  const arrows = [];
+  const ARROW_FALLBACK = { shaft: new THREE.CylinderGeometry(0.015, 0.015, 0.6, 6).rotateX(Math.PI / 2), tip: new THREE.ConeGeometry(0.04, 0.1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.33) };
+  const ARROW_MAT = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.6 }), TIP_MAT = new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.6, roughness: 0.3 });
+  function arrowMesh() {
+    const mk = MODELS.skeleton?.makeArrow;
+    if (mk) { try { return mk(); } catch { /* fall back */ } }
+    const g = new THREE.Group(); g.add(new THREE.Mesh(ARROW_FALLBACK.shaft, ARROW_MAT), new THREE.Mesh(ARROW_FALLBACK.tip, TIP_MAT)); return g;
+  }
+  function shoot(e, fp) {
+    const m = arrowMesh();
+    const from = new THREE.Vector3(e.x, Math.max(0, e.y) + 1.15, e.z), to = new THREE.Vector3(fp.x, fp.y + 0.3, fp.z);
+    m.position.copy(from); scene.add(m);
+    arrows.push({ m, from, to, t: 0, T: 0.55 + from.distanceTo(to) * 0.035, stuck: -1 });
+    say(e.x, 'playArrowShoot');
+  }
+  const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+  function arrowAt(a, k, out) { return out.lerpVectors(a.from, a.to, k).setY(THREE.MathUtils.lerp(a.from.y, a.to.y, k) + Math.sin(Math.PI * k) * 0.9); }
+  function updateArrows(dt) {
+    for (let i = arrows.length - 1; i >= 0; i--) {
+      const a = arrows[i];
+      if (a.stuck >= 0) { a.stuck += dt; if (a.stuck > 1.6) { a.m.scale.multiplyScalar(Math.max(0, 1 - dt * 8)); } if (a.stuck > 2) { scene.remove(a.m); arrows.splice(i, 1); } continue; }
+      a.t += dt;
+      const k = Math.min(1, a.t / a.T);
+      arrowAt(a, k, tmpA); arrowAt(a, Math.min(1.02, k + 0.02), tmpB);
+      a.m.position.copy(tmpA); a.m.lookAt(tmpB);
+      if (k >= 1) {
+        const fp = hooks.footPos?.();
+        if (fp && Math.hypot(fp.x - a.to.x, fp.y + 0.3 - a.to.y, fp.z - a.to.z) < 0.95) {
+          hooks.onArrowHit?.(a.m.position.clone());
+          scene.remove(a.m); arrows.splice(i, 1);
+        } else {
+          // missed: it drops into the lawn and sticks there for a moment
+          a.m.position.set(a.to.x, 0.18, a.to.z); a.m.rotation.set(-1.1, a.m.rotation.y, 0); a.stuck = 0;
+          fx.dirt(a.to.x, a.to.z, 3); say(a.to.x, 'playArrowMiss');
+        }
+      }
+    }
+  }
+  function clearArrows() { for (const a of arrows) scene.remove(a.m); arrows.length = 0; }
 
   // Skull Mage: vanish in a puff and pop up a bit further along
   function blink(e, why) {
@@ -374,11 +434,12 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     for (const o of [...list]) {
       if (o === e || !hittable(o) || o.mode === 'rise') continue;
       if (Math.hypot(o.x - e.x, o.z - e.z) > r + o.T.size) continue;
-      if (o.type === 'beetle') { if (o.fuseT <= 0 || o.fuseT > 0.3) { o.fuseT = 0.25; sfx.playChain?.(); } continue; }
+      if (o.T.bomb || o.type === 'beetle') { if (o.fuseT <= 0 || o.fuseT > 0.3) { o.fuseT = 0.25; sfx.playChain?.(); } continue; }
       o.flash = 1; caught++;
       if (o.frozen) thaw(o);
       hit(o, st, { blast: true });
     }
+    if (e.T.bomb && sfx.playKegBoom) say(e.x, 'playKegBoom', 1 + Math.min(0.6, caught * 0.1));
     hooks.onExplode?.(e.x, e.z, r, caught);
     kill(e, 'boom');
   }
@@ -467,6 +528,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   function update(dt, t) {
+    updateArrows(dt);
     const st = stats(), md = mods();
     const hs = holes();
     const slowAll = md.slow || 1, magnet = md.magnet || null;
@@ -575,6 +637,33 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             } else sp *= 0.15;
             break;
           }
+          case 'archer': {  // stops to shoot arrows at the foot: move the foot and it misses!
+            e.shootT -= dt;
+            const fp = hooks.footPos?.();
+            if (e.shootT < 0.9 && fp && !e.loot && e.panic <= 0) {
+              const was = e.draw;
+              e.draw = Math.min(1, 1 - Math.max(0, e.shootT) / 0.9); m.setDraw?.(e.draw); sp = 0;
+              e.faceX = fp.x; e.faceZ = fp.z;
+              if (was === 0) say(e.x, 'playBowDraw');
+              if (e.shootT <= 0) { shoot(e, fp); e.shootT = rnd(4.5, 6.5); e.draw = 0; m.setDraw?.(0); }
+            } else if (e.draw > 0) { e.draw = 0; m.setDraw?.(0); if (e.shootT < 0.9) e.shootT = 1.5; }
+            break;
+          }
+          case 'digger':    // tunnels fast under the lawn, pops out close to the hoard
+            if (e.dug === undefined) { e.dug = 1; e.under = true; e.digT = 0; }
+            if (e.under) {
+              e.burrow = Math.min(1, e.burrow + dt * 4); m.setBurrow?.(e.burrow); m.setDig?.(t * 10);
+              sp *= 1.7;
+              e.digT -= dt;
+              if (e.digT <= 0) { e.digT = 0.22; fx.dirt(e.x, e.z, 2); if (Math.random() < 0.25) say(e.x, 'playShovelDig'); }
+              if (e.hd < 2.8 || e.mt > 9) { e.under = false; say(e.x, 'playDiggerPop'); fx.dirt(e.x, e.z, 16); e.flash = 0.6; e.vy = 4; hooks.onHit?.(e, at(e, 1.2), 'pop'); }
+            } else if (e.burrow > 0) { e.burrow = Math.max(0, e.burrow - dt * 5); m.setBurrow?.(e.burrow); }
+            break;
+          case 'rider':
+            e.bark -= dt;
+            if (e.bark <= 0) { e.bark = rnd(1.2, 2.2); say(e.x, 'playGallop'); }
+            break;
+          case 'bomber':
           case 'beetle':
             if (e.fuseT > 0) {
               e.fuseT -= dt; e.panic = 1;
@@ -641,12 +730,12 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         e.x = clamp(e.x + dx / len * sp * dt, -xl, xl);
         e.z = clamp(e.z + dz / len * sp * dt, -D2, D2);
         if (e.lootM) { e.lootM.rotation.y += dt * 5; e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28 + 0.06 * Math.sin(t * 9 + e.wob); }
-        const want = Math.atan2(dx, dz);
+        const want = e.draw > 0 && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);
         let diff = want - m.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         m.root.rotation.y += diff * Math.min(1, dt * 6);
         if (e.type !== 'hopper' && !e.T.flies) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }
         e.phase += dt * sp * 9;
-        if (e.type !== 'hopper' && !(e.type === 'mole' && e.under) && !(e.type === 'pumpkin' && e.roll > 0.5)) m.setWalk(e.phase, 1);
+        if (e.type !== 'hopper' && !((e.type === 'mole' || e.T.digger) && e.under) && !(e.type === 'pumpkin' && e.roll > 0.5) && !(e.draw > 0)) m.setWalk(e.phase, 1);
         m.setPanic(Math.max(0, Math.min(1, e.panic * 2)));
         m.setAngry(Math.min(1, e.angry * 0.4 + (isNight() ? 0.6 : 0)));
         // walked into a sinkhole
@@ -662,7 +751,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             const ux = (e.x - H.x) / (hd || 1), uz = (e.z - H.z) / (hd || 1);
             e.x += ux * 1.1; e.z += uz * 1.1; if (!e.T.flies) e.vy = 5; e.panic = 1.2; e.side = Math.sign(ux) || 1; e.flash = 0.6; e.fenceCD = 2;
           } else if (hd < H.r + Math.min(0.45, e.T.size) + 0.05) {
-            if (e.type === 'beetle') { e.mode = 'crossing'; hooks.onCross(e, at(e, 1)); explode(e, st); continue; }
+            if (e.type === 'beetle' || e.T.bomb) { e.mode = 'crossing'; hooks.onCross(e, at(e, 1)); world.hoard?.take?.(); explode(e, st); continue; }
+
             grab(e);
           }
         }
@@ -746,10 +836,12 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     threats() { return list.filter(e => e.mode === 'walk' && !e.T.still).sort((a, b) => (a.hd - (a.loot ? 9 : 0)) - (b.hd - (b.loot ? 9 : 0))); },
 
     get boss() { return list.find(e => e.T.boss && alive(e)) || null; },
-    clear() { for (const e of [...list]) remove(e); },
+    clear() { for (const e of [...list]) remove(e); clearArrows(); },
     // the run is over: every enemy crumbles into a little puff of bones, one after another
     crumbleAll() {
+      clearArrows();
       const all = [...list];
+
       all.forEach((e, i) => {
         e.mode = 'gone'; e.loot = 0;
         setTimeout(() => {
