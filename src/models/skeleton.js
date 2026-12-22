@@ -1,6 +1,6 @@
 // The skeleton toy line: cheap, glossy injection-moulded plastic figurines with chunky dog-bone
 // limbs, big rounded skulls with sloppily painted sockets and small red glint eyes.
-// build({ variant }) makes one of five figures (all share one rig and one pose API):
+// build({ variant }) makes one of nine figures (all share one rig and one pose API):
 //   'normal'   skeleton (~1.4), the classic; the game gilds it for the golden skeleton
 //   'knight'   Bone Knight (~1.45): dented kettle helmet with a red crest, big round shield.
 //              Extras: setArmor(k), makePiece('helmet' | 'shield')
@@ -9,11 +9,23 @@
 //   'boneling' (~0.6): a tiny angry skeleton kid with an oversized skull (6 meshes, swarms)
 //   'mage'     Skull Mage (~1.5 with hat): purple robe, floppy pointed hat, crooked staff with a
 //              glowing cyan gem. Extra: setCast(k)
+//   'archer'   Bone Archer (~1.55 with hood + quiver): blue hood + dagged mantle, red-wrapped recurve bow,
+//              quiver of red-fletched arrows. Extras: setDraw(k, nocked = true), setAim(pitch) or
+//              setAim(yaw, pitch); module export makeArrow() (projectile, 0.62 long, tip +Z)
+//   'bomber'   Bone Bomber (~1.45): orange bandana, hugging a big round black bomb with a
+//              burning fuse. Extras: setFuse(k), setBomb(on); module export makeBomb()
+//   'digger'   Bone Digger (~1.55 with hat): yellow hard hat with a headlamp, blue neckerchief,
+//              shovel. Extras: setDig(phase, amount = 1) (setDig(null) stops), setBurrow(k)
+//   'rider'    Bone Rider (~1.0 standing, ~0.62 above the seat when seated): a little jockey
+//              skeleton with a red jockey cap, a red cape and a striped toy lance. Extra: setSeated(k) (default 1).
+//              When seated its origin is the SEAT (bottom of the pelvis), not the feet.
+//              dog.js build({ rider: true }) mounts one on a saddled Bone Hound.
 // Geometry and materials are shared module-wide (per variant). Most parts are merged into
-// vertex-coloured meshes (bone + paint in one draw call). The normal skeleton keeps its painted
-// sockets as separate meshes named "socket" (and the glint "eye") so the game's gold material
-// swap leaves them dark. setFlash clones materials lazily per instance (only while flashing) and
-// picks up whatever material is on a mesh at that moment, so it also works on a gilded skeleton.
+// vertex-coloured meshes (bone + paint in one draw call). The normal skeleton and the four newer
+// variants keep their painted sockets as separate meshes named "socket" (and the glint "eye") so
+// the game's gold material swap leaves them dark. setFlash clones materials lazily per instance
+// (only while flashing) and picks up whatever material is on a mesh at that moment, so it also
+// works on a gilded skeleton.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -25,6 +37,9 @@ const smooth = t => { t = clamp01(t); return t * t * (3 - 2 * t); };
 // palette (sRGB)
 const BONE = 0xf3e8c9, PAINT = 0x2a1c16, RED = 0xd8262b, WOOD = 0x9b5e30, WOOD_D = 0x5e3519,
   ROBE = 0x7c46c4, ROBE_D = 0x5a2f9a, GOLDEN = 0xf2c14e, TAPE = 0xeeb486, TAPE_PAD = 0xfbe2c4, STRAP = 0x7a4626;
+const HOOD = 0x2f6fd0, HOOD_D = 0x1d4c9c, LEATHER = 0x8c4f24, LEATHER_D = 0x5a3016, SHAFT = 0xe2b678, FLETCH = 0xe8262b,
+  BOW = 0xb8692c, STEEL = 0xb3bdc9, STEEL_D = 0x6c7480, HAT = 0xffc21a, HAT_D = 0xe39a0a, DIRT = 0x8f5a2c, DIRT_D = 0x6a4020,
+  DIRT_L = 0xa8703c, BANDANA = 0xff7417, BANDANA_D = 0xd9520a, BOMB = 0x26262e, BRASS = 0xd9a62e, ROPE = 0xd6b27a, SCARF = 0x2f78e0, CAPE = 0xe0262b, WHITE_P = 0xfff8ee;
 
 // ------------------------------------------------------------------ shared materials
 let M = null;
@@ -42,6 +57,16 @@ function mats() {
       clearcoatRoughness: 0.5, sheen: 0.6, sheenColor: new THREE.Color(0xd9b8ff), sheenRoughness: 0.5 }),
     gem: new THREE.MeshStandardMaterial({ color: 0x40d8ff, emissive: 0x00c4ff, emissiveIntensity: 0.9, roughness: 0.15, toneMapped: false }),
     magic: new THREE.MeshBasicMaterial({ color: 0x38e4ff, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }),
+    // newer variants
+    clothD: new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.66, clearcoat: 0.12,
+      clearcoatRoughness: 0.5, sheen: 0.5, sheenColor: new THREE.Color(0xfff0d8), sheenRoughness: 0.5, side: THREE.DoubleSide }),
+    matte: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.86 }),   // dirt, rope
+    string: new THREE.MeshBasicMaterial({ color: 0xfff4dc }),
+    bomb: plastic(BOMB, { roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, emissive: 0xff1a00, emissiveIntensity: 0 }),
+    spark: new THREE.MeshBasicMaterial({ color: 0xffc23a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    lens: new THREE.MeshStandardMaterial({ color: 0xfff6c0, emissive: 0xffe680, emissiveIntensity: 1.6, roughness: 0.2, toneMapped: false }),
+    beam: new THREE.MeshBasicMaterial({ color: 0xfff0a0, vertexColors: true, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+    sweat: plastic(0x8fdcff, { roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.9 }),
   };
   return M;
 }
@@ -172,9 +197,8 @@ function shared() {
   });
 }
 // the classic skeleton body (normal, knight and mage share these)
-function classicBody() {
-  if (GEO.classic) return GEO.classic;
-  const torso = [
+function classicTorsoParts() {
+  return [
     xf(cap(0.036, 0.34, 2, 8), [0, 0.76, -0.1]),
     ribGeo(0.135, 0.032, 0.86), ribGeo(0.15, 0.033, 0.785), ribGeo(0.13, 0.031, 0.71),
     xf(rbox(0.06, 0.2, 0.035, 0.016), [0, 0.79, 0.115], [-0.08, 0, 0]),
@@ -185,6 +209,10 @@ function classicBody() {
     xf(sph(0.07), [0.11, 0.6, -0.01], [0, 0, 0], [1.1, 0.9, 1]),
     xf(cap(0.036, 0.06, 2, 8), [0, 0.655, -0.09]),
   ];
+}
+function classicBody() {
+  if (GEO.classic) return GEO.classic;
+  const torso = classicTorsoParts();
   const k = skull({});
   return (GEO.classic = {
     torso: vmerge(bone(torso)),
@@ -397,6 +425,310 @@ function mageGeo() {
   });
 }
 
+// ------------------------------------------------------------------ newer variants (archer, bomber, digger, rider)
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+// an open-front lathe/sphere helper: sphere slice centred on c (theta from the top, phi gap at the front)
+const sphSlice = (r, c, s, t0, t1, gap = 0, ws = 22, hs = 6) =>
+  xf(new THREE.SphereGeometry(r, ws, hs, Math.PI / 2 + gap / 2, Math.PI * 2 - gap, t0, t1 - t0), c, [0, 0, 0], s);
+// lumpy dirt mound (root-local, on the ground): a crater ring with clods around it
+function moundGeo() {
+  const prof = [[0.0, 0.18], [0.12, 0.17], [0.24, 0.14], [0.36, 0.09], [0.46, 0.04], [0.55, 0.0]].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof.reverse(), 26);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(x, z), r = Math.hypot(x, z);
+    const n = 1 + 0.1 * Math.sin(a * 5 + 1.3) + 0.06 * Math.sin(a * 9 + 0.4);
+    p.setXYZ(i, x * n, y * (1 + 0.35 * Math.sin(a * 4 + r * 9)) , z * n);
+  }
+  g.computeVertexNormals();
+  const parts = [[g, DIRT]];
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * Math.PI * 2 + 0.3 * Math.sin(i * 7), r = 0.5 + 0.14 * ((i * 37) % 5) / 5;
+    parts.push([xf(sph(0.035 + 0.02 * (i % 3), 7, 5), [Math.sin(a) * r, 0.02, Math.cos(a) * r], [i, i * 2, 0], [1, 0.7, 1]), i % 2 ? DIRT_D : DIRT_L]);
+  }
+  for (let i = 0; i < 5; i++) {      // lumps on the slope
+    const a = i / 5 * Math.PI * 2 + 0.6;
+    parts.push([xf(sph(0.06, 8, 5), [Math.sin(a) * 0.3, 0.115, Math.cos(a) * 0.3], [0, 0, 0], [1, 0.6, 1]), i % 2 ? DIRT_L : DIRT_D]);
+  }
+  return vmerge(parts);
+}
+
+// one arrow, centred at the origin, tip toward +Z (~0.62 long), as [geometry, colour] pairs
+function arrowParts() {
+  const out = [
+    [xf(cyl(0.013, 0.013, 0.5, 6), [0, 0, -0.03], [Math.PI / 2, 0, 0]), SHAFT],
+    [xf(new THREE.ConeGeometry(0.036, 0.1, 8), [0, 0, 0.27], [Math.PI / 2, 0, 0]), STEEL],
+    [xf(cyl(0.02, 0.02, 0.03, 8), [0, 0, 0.215], [Math.PI / 2, 0, 0]), STEEL_D],
+    [xf(sph(0.018, 7, 5), [0, 0, -0.29]), LEATHER_D],
+  ];
+  for (let i = 0; i < 3; i++) {       // three fat red vanes
+    const vane = xf(rbox(0.012, 0.06, 0.14, 0.006), [0, 0.034, -0.205], [0.12, 0, 0]);
+    out.push([xf(vane, [0, 0, 0], [0, 0, i * Math.PI * 2 / 3]), FLETCH]);
+  }
+  return out;
+}
+// recurve bow (bow-local: grip at the origin, limbs along +-Y, the back faces +Z, the string side -Z)
+const BOW_TIP = [0.445, -0.105];       // tip (y, z); the string runs between the two tips
+function bowParts() {
+  const half = [[0, 0], [0.1, -0.025], [0.2, -0.07], [0.29, -0.12], [0.36, -0.145], [0.41, -0.14], [0.445, -0.105]];
+  const pts = [...half.slice(1).reverse().map(([y, z]) => V3(0, -y, z)), ...half.map(([y, z]) => V3(0, y, z))];
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const TS = 30, RS = 7;
+  const tube = new THREE.TubeGeometry(curve, TS, 1, RS);
+  const p = tube.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i <= TS; i++) {
+    const u = i / TS, r = lerp(0.04, 0.02, Math.abs(u - 0.5) * 2);
+    curve.getPointAt(u, c);
+    for (let j = 0; j <= RS; j++) {
+      const idx = i * (RS + 1) + j;
+      v.fromBufferAttribute(p, idx).sub(c).multiplyScalar(r);
+      v.x *= 1.3;
+      p.setXYZ(idx, c.x + v.x, c.y + v.y, c.z + v.z);
+    }
+  }
+  tube.computeVertexNormals();
+  return [
+    [tube, BOW],
+    [xf(cyl(0.048, 0.048, 0.15, 10), [0, 0, -0.004]), FLETCH],                // red grip wrap
+    [xf(new THREE.TorusGeometry(0.048, 0.012, 5, 10), [0, 0.075, -0.004], [Math.PI / 2, 0, 0]), LEATHER_D],
+    [xf(new THREE.TorusGeometry(0.048, 0.012, 5, 10), [0, -0.075, -0.004], [Math.PI / 2, 0, 0]), LEATHER_D],
+    [xf(sph(0.03, 8, 6), [0, BOW_TIP[0], BOW_TIP[1]]), BONE], [xf(sph(0.03, 8, 6), [0, -BOW_TIP[0], BOW_TIP[1]]), BONE],
+  ];
+}
+// the bow string: a thin 3-ring tube (top tip, nock, bottom tip), one per bow (positions are updated)
+function stringGeo() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 3), 3));
+  const idx = [];
+  for (let r = 0; r < 2; r++) for (let j = 0; j < 4; j++) {
+    const a = r * 4 + j, b = r * 4 + (j + 1) % 4, c = a + 4, d = b + 4;
+    idx.push(a, c, b, b, c, d);
+  }
+  g.setIndex(idx);
+  return g;
+}
+function setString(g, nz, sway = 0) {
+  const p = g.attributes.position, R = 0.008;
+  const ring = (k, y, z, x = 0) => { for (let j = 0; j < 4; j++) { const a = j * Math.PI / 2 + 0.785; p.setXYZ(k * 4 + j, x + Math.cos(a) * R, y, z + Math.sin(a) * R); } };
+  ring(0, BOW_TIP[0], BOW_TIP[1]); ring(1, 0, nz, sway); ring(2, -BOW_TIP[0], BOW_TIP[1]);
+  p.needsUpdate = true;
+  g.computeBoundingSphere();
+}
+
+function archerGeo() {
+  if (GEO.archer) return GEO.archer;
+  // hood (head-local): a puffy dome with a face opening, a brim over the eyes and a floppy peak
+  const hc = [0, 0.27, -0.025], hs = [1.12, 1.0, 1.07], HR = 0.262;
+  const hoodParts = [
+    [sphSlice(HR, hc, hs, 0, Math.PI * 0.41), HOOD],
+    [sphSlice(HR, hc, hs, Math.PI * 0.41, Math.PI * 0.76, 1.95), HOOD],
+    // rolled rim along the brim (front arc)
+    [xf(new THREE.TorusGeometry(HR * Math.sin(Math.PI * 0.41), 0.026, 6, 14, 1.95 + 0.2), [hc[0], hc[1] + HR * Math.cos(Math.PI * 0.41), hc[2]],
+      [Math.PI / 2, 0, Math.PI / 2 - (1.95 + 0.2) / 2], [hs[0], hs[2], 1]), HOOD_D],
+    // floppy peak at the back
+    [xf(new THREE.ConeGeometry(0.11, 0.26, 12, 3), [0, 0.47, -0.2], [-1.15, 0, 0]), HOOD],
+    [xf(sph(0.035, 8, 6), [0, 0.54, -0.33]), HOOD_D],
+  ];
+  // the rim's side edges (vertical) down the face opening
+  for (const sd of [-1, 1]) {
+    const a = Math.PI / 2 + sd * (1.95 / 2), x = -Math.cos(a), z = Math.sin(a);
+    const pts = [];
+    for (let i = 0; i <= 5; i++) {
+      const th = lerp(Math.PI * 0.41, Math.PI * 0.76, i / 5);
+      pts.push(V3(hc[0] + x * HR * Math.sin(th) * hs[0], hc[1] + HR * Math.cos(th), hc[2] + z * HR * Math.sin(th) * hs[2]));
+    }
+    hoodParts.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 6, 0.024, 5), HOOD_D]);
+  }
+  // mantle with a dagged (zig-zag) hem over the shoulders (body space)
+  const prof = [[0.1, 1.0], [0.21, 0.99], [0.335, 0.94], [0.38, 0.87], [0.39, 0.8]].map(([r, y]) => new THREE.Vector2(r, y));
+  const mantle = new THREE.LatheGeometry(prof, 40);
+  const mp = mantle.attributes.position;
+  for (let i = 0; i < mp.count; i++) {
+    const x = mp.getX(i), y = mp.getY(i), z = mp.getZ(i), a = Math.atan2(x, z);
+    const tri = Math.abs(((a / (Math.PI * 2) * 10 + 10.25) % 1) - 0.5) * 2;
+    const w = clamp01((0.84 - y) / 0.04);
+    mp.setXYZ(i, x, y - 0.075 * tri * w, z * 0.92 - 0.025);
+  }
+  mantle.computeVertexNormals();
+  const cloak = vmerge([[mantle, HOOD], [xf(new THREE.TorusGeometry(0.11, 0.03, 6, 16), [0, 0.995, -0.02], [Math.PI / 2, 0, 0], [1, 0.86, 1]), HOOD_D]]);
+  // quiver on the back (built along +Y, then tilted so the arrows poke over the right shoulder)
+  const q = [
+    [xf(cyl(0.075, 0.09, 0.42, 12), [0, 0.21, 0]), LEATHER],
+    [xf(new THREE.TorusGeometry(0.09, 0.017, 6, 14), [0, 0.42, 0], [Math.PI / 2, 0, 0]), LEATHER_D],
+    [xf(new THREE.TorusGeometry(0.078, 0.014, 6, 14), [0, 0.05, 0], [Math.PI / 2, 0, 0]), LEATHER_D],
+    [xf(sph(0.075, 10, 6), [0, 0.0, 0], [0, 0, 0], [1, 0.45, 1]), LEATHER_D],
+  ];
+  [[-0.03, 0.02, 0.0], [0.03, 0.025, 0.1], [0.0, -0.03, -0.12], [0.035, -0.025, 0.2], [-0.035, -0.02, -0.25]].forEach(([x, z, r], i) => {
+    for (const [g, c] of arrowParts()) {
+      if (c === STEEL || c === STEEL_D) { g.dispose(); continue; }
+      q.push([xf(xf(g, [0, 0, 0], [-Math.PI / 2, 0, 0]), [x, 0.68 + (i % 2) * 0.04, z], [0, r * 3, r]), c]);
+    }
+  });
+  const torso = [...bone(classicTorsoParts()),
+    ...q.map(([g, c]) => [xf(g, [0.07, 0.62, -0.2], [-0.3, 0, -0.42]), c]),
+    [xf(rbox(0.055, 0.5, 0.026, 0.012), [0.0, 0.77, 0.16], [-0.12, 0, 0.78]), LEATHER_D],   // quiver strap
+    [xf(rbox(0.05, 0.05, 0.03, 0.012), [0.0, 0.77, 0.178], [-0.12, 0, 0.78]), BRASS],
+  ];
+  return (GEO.archer = {
+    hood: vmerge(hoodParts), cloak, torso: vmerge(torso), bow: vmerge(bowParts()), arrow: vmerge(arrowParts()),
+  });
+}
+
+// a puffed-up copy of the cranium, cut flat below the brow (the cut faces hide inside the skull)
+// (stretched up enough to cover the round top of the cranium too)
+const skullShell = (sc, y0, y1) => [xf(rbox(0.42, 0.33, 0.38, 0.14, 4), [0, 0.265, 0])].map(g => {
+  g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    p.setXYZ(i, p.getX(i) * sc[0], Math.min(y1, Math.max(y0, 0.28 + (p.getY(i) - 0.28) * sc[1])), (p.getZ(i) + 0.005) * sc[2] - 0.005);
+  }
+  return g;      // the original normals still fit (the scale is nearly uniform)
+});
+
+function bomberGeo() {
+  if (GEO.bomber) return GEO.bomber;
+  // bandana (head-local): a tight orange wrap over the top of the skull, knot + tails at the back
+  const band = [
+    ...skullShell([1.075, 1.33, 1.09], 0.325, 9).map(g => [g, BANDANA]),
+    [xf(sph(0.06, 9, 7), [0, 0.37, -0.24], [0, 0, 0], [1.15, 0.9, 0.8]), BANDANA_D],
+    [xf(cap(0.045, 0.15, 2, 6), [-0.07, 0.28, -0.26], [0.5, 0, 0.55], [1.3, 1, 0.55]), BANDANA],
+    [xf(cap(0.045, 0.13, 2, 6), [0.075, 0.29, -0.26], [0.45, 0, -0.65], [1.3, 1, 0.55]), BANDANA],
+  ];
+  // the bomb (bomb-local, centred): black ball on its own material; brass neck + painted shine
+  const ball = sph(0.2, 20, 14);
+  const cap2 = vmerge([
+    [xf(cyl(0.07, 0.065, 0.07, 12), [0, 0.205, 0]), BRASS],
+    [xf(new THREE.TorusGeometry(0.068, 0.014, 6, 14), [0, 0.18, 0], [Math.PI / 2, 0, 0]), BRASS],
+    [xf(sph(0.06, 10, 6), [-0.085, 0.1, 0.14], [0.5, 0, 0.6], [1.1, 0.45, 0.3]), WHITE_P],     // cartoon shine
+    [xf(sph(0.022, 6, 4), [-0.035, 0.155, 0.12], [0, 0, 0], [1, 1, 0.4]), WHITE_P],
+  ]);
+  // curly fuse (separate, non-indexed so drawRange can burn it down); keep the curve for the spark
+  const fusePts = [[0, 0.23, 0], [0.01, 0.29, 0.0], [0.05, 0.34, -0.015], [0.105, 0.35, -0.02], [0.14, 0.32, -0.01], [0.13, 0.28, 0.01], [0.1, 0.29, 0.03], [0.1, 0.33, 0.04]]
+    .map(([x, y, z]) => V3(x, y, z));
+  const fuseCurve = new THREE.CatmullRomCurve3(fusePts);
+  const FS = 24, FR = 5;
+  const fuse = col(new THREE.TubeGeometry(fuseCurve, FS, 0.016, FR).toNonIndexed(), ROPE);
+  const fuseTips = Array.from({ length: FS + 1 }, (_, i) => fuseCurve.getPointAt(i / FS));
+  // spark burst: a hot core and eight star spikes (additive)
+  const sp = [xf(sph(0.045, 8, 6), [0, 0, 0])];
+  for (let i = 0; i < 8; i++) {
+    const d = V3(Math.cos(i * 2.4) * Math.sin(1 + i), Math.cos(1 + i) * 0.8 + 0.3, Math.sin(i * 2.4) * Math.sin(1 + i)).normalize();
+    const o = xf(new THREE.OctahedronGeometry(0.03, 0), [0, 0, 0], [0, 0, 0], [0.5, 2.8 - (i % 3) * 0.6, 0.5]);
+    o.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), d)).translate(d.x * 0.08, d.y * 0.08, d.z * 0.08);
+    sp.push(o);
+  }
+  // sweat drops (head-local) for the panicked bomber
+  const drop = (p, s) => [xf(sph(0.03, 8, 6), p, [0, 0, 0], [s, s, s * 0.7]), xf(new THREE.ConeGeometry(0.028 * s, 0.05 * s, 8), [p[0], p[1] + 0.035 * s, p[2]], [0, 0, 0], [1, 1, 0.7])];
+  const sweat = merge([...drop([0.235, 0.27, 0.07], 1.5), ...drop([-0.23, 0.23, 0.09], 1.25)]);
+  return (GEO.bomber = { band: vmerge(band), ball, cap: cap2, fuse, fuseSegs: FS, fuseRad: FR, fuseTips, spark: merge(sp), sweat });
+}
+
+function diggerGeo() {
+  if (GEO.digger) return GEO.digger;
+  // hard hat (head-local): dome + ridge + wide brim with a longer front, headlamp on the front
+  const HY = 0.36;
+  const dome = new THREE.SphereGeometry(0.25, 22, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const brim = new THREE.CylinderGeometry(0.31, 0.32, 0.03, 26);
+  const bp = brim.attributes.position;
+  for (let i = 0; i < bp.count; i++) { const z = bp.getZ(i); if (z > 0) bp.setZ(i, z * 1.1); }
+  brim.computeVertexNormals();
+  const hat = [
+    [xf(dome, [0, HY, -0.01], [0, 0, 0], [1.04, 0.8, 1.06]), HAT],
+    [xf(brim, [0, HY, 0.0]), HAT_D],
+    [xf(new THREE.TorusGeometry(0.25, 0.034, 6, 18, Math.PI), [0, HY, -0.01], [0, Math.PI / 2, 0], [1.06, 0.8, 1]), HAT],
+    // headlamp housing + strap clip
+    [xf(cyl(0.06, 0.068, 0.07, 14), [0, HY + 0.12, 0.235], [Math.PI / 2 - 0.25, 0, 0]), 0x3a3f48],
+    [xf(new THREE.TorusGeometry(0.06, 0.014, 6, 14), [0, HY + 0.128, 0.268], [-0.25, 0, 0]), STEEL],
+    [xf(rbox(0.1, 0.06, 0.04, 0.015), [0, HY + 0.1, 0.205], [-0.25, 0, 0]), 0x3a3f48],
+    // mud smudges
+    [xf(sph(0.03, 6, 4), [0.15, HY + 0.13, 0.14], [0, 0, 0], [1.3, 0.6, 0.5]), DIRT],
+    [xf(sph(0.025, 6, 4), [-0.17, HY + 0.07, 0.12], [0, 0, 0], [1.2, 0.6, 0.5]), DIRT],
+  ];
+  const lens = xf(cyl(0.048, 0.048, 0.02, 14), [0, HY + 0.13, 0.272], [Math.PI / 2 - 0.25, 0, 0]);
+  // beam: a soft cone of light shining forward-down from the lamp (additive)
+  const beam = xf(new THREE.CylinderGeometry(0.04, 0.2, 0.75, 14, 4, true), [0, -0.375, 0]);
+  {                // fades out along its length (vertex alpha)
+    const bp2 = beam.attributes.position, ca = new Float32Array(bp2.count * 4);
+    for (let i = 0; i < bp2.count; i++) { const f = clamp01(-bp2.getY(i) / 0.75); ca.set([1, 1, 1, (1 - f) ** 1.6], i * 4); }
+    beam.setAttribute('color', new THREE.BufferAttribute(ca, 4));
+  }
+  // neckerchief (body space): a blue triangle on the chest + a knot
+  const scarf = vmerge([
+    [xf(new THREE.TorusGeometry(0.1, 0.035, 6, 16), [0, 0.965, -0.02], [Math.PI / 2 + 0.1, 0, 0], [1, 0.86, 1]), SCARF],
+    [xf(new THREE.ConeGeometry(0.1, 0.17, 3), [0, 0.88, 0.1], [Math.PI + 0.25, 0, 0], [1.2, 1, 0.35]), SCARF],
+    [xf(sph(0.035, 8, 6), [0, 0.955, 0.1]), SCARF],
+    // tool belt
+    [xf(new THREE.TorusGeometry(0.155, 0.03, 6, 18), [0, 0.615, -0.01], [Math.PI / 2, 0, 0], [1.05, 0.62, 1]), LEATHER],
+    [xf(rbox(0.06, 0.05, 0.03, 0.01), [0, 0.615, 0.1]), BRASS],
+    [xf(rbox(0.09, 0.1, 0.07, 0.025), [0.16, 0.57, 0.02], [0, 0, 0.1]), LEATHER_D],
+  ]);
+  // shovel (shovel-local: the blade hangs below the origin, the handle runs up +Y to a D-grip)
+  const blade = new THREE.Shape();
+  blade.moveTo(-0.11, 0); blade.lineTo(0.11, 0);
+  blade.bezierCurveTo(0.125, -0.12, 0.09, -0.21, 0, -0.27);
+  blade.bezierCurveTo(-0.09, -0.21, -0.125, -0.12, -0.11, 0);
+  const bg = new THREE.ExtrudeGeometry(blade, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1, curveSegments: 8 });
+  bg.translate(0, -0.015, -0.006);
+  const bpp = bg.attributes.position;
+  for (let i = 0; i < bpp.count; i++) { const x = bpp.getX(i); bpp.setZ(i, bpp.getZ(i) - 2.2 * x * x); }   // scoop
+  bg.computeVertexNormals();
+  const shovel = vmerge([
+    [bg, STEEL],
+    [xf(cyl(0.032, 0.026, 0.12, 10), [0, 0.03, -0.01]), STEEL_D],
+    [xf(cyl(0.023, 0.023, 0.8, 8), [0, 0.42, -0.01]), WOOD],
+    [xf(cyl(0.026, 0.026, 0.06, 8), [0, 0.8, -0.01]), WOOD_D],
+    [xf(new THREE.TorusGeometry(0.06, 0.018, 6, 12, Math.PI * 1.3), [0, 0.875, -0.01], [0, 0, -Math.PI * 0.15]), WOOD_D],
+    [xf(cap(0.019, 0.1, 2, 6), [0, 0.925, -0.01], [0, 0, Math.PI / 2]), WOOD],
+  ]);
+  const dirt = vmerge([[xf(sph(0.085, 9, 6), [0, -0.12, 0.05], [0, 0, 0], [1.1, 0.9, 0.7]), DIRT],
+    [xf(sph(0.05, 7, 5), [0.05, -0.08, 0.08]), DIRT_L], [xf(sph(0.045, 7, 5), [-0.05, -0.1, 0.07]), DIRT_D]]);
+  return (GEO.digger = { hat: vmerge(hat), lens, beam, scarf, shovel, dirt, mound: moundGeo() });
+}
+
+function riderGeo() {
+  if (GEO.rider) return GEO.rider;
+  // tiny cape (cape-local: hangs from the neck pivot down the back), open at the front
+  const capeG = new THREE.CylinderGeometry(0.17, 0.3, 0.42, 18, 3, true, Math.PI * 0.58, Math.PI * 0.84);
+  const cp = capeG.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i), a = Math.atan2(x, z);
+    const w = clamp01((0.0 - y) / 0.18);
+    const r = 1 + 0.07 * Math.sin(a * 6) * w;
+    cp.setXYZ(i, x * r, y - 0.21 + 0.03 * Math.sin(a * 6 + 1) * w, z * r);
+  }
+  capeG.computeVertexNormals();
+  const cape = vmerge([[capeG, CAPE],
+    [xf(new THREE.TorusGeometry(0.12, 0.028, 6, 16), [0, 0.0, -0.005], [Math.PI / 2, 0, 0], [1.05, 0.9, 1]), CAPE],
+    [xf(sph(0.035, 8, 6), [0, -0.005, 0.11], [0, 0, 0], [1, 1, 0.6]), GOLDEN]]);
+  // striped toy jousting lance (lance-local: grip at the origin, pointing +Y), vamplate cone, pennant
+  const lance = [];
+  const L0 = -0.16, L1 = 0.78;
+  for (let i = 0; i < 6; i++) {
+    const y0 = lerp(0.07, L1 - 0.12, i / 6), y1 = lerp(0.07, L1 - 0.12, (i + 1) / 6), r0 = lerp(0.05, 0.02, i / 6), r1 = lerp(0.05, 0.02, (i + 1) / 6);
+    lance.push([xf(cyl(r0, r1, y1 - y0, 10), [0, (y0 + y1) / 2, 0]), i % 2 ? WHITE_P : RED]);
+  }
+  lance.push([xf(new THREE.ConeGeometry(0.03, 0.14, 10), [0, L1 - 0.05, 0]), STEEL],
+    [xf(cyl(0.024, 0.024, 0.24, 8), [0, (L0 + 0.07) / 2, 0]), WOOD],
+    [xf(sph(0.032, 8, 6), [0, L0, 0]), WOOD_D],
+    [xf(new THREE.ConeGeometry(0.1, 0.11, 14, 1, true), [0, 0.075, 0], [Math.PI, 0, 0]), STEEL],
+    [xf(new THREE.TorusGeometry(0.1, 0.012, 5, 14), [0, 0.13, 0], [Math.PI / 2, 0, 0]), STEEL_D]);
+  const pen = new THREE.Shape(); pen.moveTo(0, 0); pen.lineTo(0, 0.12); pen.lineTo(0.2, 0.08); pen.lineTo(0.13, 0.06); pen.lineTo(0.2, 0.03); pen.lineTo(0, 0);
+  lance.push([xf(new THREE.ExtrudeGeometry(pen, { depth: 0.01, bevelEnabled: false }), [0.01, L1 - 0.32, -0.005]), HAT]);
+  // cape puddle for the heap
+  const pud = new THREE.LatheGeometry([[0.3, 0.0], [0.26, 0.03], [0.14, 0.05], [0, 0.055]].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+  const pp = pud.attributes.position;
+  for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), z = pp.getZ(i), a = Math.atan2(x, z), rr = 1 + 0.14 * Math.sin(a * 3 + 1); pp.setXYZ(i, x * rr, pp.getY(i), z * rr * 0.8); }
+  pud.computeVertexNormals();
+  // red jockey cap with a yellow stripe, a visor and a pompom (head-local)
+  const visor = new THREE.CylinderGeometry(0.2, 0.2, 0.025, 20, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+  const capG = vmerge([
+    ...skullShell([1.08, 1.34, 1.1], 0.33, 9).map(g => [g, CAPE]),
+    ...skullShell([1.1, 1.36, 1.12], 0.35, 0.385).map(g => [g, HAT]),
+    [xf(visor, [0, 0.335, 0.08], [0.18, 0, 0], [1.05, 1, 1.0]), CAPE],
+    [xf(sph(0.05, 10, 7), [0, 0.505, -0.02]), HAT],
+  ]);
+  return (GEO.rider = { cape, cap: capG, lance: vmerge(lance), puddle: vmerge([[pud, CAPE]]) });
+}
+
 // --- per-instance hit flash: lazily cloned materials, swapped in only while flashing. The
 // current material of each mesh is captured when the flash starts (so a gilded skeleton works).
 const WHITE = new THREE.Color(1, 1, 1);
@@ -424,10 +756,56 @@ function makeFlasher(root) {
   return set;
 }
 
+// --- two-bone arm IK (body space) used by the newer variants to put hands on held props.
+// A = { sh, elbow } groups (bones hang along -Y). T = target for the grip point, pole = the side the
+// elbow bends toward. Blends from the current (Euler) pose by w.
+const _ik = { u: new THREE.Vector3(), v: new THREE.Vector3(), e: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Quaternion(),
+  qi: new THREE.Quaternion(), qt: new THREE.Quaternion() };
+const NEG_Y = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
+function solveArm(A, T, pole, w, l1 = 0.2, l2 = 0.23, twist = 0) {
+  if (!(w > 0.001)) return;
+  const { u, v, e, d, q, qi, qt } = _ik, S = A.sh.position;
+  u.subVectors(T, S);
+  const dist = Math.min(Math.max(u.length(), Math.abs(l1 - l2) + 0.01), l1 + l2 - 0.002);
+  u.normalize();
+  v.copy(pole).addScaledVector(u, -pole.dot(u)).normalize();
+  const a = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist))));
+  e.copy(u).multiplyScalar(Math.cos(a) * l1).addScaledVector(v, Math.sin(a) * l1);      // elbow offset from S
+  q.setFromUnitVectors(NEG_Y, d.copy(e).normalize());
+  d.copy(u).multiplyScalar(dist).sub(e).normalize();                                     // forearm direction
+  qi.copy(q).invert();
+  qt.setFromUnitVectors(NEG_Y, d.applyQuaternion(qi));
+  if (twist) qt.multiply(qi.setFromAxisAngle(UP, twist));
+  A.sh.quaternion.slerp(q, Math.min(1, w));
+  A.elbow.quaternion.slerp(qt, Math.min(1, w));
+}
+// orient a prop that hangs off A.wrist so it has body-space rotation Qb (blend w from its rest qRest)
+function holdProp(item, A, Qb, w, qRest) {
+  const q = _ik.q.copy(A.sh.quaternion).multiply(A.elbow.quaternion).invert().multiply(Qb);
+  item.quaternion.copy(qRest).slerp(q, clamp01(w));
+}
+const _eu = new THREE.Euler(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _va = new THREE.Vector3(),
+  _vb = new THREE.Vector3(), _vc = new THREE.Vector3(), _vd = new THREE.Vector3(), _m4 = new THREE.Matrix4();
+const qE = (x, y, z, out = _qa) => out.setFromEuler(_eu.set(x, y, z));
+
 // ------------------------------------------------------------------ build
-const VARIANTS = ['normal', 'knight', 'big', 'boneling', 'mage'];
+const NEWV = ['archer', 'bomber', 'digger', 'rider'];
+const VARIANTS = ['normal', 'knight', 'big', 'boneling', 'mage', ...NEWV];
+// the rider is a little jockey: its whole figure is scaled by RIDER_SCALE. When seated (the default)
+// its origin is the seat, i.e. the bottom of the pelvis; standing up (setSeated(0)) it is the feet.
+export const RIDER_SCALE = 0.66;
+export const RIDER_SEAT_DROP = 0.52 * RIDER_SCALE;   // how far the seat is above the feet when standing
 // standing heights (top of skull / crest / hat at rest)
-const HEIGHTS = { normal: 1.42, knight: 1.45, big: 1.84, boneling: 0.61, mage: 1.5 };
+const HEIGHTS = { normal: 1.42, knight: 1.45, big: 1.84, boneling: 0.61, mage: 1.5, archer: 1.55, bomber: 1.45, digger: 1.55, rider: 1.0 };
+// dig cycle keys (body space): blade joint B, handle direction D, body lean, body twist, dirt on the blade
+const DIGK = [
+  [0.07, 0.34, 0.5, 0.0, 0.78, -0.62, 0.1, 0.0],     // raised, ready to stab
+  [0.07, -0.07, 0.5, 0.0, 0.95, -0.3, 0.3, 0.0],     // stab into the ground
+  [0.07, 0.0, 0.46, 0.0, 0.48, -0.88, 0.18, 0.0],    // lever back (scoop)
+  [0.02, 0.44, 0.42, 0.12, 0.62, -0.78, 0.04, 0.15], // lift the dirt
+  [-0.42, 0.56, 0.14, 0.62, 0.5, -0.6, 0.0, 0.5],    // toss it to the left
+];
+const DIGT = [0, 0.22, 0.34, 0.56, 0.78, 1];
 
 export function build(opts = {}) {
   const variant = VARIANTS.includes(opts.variant) ? opts.variant : 'normal';
@@ -441,6 +819,7 @@ export function build(opts = {}) {
     parent.add(o); return o;
   };
   const group = (parent, p = [0, 0, 0]) => { const o = new THREE.Group(); o.position.set(...p); parent.add(o); return o; };
+  const fx = o => { o.castShadow = false; o.receiveShadow = false; o.userData.noFlash = true; return o; };
 
   const root = new THREE.Group();
   root.name = variant === 'normal' ? 'skeleton' : 'skeleton-' + variant;
@@ -500,6 +879,64 @@ export function build(opts = {}) {
       X.armor = 1;
       Object.assign(P, { armAmp: 0.5, lean: 0.08 });
     }
+  } else if (NEWV.includes(variant)) {
+    const g = classicBody();
+    if (variant === 'rider') fig.scale.setScalar(RIDER_SCALE);
+    mesh(variant === 'archer' ? archerGeo().torso : g.torso, m.bone, body);
+    L = leg(-1, [-0.105, 0.56, -0.01], g.thigh, 0.25, g.shin); R = leg(1, [0.105, 0.56, -0.01], g.thigh, 0.25, g.shin);
+    AL = arm(-1, [-0.245, 0.905, -0.03], g.upperArm, 0.2, g.foreArm[0]); AR = arm(1, [0.245, 0.905, -0.03], g.upperArm, 0.2, g.foreArm[1]);
+    head = group(body, [0, 0.955, -0.02]);
+    mesh(g.cranium, m.bone, head, null, null, 'skull');
+    mesh(g.paint, m.paint, head, null, null, 'socket');
+    jaw = group(head, g.jawPivot);
+    mesh(g.jaw, m.bone, jaw, null, null, 'jaw');
+    mesh(g.jawPaint, m.paint, jaw, null, null, 'socket-teeth');
+    glint = mesh(g.glint, m.glint, head, null, null, 'eye-glint');
+    if (variant === 'archer') {
+      const a = archerGeo();
+      mesh(a.hood, m.clothD, head, null, null, 'hood');
+      mesh(a.cloak, m.clothD, body, null, null, 'mantle');
+      X.bow = group(AL.wrist, [0, -0.05, 0]);
+      mesh(a.bow, m.bone, X.bow, null, null, 'bow');
+      X.strGeo = stringGeo(); setString(X.strGeo, BOW_TIP[1]);
+      X.str = mesh(X.strGeo, m.string, X.bow, null, null, 'bowstring'); X.str.castShadow = false;
+      X.arrow = mesh(a.arrow, m.bone, X.bow, [0.035, 0, 0], null, 'arrow');
+      Object.assign(X, { draw: 0, nocked: true, aimP: 0, aimY: 0, twang: 0, qRest: qE(Math.PI / 2, 0, 0, new THREE.Quaternion()) });
+    } else if (variant === 'bomber') {
+      const b = bomberGeo();
+      mesh(b.band, m.bone, head, null, null, 'bandana');
+      X.sweat = fx(mesh(b.sweat, m.sweat, head, null, null, 'sweat-glint'));
+      X.bomb = group(body, [0, 0.79, 0.31]);
+      X.bombMat = m.bomb.clone();
+      mesh(b.ball, X.bombMat, X.bomb, null, null, 'bomb');
+      mesh(b.cap, m.bone, X.bomb, null, null, 'bomb-cap');
+      X.fuseGeo = b.fuse.clone();
+      X.fuse = mesh(X.fuseGeo, m.matte, X.bomb, null, null, 'fuse');
+      X.spark = fx(mesh(b.spark, m.spark, X.bomb, null, null, 'fuse-glint'));
+      Object.assign(X, { fuseK: 0, bombOn: true, fuseSegs: b.fuseSegs, fuseRad: b.fuseRad, fuseTips: b.fuseTips });
+      Object.assign(P, { legAmp: 0.6, lean: 0.1 });
+    } else if (variant === 'digger') {
+      const d = diggerGeo();
+      mesh(d.hat, m.bone, head, null, null, 'hardhat');
+      fx(mesh(d.lens, m.lens, head, null, null, 'lamp-glint'));
+      X.beam = fx(mesh(d.beam, m.beam, head, [0, 0.36 + 0.13, 0.28], [-1.3, 0, 0], 'lamp-glint-beam'));
+      mesh(d.scarf, m.bone, body, null, null, 'scarf');
+      X.shovel = group(body);
+      mesh(d.shovel, m.bone, X.shovel, null, null, 'shovel');
+      X.dirt = mesh(d.dirt, m.matte, X.shovel, null, null, 'dirt');
+      X.mound = mesh(d.mound, m.matte, root, null, null, 'mound');
+      X.mound.castShadow = false;
+      Object.assign(X, { dig: 0, digPh: 0, digAge: 0, burrow: 0 });
+      Object.assign(P, { lean: 0.08 });
+    } else {     // rider
+      const r = riderGeo();
+      mesh(r.cap, m.bone, head, null, null, 'jockey-cap');
+      X.cape = group(body, [0, 0.955, -0.045]);
+      mesh(r.cape, m.clothD, X.cape, null, null, 'cape');
+      X.lance = group(AR.wrist, [0, -0.05, 0]);
+      mesh(r.lance, m.bone, X.lance, null, null, 'lance');
+      Object.assign(X, { seated: 1, qRest: qE(Math.PI / 2, 0, 0, new THREE.Quaternion()) });
+    }
   } else if (variant === 'big') {
     const g = bigGeo();
     fig.scale.setScalar(1.03);
@@ -556,7 +993,8 @@ export function build(opts = {}) {
   const loose = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const addLoose = o => { loose.push({ o, base: o.position.clone(), rot: o.rotation.clone(), ph: rnd(0, 6.3) }); return o; };
-  const hs = { normal: 1, knight: 0.95, big: 1.45, boneling: 1, mage: 0.92 }[variant];
+  const hs = { normal: 1, knight: 0.95, big: 1.45, boneling: 1, mage: 0.92, archer: 1, bomber: 1, digger: 1, rider: RIDER_SCALE }[variant];
+  const split = variant === 'normal' || NEWV.includes(variant);
   let pskull;
   if (variant === 'boneling') {
     const g = bonelingGeo();
@@ -582,13 +1020,43 @@ export function build(opts = {}) {
     const sk = variant === 'big' ? 0.8 : 1;       // skull scale (geometry is already scaled for big)
     pskull = group(pile, [0.05 * hs, 0.13 * hs * sk, 0.08 * hs]);
     pskull.scale.setScalar(variant === 'normal' || variant === 'big' ? 1 : hs);
-    if (variant === 'normal') {
+    if (split) {
       const g = classicBody();
       mesh(g.cranium, m.bone, pskull, [0, -0.13, 0], null, 'skull');
       mesh(g.paint, m.paint, pskull, [0, -0.13, 0], null, 'socket');
       const pj = group(pskull, [0, -0.13 + 0.075, -0.07]); pj.rotation.x = 0.35;
       mesh(g.jaw, m.bone, pj, null, null, 'jaw');
       mesh(g.jawPaint, m.paint, pj, null, null, 'socket-teeth');
+      const prop = (geo, mat, p, r, name, order) => {       // a prop lying in the heap
+        const o = mesh(geo, mat, pile, p.map(v => v * hs), null, name);
+        if (order) o.rotation.order = order;
+        o.rotation.set(...r); o.scale.setScalar(hs); return o;
+      };
+      if (variant === 'archer') {
+        const a = archerGeo();
+        mesh(a.hood, m.clothD, pskull, [0, -0.13, 0], null, 'hood');
+        prop(a.bow, m.bone, [-0.05, 0.045, -0.12], [0, rnd(0, 6.3), Math.PI / 2], 'bow');
+        prop(a.arrow, m.bone, [0.22, 0.03, 0.12], [0, rnd(0, 6.3), 0], 'arrow');
+        prop(a.arrow, m.bone, [-0.2, 0.03, 0.2], [0, rnd(0, 6.3), 0.2], 'arrow');
+      } else if (variant === 'bomber') {
+        const b = bomberGeo();
+        mesh(b.band, m.bone, pskull, [0, -0.13, 0], null, 'bandana');
+        X.pileBomb = group(pile, [-0.3, 0.2, 0.12]);
+        X.pileBomb.rotation.set(0.3, rnd(0, 6.3), 0.5);
+        mesh(b.ball, X.bombMat, X.pileBomb, null, null, 'bomb');
+        mesh(b.cap, m.bone, X.pileBomb, null, null, 'bomb-cap');
+        mesh(X.fuseGeo, m.matte, X.pileBomb, null, null, 'fuse');
+      } else if (variant === 'digger') {
+        const d = diggerGeo();
+        mesh(d.hat, m.bone, pskull, [0, -0.13, 0], null, 'hardhat');
+        fx(mesh(d.lens, m.lens, pskull, [0, -0.13, 0], null, 'lamp-glint'));
+        prop(d.shovel, m.bone, [0.02, 0.04, -0.05], [Math.PI / 2, rnd(0, 6.3), 0], 'shovel', 'YXZ');
+      } else if (variant === 'rider') {
+        const r = riderGeo();
+        prop(r.puddle, m.clothD, [0, 0, 0], [0, rnd(0, 6.3), 0], 'cape');
+        mesh(r.cap, m.bone, pskull, [0, -0.13, 0], null, 'jockey-cap');
+        prop(r.lance, m.bone, [0.0, 0.05, 0.0], [Math.PI / 2, rnd(0, 6.3), 0], 'lance', 'YXZ');
+      }
     } else {
       const g = variant === 'big' ? bigGeo() : classicBody().vc;
       const off = -0.13 * sk;
@@ -621,8 +1089,146 @@ export function build(opts = {}) {
   // ---- pose state; every setter re-applies the whole pose (cheap: a few dozen numbers)
   const S = { phase: 0, walk: 0, panic: 0, angry: 0, collapsed: 0, flail: 0, flailT: 0, rise: 0, t: 0 };
 
+  // ---- newer variants: props in the hands (IK) and their special poses. Runs after the base pose.
+  const QA = new THREE.Quaternion(), QB = new THREE.Quaternion(), QC = new THREE.Quaternion();
+  const VA = new THREE.Vector3(), VB = new THREE.Vector3(), POLE = new THREE.Vector3(), MI = new THREE.Matrix4();
+  const toBody = v => { body.updateMatrix(); return v.applyMatrix4(MI.copy(body.matrix).invert()); };   // fig -> body space
+  const qToBody = (q, out) => { body.updateMatrix(); return out.copy(body.quaternion).invert().multiply(q); };
+  function applyNew(pk) {
+    const { phase: p, walk: a, rise: rk, t, angry: an } = S;
+    const sw = Math.sin(p);
+    const calm = (1 - pk) * (1 - rk);
+    if (variant === 'archer') {
+      const k = X.draw, raise = smooth(k / 0.4), pull = smooth((k - 0.3) / 0.7), tw = X.twang;
+      const w = raise * calm;
+      body.rotation.y += 0.38 * w;                            // side-on stance (aim stays along +Z)
+      head.rotation.y -= 0.42 * w;
+      head.rotation.x -= X.aimP * 0.6 * w;
+      const trem = Math.sin(t * 47) * 0.006 * smooth((k - 0.85) / 0.15);
+      const qAim = qE(-X.aimP, X.aimY, 0, QA);
+      // bow hand: out in front at eye height (fig space, pitched/yawed round the shoulders), then body space
+      VA.set(-0.15, 0.99 + trem, 0.48 + 0.04 * tw).sub(VB.set(0, 0.95, 0)).applyQuaternion(qAim).add(VB);
+      solveArm(AL, toBody(VA), POLE.set(-1, -0.7, -0.3), w);
+      // bow: carried upright at the side (back facing out) -> held up, slightly canted, along the aim
+      const qAimBody = qToBody(QB.copy(qAim).multiply(qE(0, 0, 0.3, QC)), QB);
+      const qCarry = qE(0.1, -Math.PI / 2, 0.05, QC);
+      holdProp(X.bow, AL, qCarry.slerp(qAimBody, raise), calm, X.qRest);
+      // the string hand pinches the nock and pulls it back to the chin
+      const nz = BOW_TIP[1] - 0.26 * pull;
+      X.bow.updateWorldMatrix(true, false);
+      VB.set(0, 0, nz).applyMatrix4(X.bow.matrixWorld);
+      body.worldToLocal(VB);
+      solveArm(AR, VB, POLE.set(1, 0.35, -0.7), smooth(k / 0.3) * calm);
+      setString(X.strGeo, nz + Math.sin(t * 95) * 0.035 * tw * tw, Math.cos(t * 83) * 0.012 * tw);
+      X.arrow.visible = X.nocked && k > 0.03;
+      X.arrow.position.set(0.035, 0, nz + 0.3);
+    } else if (variant === 'bomber') {
+      const f = X.fuseK, on = X.bombOn;
+      const blink = f > 0.005 ? (Math.sin(t * (5 + 32 * f * f)) > 0.35 - 0.6 * f ? 1 : 0) : 0;
+      const sc = 1 + 0.26 * smooth(f) + 0.06 * f * blink;
+      X.bomb.visible = on;
+      X.bomb.scale.setScalar(sc);
+      X.bomb.position.set(Math.sin(t * 41) * 0.01 * f, 0.79 + Math.abs(sw) * 0.015 * a + 0.04 * (sc - 1), 0.31 + 0.12 * (sc - 1));
+      X.bombMat.emissiveIntensity = blink * (0.3 + 1.2 * f);
+      const segs = Math.max(2, Math.round(X.fuseSegs * (1 - 0.82 * f)));
+      X.fuseGeo.setDrawRange(0, segs * X.fuseRad * 6);
+      X.spark.visible = f > 0.005;
+      if (X.spark.visible) {
+        X.spark.position.copy(X.fuseTips[segs]);
+        const fl = 0.75 + 0.35 * Math.abs(Math.sin(t * 61) * Math.sin(t * 37));
+        X.spark.scale.setScalar((0.8 + 0.9 * f) * fl);
+        X.spark.rotation.set(t * 17, t * 11, t * 23);
+      }
+      // hug the bomb: hands on its sides (they get pushed out as it swells)
+      const r = 0.2 * sc + 0.025, bp = X.bomb.position;
+      solveArm(AL, VA.set(bp.x - r, bp.y - 0.01, bp.z + 0.04), POLE.set(-1, -0.8, -0.4), on ? 1 : 0, 0.2, 0.23, -0.6);
+      solveArm(AR, VA.set(bp.x + r, bp.y + 0.01, bp.z + 0.05), POLE.set(1, -0.8, -0.4), on ? 1 : 0, 0.2, 0.23, 0.6);
+      head.rotation.y += Math.sin(t * 19) * 0.3 * f;          // frantic looking around
+      head.rotation.x -= 0.1 * f;
+      X.sweat.visible = pk > 0.2;
+      if (X.sweat.visible) { const c = (t * 1.4) % 1; X.sweat.position.set(0, -c * 0.09, 0); X.sweat.scale.setScalar(Math.min(1, pk * 1.5) * (1 - c * 0.4)); }
+    } else if (variant === 'digger') {
+      // shovel pose (body space): carried over the shoulder -> dig cycle -> held up overhead (panic) -> planted (rise)
+      const dg = X.dig * (1 - smooth((X.digAge - 0.15) / 0.3)) * (1 - pk) * (1 - rk);   // fades if setDig stops
+      const B = VA.set(0.25, 1.22 + Math.abs(sw) * 0.01 * a, -0.36), D = VB.set(0, -0.55, 0.84);
+      let uR = 0.62, uL = 0.4, wL = 0, dirt = 0, lean = 0, twist = 0;
+      if (dg > 0) {
+        const u = ((X.digPh / (Math.PI * 2)) % 1 + 1) % 1;
+        let i = 0; while (u >= DIGT[i + 1]) i++;
+        const s = smooth((u - DIGT[i]) / (DIGT[i + 1] - DIGT[i])), k0 = DIGK[i], k1 = DIGK[(i + 1) % DIGK.length];
+        const kv = j => lerp(k0[j], k1[j], s);
+        B.lerp(POLE.set(kv(0), kv(1), kv(2)), dg); D.lerp(POLE.set(kv(3), kv(4), kv(5)).normalize(), dg);
+        lean = kv(6) * dg; twist = kv(7) * dg;
+        dirt = (i === 2 && s > 0.5) || i === 3 || (i === 4 && s < 0.35) ? 1 : 0;
+        uR = lerp(uR, 0.84, dg); uL = lerp(uL, 0.42, dg); wL = dg;
+      }
+      if (pk > 0) {    // hiding behind the (much too small) blade, shaking
+        B.lerp(POLE.set(Math.sin(t * 25) * 0.025, 1.1 + Math.sin(t * 19) * 0.015, 0.36), pk); D.lerp(POLE.set(0.02, -1, 0.06), pk);
+        uR = lerp(uR, 0.3, pk); uL = lerp(uL, 0.5, pk); wL = Math.max(wL, pk);
+      }
+      if (rk > 0) {    // climbing out: both hands haul on the planted shovel
+        B.lerp(POLE.set(0.0, 0.05 + Math.sin(t * 13) * 0.03, 0.36), rk); D.lerp(POLE.set(0, 1, -0.15), rk);
+        uR = lerp(uR, 0.72, rk); uL = lerp(uL, 0.48, rk); wL = Math.max(wL, rk);
+      }
+      D.normalize();
+      X.shovel.position.copy(B);
+      X.shovel.quaternion.setFromUnitVectors(UP, D);
+      X.dirt.visible = dirt > 0;
+      body.rotation.x += lean; body.rotation.y += twist;
+      head.rotation.x -= lean * 0.6;
+      if (dg > 0) {    // wide stance, knees bend into the stab
+        L.hip.rotation.z -= 0.14 * dg; R.hip.rotation.z += 0.14 * dg;
+        L.knee.rotation.x += lean * 0.9; R.knee.rotation.x += lean * 0.9;
+        L.hip.rotation.x -= lean * 0.6; R.hip.rotation.x -= lean * 0.6;
+      }
+      solveArm(AR, POLE.copy(D).multiplyScalar(uR).add(B), VA.set(1, -0.5, -0.5), 1);
+      solveArm(AL, POLE.copy(D).multiplyScalar(uL).add(B), VA.set(-1, -0.6, -0.3), wL);
+      // burrowing: sink with a wriggle, a dirt mound grows round the hole
+      const bu = X.burrow, sink = smooth(bu) * 1.27;
+      body.position.y -= sink;
+      body.rotation.z += Math.sin(t * 27) * 0.07 * Math.sin(Math.PI * bu);
+      X.mound.visible = bu > 0.01 && S.collapsed < 0.5;
+      if (X.mound.visible) {
+        const mg = smooth(bu / 0.3), jig = (Math.sin(p * 2) * a + Math.sin(X.digPh * 1.3) * dg) * smooth((bu - 0.8) / 0.2);
+        X.mound.scale.set(0.85 * mg * (1 - 0.06 * jig), mg * (1 + 0.16 * jig + Math.sin(t * 30) * 0.04 * Math.sin(Math.PI * bu)), 0.85 * mg * (1 - 0.06 * jig));
+        X.mound.rotation.y = Math.sin(p) * 0.12 * a;
+      }
+      X.beam.visible = bu < 0.5;
+      X.shovel.visible = bu < 0.88;
+      X.beam.scale.set(1, 0.9 + 0.1 * Math.sin(t * 3), 1);
+    } else if (variant === 'rider') {
+      const se = X.seated, cw = Math.cos(p);
+      // seated: thighs forward and splayed round the mount, shins hanging, bouncing in the saddle
+      if (se > 0) {
+        const kick = Math.sin(t * 21) * 0.35 * pk, bounce = Math.sin(p) * 0.08 * a;
+        L.hip.rotation.set(lerp(L.hip.rotation.x, -1.3 + bounce + kick, se), 0, lerp(L.hip.rotation.z, -0.62, se));
+        R.hip.rotation.set(lerp(R.hip.rotation.x, -1.3 + bounce - kick, se), 0, lerp(R.hip.rotation.z, 0.62, se));
+        L.knee.rotation.x = lerp(L.knee.rotation.x, 1.55 - bounce * 2 - kick, se);
+        R.knee.rotation.x = lerp(R.knee.rotation.x, 1.55 - bounce * 2 + kick, se);
+        body.position.y = lerp(body.position.y, -0.52 + Math.abs(cw) * 0.035 * a + Math.abs(Math.sin(t * 20)) * 0.02 * pk, se);
+        body.rotation.x = lerp(body.rotation.x, 0.2 + Math.sin(p) * 0.05 * a - 0.15 * pk, se);
+        body.rotation.z = lerp(body.rotation.z, Math.sin(p * 0.5) * 0.04 * a, se);
+        head.rotation.x = lerp(head.rotation.x, -0.22 - 0.25 * pk + Math.sin(p) * 0.06 * a, se);
+      }
+      // lance: couched under the arm when riding, carried tilted forward when on foot
+      const ld = VA.set(-0.13, 0.22 + Math.sin(p) * 0.05 * a, 1).normalize().lerp(VB.set(0, 1, 0.4).normalize(), 1 - se).normalize();
+      solveArm(AR, toBody(VB.set(0.16, 0.72 - 0.52 + Math.sin(p) * 0.02 * a, 0.17)), POLE.set(1, -0.7, -0.4), se * calm);
+      holdProp(X.lance, AR, qToBody(QA.setFromUnitVectors(UP, ld), QB), calm, X.qRest);
+      // reins hand forward, or a fist shaken in the air when angry
+      VB.set(lerp(-0.1, -0.2, an), lerp(0.68, 1.12 + Math.sin(t * 15) * 0.05, an) - 0.52, lerp(0.3, 0.16, an));
+      solveArm(AL, toBody(VB), POLE.set(-1, -0.5, 0), se * calm);
+      X.cape.rotation.x = 0.1 + (0.55 * a + 0.3 * pk) * (0.6 + 0.4 * se) + Math.sin(t * 15 + p) * 0.08 * a;
+      X.cape.rotation.z = Math.sin(t * 9) * 0.05 * a;
+    }
+  }
+
   function apply() {
-    const { phase: p, walk: a, panic: pk, rise: rk, t, angry: an } = S;
+    const { phase: p, walk: a, rise: rk, t, angry: an } = S;
+    const pk = variant === 'bomber' ? Math.max(S.panic, smooth(X.fuseK) * 0.9) : S.panic;
+    for (const o of [L.hip, R.hip, AL.sh, AR.sh]) o.rotation.set(0, 0, 0);
+    if (L.knee) { L.knee.rotation.set(0, 0, 0); R.knee.rotation.set(0, 0, 0); }
+    if (AL.elbow) { AL.elbow.rotation.set(0, 0, 0); AR.elbow.rotation.set(0, 0, 0); }
+    body.rotation.y = 0;
     const sw = Math.sin(p), cw = Math.cos(p);
     const breathe = Math.sin(t * 2.2) * (1 - a) * 0.012;
     // legs (walk, plus a high-knee scramble when panicking)
@@ -678,6 +1284,7 @@ export function build(opts = {}) {
     } else {             // boneling: the whole skull hops and wobbles instead
       head.position.y = 0.245 + Math.abs(Math.sin(p)) * 0.025 * a + Math.max(0, Math.sin(t * 9)) * 0.01;
     }
+    if (NEWV.includes(variant)) applyNew(pk);
     // anger glint
     glint.visible = an > 0.02;
     glint.scale.setScalar(0.5 + 0.5 * an + Math.sin(t * 8) * 0.08 * an);
@@ -717,6 +1324,7 @@ export function build(opts = {}) {
     pile.position.y = (1 - hp) * 0.45;
     pile.scale.setScalar(0.7 + 0.3 * hp);
     if (X.pileHelmet) X.pileHelmet.visible = X.armor > 0.5;
+    if (X.pileBomb) X.pileBomb.visible = X.bombOn;
     // heap twitching (setFlail drives it)
     const ft = S.flailT, fa = S.flail;
     for (const l of loose) {
@@ -744,8 +1352,17 @@ export function build(opts = {}) {
     setRise(k) { S.rise = clamp01(k); apply(); },
     // per-instance white hit flash (k 0..1); materials are cloned lazily on the first flash
     setFlash(k) { flash(clamp01(k)); },
-    update(dt, t) { S.t = t ?? S.t + dt; apply(); },
-    dispose() { flash.dispose(); if (X.gemMat) X.gemMat.dispose(); /* geometry and shared materials are module-wide */ },
+    update(dt, t) {
+      S.t = t ?? S.t + dt;
+      if (X.twang) X.twang = Math.max(0, X.twang - (dt || 0) * 2.2);
+      if (X.digAge !== undefined) X.digAge += dt || 0;
+      apply();
+    },
+    dispose() {
+      flash.dispose();
+      for (const o of [X.gemMat, X.bombMat, X.strGeo, X.fuseGeo]) if (o) o.dispose();   // per-instance bits
+      /* other geometry and shared materials are module-wide */
+    },
   };
   if (variant === 'knight') {
     // 1 = helmet + shield on, 0 = knocked off (the game throws makePiece() copies)
@@ -763,11 +1380,62 @@ export function build(opts = {}) {
       return g;
     };
   }
+  if (variant === 'archer') {
+    // 0 = bow lowered at the side, 0.4 = bow up with an arrow on the string, 1 = fully drawn (trembling).
+    // nocked = false hides the arrow (e.g. right after a shot). Dropping k by more than 0.35 in one
+    // call (a release) twangs the string for ~0.4 s; spawn makeArrow() at the bow when you do that.
+    api.setDraw = (k, nocked = true) => { k = clamp01(k); if (X.draw - k > 0.35) X.twang = 1; X.draw = k; X.nocked = nocked; apply(); };
+    // setAim(pitch) or setAim(yaw, pitch): radians, pitch > 0 aims up (clamped +-0.8), yaw twists the aim (+-0.6)
+    api.setAim = (y, pt) => {
+      if (pt === undefined) { pt = y; y = X.aimY; }
+      X.aimY = Math.max(-0.6, Math.min(0.6, y || 0)); X.aimP = Math.max(-0.8, Math.min(0.8, pt || 0)); apply();
+    };
+    // where a fired arrow should start (root-local, at draw 1, aim 0): about (-0.04, 0.99, 0.55)
+    api.arrowStart = new THREE.Vector3(-0.15, 0.99, 0.55);
+  }
+  if (variant === 'bomber') {
+    // 0..1: the fuse is lit and burns down (sparking), the bomb blinks red faster and swells, the
+    // skeleton panics (sweats, shakes, legs scramble). 0 = unlit.
+    api.setFuse = k => { X.fuseK = clamp01(k); apply(); };
+    // false = the bomb is gone (exploded or thrown): the arms go free, the heap has no bomb
+    api.setBomb = on => { X.bombOn = !!on; apply(); };
+    api.bombPos = new THREE.Vector3(0, 0.79, 0.31);      // root-local bomb centre (radius 0.2) at fuse 0
+  }
+  if (variant === 'digger') {
+    // shovel digging cycle (phase in radians, one dig per 2*PI); amount blends from the carry pose
+    // (shovel over the shoulder). Call it every frame while digging: when the calls stop the digger
+    // eases back to carrying within ~0.4 s (setDig(null) or amount 0 stops at once).
+    api.setDig = (phase, amount = 1) => { if (phase == null) X.dig = 0; else { X.digPh = phase; X.dig = clamp01(amount); X.digAge = 0; } apply(); };
+    // 0..1: sinks into a growing dirt mound; at 1 only the mound and the hat tip show. While burrowed,
+    // setWalk(phase, 1) or setDig(phase) makes the mound bulge and wobble as it travels.
+    api.setBurrow = k => { X.burrow = clamp01(k); apply(); };
+  }
+  if (variant === 'rider') {
+    // 1 = seated riding pose (origin = seat), 0 = standing on its own feet (origin = feet)
+    api.setSeated = k => { X.seated = clamp01(k); apply(); };
+  }
   if (variant === 'mage') {
     // 0..1: raises the staff, the gem flares and a swirl of sparkles spins up (right before a teleport)
     api.setCast = k => { X.cast = clamp01(k); apply(); };
   }
   return api;
+}
+
+// A NEW standalone arrow for the archer to shoot: ~0.62 long, centred on its origin, tip toward +Z.
+// Shares geometry and material (do not dispose them; just remove the group).
+export function makeArrow() {
+  const g = new THREE.Group(); g.name = 'arrow';
+  const o = new THREE.Mesh(archerGeo().arrow, mats().bone);
+  o.name = 'arrow'; o.castShadow = true; g.add(o);
+  return g;
+}
+// A NEW standalone bomb (radius 0.2, centred, fuse on top, unlit). Shares geometry/material.
+export function makeBomb() {
+  const b = bomberGeo(), m = mats(), g = new THREE.Group(); g.name = 'bomb';
+  for (const [geo, mat, n] of [[b.ball, m.bomb, 'bomb'], [b.cap, m.bone, 'bomb-cap'], [b.fuse, m.matte, 'fuse']]) {
+    const o = new THREE.Mesh(geo, mat); o.name = n; o.castShadow = true; g.add(o);
+  }
+  return g;
 }
 
 // Frees the shared geometry/materials (only call when no skeleton is alive any more).

@@ -5,7 +5,16 @@
 // sloppy painted sockets as skeleton.js. Fast and zig-zaggy: setWalk(phase, amount) is a
 // galloping run cycle meant for large phase rates (~12-18 rad/s). Extras: setBark(k) opens the
 // jaw. Geometry and materials are shared module-wide; setFlash clones materials per instance.
+//
+// build({ rider: true }): a Bone Rider (skeleton.js variant 'rider', a little jockey with a red cape
+// and a striped lance) sits in a red-and-leather saddle on the hound's back and bounces along with
+// the gallop. Extras then: setRider(on) (false = knocked off: the rider vanishes, the empty saddle
+// stays; spawn a standalone skeleton build({ variant: 'rider' }) with setSeated(0) where it lands),
+// riderOn (boolean), rider (the rider's own model API). setPanic/setAngry/setFlail/setFlash/update/
+// setCollapsed are passed on to the rider; when the hound collapses, the rider tumbles off beside
+// it and becomes its own little bone heap. height is 1.17 with a rider (0.8 without).
 import * as THREE from 'three';
+import { build as buildSkeleton, RIDER_SCALE } from './skeleton.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -30,6 +39,7 @@ function mats() {
     gold: plastic(0xffbe2e, { roughness: 0.28, metalness: 0.45, clearcoat: 0.9, clearcoatRoughness: 0.12 }),
     glint: new THREE.MeshStandardMaterial({ color: 0xff1a0a, emissive: 0xff0800, emissiveIntensity: 1.1, roughness: 0.3 }),
     star: new THREE.MeshStandardMaterial({ color: 0xffc21a, emissive: 0xff9a00, emissiveIntensity: 0.7, roughness: 0.35 }),
+    leather: plastic(0x8c4f24, { roughness: 0.45, clearcoat: 0.45 }),
   };
   return M;
 }
@@ -77,6 +87,8 @@ const HEAD_S = 1.12;
 const SHO = { y: 0.4, z: 0.2 }, HIP = { y: 0.41, z: -0.28 };
 const LIFT = 0.07;                         // legs are longer than the authored torso heights
 const NECK = [0, 0.575 + LIFT, 0.415];    // head pivot (in body space)
+// where the rider's seat sits on the saddle (authored body space; the hound is scaled by SCALE)
+export const RIDER_SEAT = [0, 0.665, -0.06];
 
 let G = null;
 function geos() {
@@ -171,6 +183,24 @@ function geos() {
   G.looseRib = xf(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI * 1.3), [0, 0, 0], [Math.PI / 2, 0, 0]);
   G.looseSpine = merge(Array.from({ length: 5 }, (_, i) => xf(sph(0.042, 8, 6), [0, 0, (i - 2) * 0.07], [0, 0, 0], [1, 0.9, 0.85])));
   G.star = starGeo(0.075, 0.035, 0.022);
+  // saddle (body space): leather seat with a horn and a cantle, a red blanket, a girth strap, stirrups
+  const sy = RIDER_SEAT[1], sz = RIDER_SEAT[2];
+  G.saddle = merge([
+    xf(rbox(0.2, 0.06, 0.25, 0.028), [0, sy - 0.03, sz]),
+    xf(rbox(0.17, 0.06, 0.045, 0.02), [0, sy + 0.005, sz - 0.115], [-0.25, 0, 0]),       // cantle
+    xf(new THREE.CylinderGeometry(0.022, 0.03, 0.07, 8), [0, sy + 0.01, sz + 0.12]),      // horn
+    xf(sph(0.03, 8, 6), [0, sy + 0.05, sz + 0.125], [0, 0, 0], [1.2, 0.8, 1]),
+    ...[-1, 1].map(s => xf(rbox(0.022, 0.12, 0.2, 0.01), [s * 0.115, sy - 0.085, sz], [0, 0, s * 0.25])),   // side flaps
+  ]);
+  G.blanket = merge([
+    xf(rbox(0.25, 0.025, 0.31, 0.012), [0, sy - 0.065, sz]),
+    ...[-1, 1].map(s => xf(rbox(0.022, 0.17, 0.3, 0.01), [s * 0.135, sy - 0.14, sz], [0, 0, s * 0.3])),
+  ]);
+  G.girth = xf(new THREE.TorusGeometry(0.15, 0.017, 6, 20), [0, 0.355 + LIFT, sz + 0.01], [0, 0, 0], [1.0, 1.05, 1.4]);
+  G.stirrups = merge([-1, 1].flatMap(s => [
+    xf(new THREE.BoxGeometry(0.012, 0.16, 0.025), [s * 0.17, sy - 0.17, sz + 0.06], [0, 0, s * 0.3]),
+    xf(new THREE.TorusGeometry(0.03, 0.01, 5, 10), [s * 0.2, sy - 0.27, sz + 0.06], [0, Math.PI / 2, 0]),
+  ]));
   return G;
 }
 
@@ -195,7 +225,7 @@ function makeFlasher(root) {
 }
 
 // ------------------------------------------------------------------ build
-export function build() {
+export function build(opts = {}) {
   const m = mats(), g = geos();
   const mesh = (geo, mat, parent, p, r, shadow = true) => {
     const o = new THREE.Mesh(geo, mat);
@@ -311,7 +341,23 @@ export function build() {
   const stars = group(pskull, [0, 0.3, -0.1]); stars.visible = false;
   const starM = [0, 1, 2].map(() => mesh(g.star, m.star, stars, null, null, false));
 
+  // saddle + rider
+  let rider = null, riderOn = false;
+  if (opts.rider) {
+    mesh(g.blanket, m.red, body);
+    mesh(g.saddle, m.leather, body);
+    mesh(g.girth, m.leather, body);
+    mesh(g.stirrups, m.gold, body);
+  }
   const flash = makeFlasher(root);
+  if (opts.rider) {        // added after the flasher: the rider flashes itself
+    rider = buildSkeleton({ variant: 'rider' });
+    rider.setSeated(1);
+    rider.root.scale.setScalar(1 / SCALE);     // same world size as a standalone rider
+    scaler.add(rider.root);
+    riderOn = true;
+  }
+  const seat = new THREE.Vector3(), fallTo = new THREE.Vector3(0.42, 0, 0.12), qI = new THREE.Quaternion();
 
   const S = { phase: 0, walk: 0, panic: 0, angry: 0, collapsed: 0, flail: 0, flailT: 0, rise: 0, bark: 0, t: 0, seed: Math.random() * 10 };
 
@@ -414,6 +460,16 @@ export function build() {
       skullBase.r.z + Math.sin(ft * 31) * 0.1 * fa);
     pjaw.rotation.x = 0.4 + Math.max(0, Math.sin(t * 7)) * 0.2 * fa;
     pears.forEach((e, i) => { e.rotation.x = Math.sin(t * 3 + i * 2) * 0.25 * hp; });
+    if (rider) {             // the rider rides the saddle; on collapse it tumbles off beside the heap
+      const fall = smooth(k / 0.5);
+      seat.set(...RIDER_SEAT).multiply(body.scale).applyQuaternion(body.quaternion).add(body.position);
+      rider.root.position.lerpVectors(seat, fallTo, fall);
+      rider.root.position.y += Math.sin(Math.PI * fall) * 0.25;
+      rider.root.quaternion.copy(body.quaternion).slerp(qI, fall);
+      rider.root.rotateZ(-Math.sin(Math.PI * fall) * 1.2);
+      rider.setSeated(1 - fall);
+      rider.setCollapsed(k);
+    }
     stars.visible = k > 0.7;
     if (stars.visible) {
       starM.forEach((s, i) => {
@@ -426,24 +482,31 @@ export function build() {
   }
   apply();
 
-  return {
+  const api = {
     root,
-    height: HEIGHT,
+    height: rider ? 1.17 : HEIGHT,
     // galloping run; call with fast phase rates (~12-18 rad/s)
-    setWalk(phase, amount) { S.phase = phase; S.walk = clamp01(amount); apply(); },
-    setPanic(k) { S.panic = clamp01(k); apply(); },
-    setAngry(k) { S.angry = clamp01(k); apply(); },
+    setWalk(phase, amount) { S.phase = phase; S.walk = clamp01(amount); if (rider) rider.setWalk(phase, amount); apply(); },
+    setPanic(k) { S.panic = clamp01(k); if (rider) rider.setPanic(k); apply(); },
+    setAngry(k) { S.angry = clamp01(k); if (rider) rider.setAngry(k); apply(); },
     setHide() {},
     setCollapsed(k) { S.collapsed = clamp01(k); apply(); },
     // t = time (s): heap bones (and standing legs) twitch; null stops it
-    setFlail(t) { if (t == null || t === false) S.flail = 0; else { S.flail = 1; S.flailT = t; } apply(); },
+    setFlail(t) { if (t == null || t === false) S.flail = 0; else { S.flail = 1; S.flailT = t; } if (rider) rider.setFlail(t); apply(); },
     setRise(k) { S.rise = clamp01(k); apply(); },
     // 0 closed .. 1 jaw wide open (head jerks up a little)
     setBark(k) { S.bark = clamp01(k); apply(); },
-    setFlash(k) { flash(clamp01(k)); },
-    update(dt, t) { S.t = t ?? S.t + dt; apply(); },
-    dispose() { flash.dispose(); },
+    setFlash(k) { flash(clamp01(k)); if (rider) rider.setFlash(k); },
+    update(dt, t) { S.t = t ?? S.t + dt; if (rider) rider.update(dt, t); apply(); },
+    dispose() { flash.dispose(); if (rider) rider.dispose(); },
   };
+  if (rider) {
+    api.rider = rider;
+    api.riderOn = true;
+    // false = the rider was knocked off (hidden; the empty saddle stays), true = back on
+    api.setRider = on => { riderOn = api.riderOn = !!on; rider.root.visible = riderOn; };
+  }
+  return api;
 }
 
 export function disposeShared() {

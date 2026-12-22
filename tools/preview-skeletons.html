@@ -9,10 +9,13 @@
 // Skeleton family (src/models/skeleton.js, build({ variant })).
 // Views: #  (lineup, walking)  #game (game camera ~33 away, a crowd)  #collapsed  #flash  #armor0
 // (knight without armor + flying pieces)  #cast (mage casting)  #angry  #panic  #rise  #gold
+// Newer variants: #new (archer, bomber, digger, rider + hound with rider, key poses)  #draw (archer)
+// #fuse (bomber)  #dig (digger dig cycle)  #burrow (digger)  #rider (rider + hound)
 // Suffixes: -close (closer camera), -low (low front camera), -back (seen from behind), -side (profile), -zoom (narrow fov, e.g. #game-zoom)
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as Sk from '../src/models/skeleton.js';
+import * as Dog from '../src/models/dog.js';
 
 let hash = location.hash.slice(1);
 const close = /-?close/.test(hash); hash = hash.replace(/-?close/, '');
@@ -43,12 +46,13 @@ Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near:
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x6aa040, 0.4));
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: hash === 'game' ? 0x6fae3e : 0x8ed14f, roughness: 0.75 }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: hash === 'game' ? 0x63ad5a : 0x86d26a, roughness: 0.75 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
 const camera = new THREE.PerspectiveCamera(zoom ? 13 : 30, innerWidth / innerHeight, 0.1, 100);
 const game = hash === 'game';
-const dist = game ? 33 : close ? 6.5 : (hash === 'collapsed' || hash === 'flash') ? 10.5 : 9;
+const wide = ['collapsed', 'flash', 'new', 'panic', 'rise', 'gold', 'angry', 'dig', 'rider', 'draw', 'burrow'].includes(hash);
+const dist = game ? 33 : close ? 6.5 : wide ? 12 : 9;
 const target = new THREE.Vector3(0, game ? 0.35 : close ? 0.75 : 0.7, 0);
 const dir = game ? new THREE.Vector3(0, 1, 1) : low ? new THREE.Vector3(0, 0.25, 1) : new THREE.Vector3(0, 0.55, 0.83);
 if (back) dir.z *= -1;
@@ -56,17 +60,22 @@ camera.position.copy(target).add(dir.normalize().multiplyScalar(dist));
 camera.lookAt(target);
 
 const GOLD = new THREE.MeshPhysicalMaterial({ color: 0xffcc33, metalness: 0.85, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x6a4300, emissiveIntensity: 0.35 });
-const gild = root => root.traverse(o => { if (o.isMesh && !/eye|pupil|socket/i.test(o.name)) o.material = GOLD; });
+const gild = root => root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = GOLD; });
 
 const items = [];
+let row = 0;
+const br = () => { row++; };     // start a new row of auto-placed figures (rows go back in depth)
 const add = (variant, label, setup, x, z = 0) => {
-  const e = Sk.build(variant ? { variant } : undefined);
+  let e;
+  if (variant && variant.startsWith('hound')) { e = Dog.build({ rider: variant === 'hound-rider' }); e.variant = variant; }
+  else { e = Sk.build(variant ? { variant } : undefined); if (variant === 'rider') e.setSeated(0); }
   scene.add(e.root);
   const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
-  const it = { e, setup, el, x, z, auto: x === undefined };
+  const it = { e, setup, el, x, z, auto: x === undefined, row };
   items.push(it); return it;
 };
-const V = ['normal', 'knight', 'big', 'boneling', 'mage'];
+const V = ['normal', 'knight', 'big', 'boneling', 'mage', 'archer', 'bomber', 'digger', 'rider', 'hound-rider'];
+const N4 = ['archer', 'bomber', 'digger', 'rider', 'hound-rider'];
 const walk = sp => (e, t) => e.setWalk(t * sp, 1);
 const views = {
   '': () => {
@@ -78,20 +87,82 @@ const views = {
   },
   game: () => {
     const rows = [['normal', 'knight', 'big', 'mage', 'normal'], ['boneling', 'boneling', 'boneling', 'boneling', 'boneling', 'boneling', 'boneling']];
-    rows[0].forEach((v, i) => add(v, v, walk(v === 'big' ? 4 : 6), (i - 2) * 2.2, -1.2));
-    rows[1].forEach((v, i) => add(v, i ? '' : 'bonelings', walk(9), (i - 3) * 0.75 + (i % 2) * 0.1, 1.2 + (i % 2) * 0.5));
-    const g = add('normal', 'golden', walk(8), 6.2, 0.4); gild(g.e.root);
-    add('knight', 'knight unarmored', (e, t) => { e.setArmor(0); e.setWalk(t * 6, 1); }, -6.2, 0.4);
-    add('mage', 'casting', (e, t) => e.setCast(1), -5.2, 2.6);
-    add('big', 'heap', (e, t) => e.setCollapsed(1), 5.2, 2.6);
+    rows[0].forEach((v, i) => add(v, v, walk(v === 'big' ? 4 : 6), (i - 2) * 2.2, -3.2));
+    rows[1].forEach((v, i) => add(v, i ? '' : 'bonelings', walk(9), (i - 3) * 0.75 + (i % 2) * 0.1, 3.0 + (i % 2) * 0.5));
+    const g = add('normal', 'golden', walk(8), 6.2, -1.6); gild(g.e.root);
+    add('knight', 'knight unarmored', (e, t) => { e.setArmor(0); e.setWalk(t * 6, 1); }, -6.2, -1.6);
+    add('mage', 'casting', (e, t) => e.setCast(1), -6.0, 1.6);
+    add('big', 'heap', (e, t) => e.setCollapsed(1), 6.0, 1.6);
+    // newer variants
+    add('archer', 'archer', walk(6), -4.2, -0.6);
+    add('archer', 'archer drawn', (e, t) => e.setDraw(1), -2.3, 0.9);
+    add('bomber', 'bomber', walk(6), -0.6, -0.8);
+    add('bomber', 'bomber fuse', (e, t) => { e.setWalk(t * 11, 1); e.setFuse(0.75); }, 0.9, 1.1);
+    add('digger', 'digger digging', (e, t) => e.setDig(t * 3.2), 2.5, -0.6);
+    add('digger', 'burrowed', (e, t) => { e.setBurrow(1); e.setWalk(t * 8, 1); }, 4.2, 0.9);
+    add('hound-rider', 'hound rider', (e, t) => e.setWalk(t * 15, 1), 3.6, 2.8);
+    add('hound-rider', 'hound rider', (e, t) => e.setWalk(t * 15 + 2, 1), -3.6, 2.8);
+    const g2 = add("archer", "golden archer", walk(6), 1.1, -1.9); gild(g2.e.root);
+  },
+  new: () => {
+    add('archer', 'archer', walk(6));
+    add('archer', 'archer draw 1', (e, t) => e.setDraw(1));
+    add('bomber', 'bomber', walk(6));
+    add('bomber', 'bomber fuse 0.8', (e, t) => { e.setFuse(0.8); e.setWalk(t * 11, 1); });
+    br();
+    add('digger', 'digger', walk(6));
+    add('digger', 'digger dig', (e, t) => e.setDig(t * 3));
+    add('digger', 'burrow 0.6', (e, t) => { e.setBurrow(0.6); e.setDig(t * 3); });
+    add('digger', 'burrow 1', (e, t) => e.setBurrow(1));
+    add('rider', 'rider on foot', (e, t) => { e.setSeated(0); e.setWalk(t * 7, 1); });
+    add('hound-rider', 'hound + rider', (e, t) => e.setWalk(t * 15, 1));
+  },
+  draw: () => {
+    for (const k of [0, 0.2, 0.4, 0.7, 1]) add('archer', 'draw ' + k, e => e.setDraw(k));
+    br();
+    add('archer', 'aim up 0.5', e => { e.setDraw(1); e.setAim(0.5); });
+    add('archer', 'aim down 0.4', e => { e.setDraw(1); e.setAim(-0.4); });
+    add('archer', 'cycle', (e, t) => e.setDraw(((t * 0.6) % 1.2) > 1 ? 0 : Math.min(1, (t * 0.6) % 1.2)));
+    add('archer', 'walk draw 0.5', (e, t) => { e.setWalk(t * 6, 1); e.setDraw(0.5); });
+    const it = add('archer', 'arrows', () => {});
+    for (let i = 0; i < 3; i++) { const a = Sk.makeArrow(); scene.add(a); a.position.set(4.4 + i * 0.25, 0.6 + i * 0.25, 0.3); a.rotation.set(-0.3, 0.5 - i * 0.4, 0); }
+  },
+  fuse: () => {
+    for (const k of [0, 0.3, 0.6, 1]) add('bomber', 'fuse ' + k, (e, t) => e.setFuse(k));
+    add('bomber', 'fuse cycle', (e, t) => e.setFuse((t * 0.4) % 1));
+    add('bomber', 'bomb gone', (e, t) => { e.setBomb(false); e.setWalk(t * 6, 1); });
+    add('bomber', 'panic walk', (e, t) => { e.setPanic(1); e.setWalk(t * 11, 1); });
+    const b = Sk.makeBomb(); scene.add(b); b.position.set(4.6, 0.2, 0.3);
+  },
+  dig: () => {
+    for (const f of [0, 0.15, 0.28, 0.45, 0.67, 0.85]) add('digger', 'dig ' + f, e => e.setDig(f * Math.PI * 2));
+    br();
+    add('digger', 'dig live', (e, t) => e.setDig(t * 3));
+    add('digger', 'panic', (e, t) => { e.setPanic(1); e.setWalk(t * 11, 1); });
+  },
+  burrow: () => {
+    for (const k of [0, 0.25, 0.5, 0.75, 0.9, 1]) add('digger', 'burrow ' + k, (e, t) => { e.setBurrow(k); if (k < 1) e.setDig(t * 3); });
+    add('digger', 'burrowed moving', (e, t) => { e.setBurrow(1); e.setWalk(t * 8, 1); });
+  },
+  rider: () => {
+    add('rider', 'rider seated', (e, t) => { e.setSeated(1); e.setWalk(t * 15, 1); }).seatY = 0.45;
+    add('rider', 'rider on foot', (e, t) => { e.setSeated(0); e.setWalk(t * 7, 1); });
+    add('hound-rider', 'hound + rider', (e, t) => e.setWalk(t * 15, 1));
+    br();
+    add('hound-rider', 'idle angry', (e, t) => e.setAngry(1));
+    add('hound-rider', 'panic', (e, t) => { e.setPanic(1); e.setWalk(t * 18, 1); });
+    add('hound-rider', 'rider off', (e, t) => { e.setRider(false); e.setWalk(t * 15, 1); });
+    add('hound-rider', 'heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add('hound-rider', 'rise', (e, t) => e.setRise(1));
   },
   collapsed: () => {
-    for (const v of V) add(v, v + ' heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    V.forEach((v, i) => { if (i === 5) br(); add(v, v + ' heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); }); });
+    add('bomber', 'bomber heap no bomb', (e, t) => { e.setBomb(false); e.setCollapsed(1); });
     add('knight', 'knight heap armor0', (e, t) => { e.setArmor(0); e.setCollapsed(1); });
     add('normal', 'collapse 0.5', (e, t) => e.setCollapsed(0.5));
   },
   flash: () => {
-    for (const v of V) add(v, v + ' flash', (e, t) => { e.setWalk(t * 6, 1); e.setFlash(1); });
+    V.forEach((v, i) => { if (i === 5) br(); add(v, v + ' flash', (e, t) => { e.setWalk(t * 6, 1); e.setFlash(1); }); });
     add('normal', 'no flash', walk(6));
     const g = add('normal', 'gold flash 0.5', (e, t) => { e.setFlash(0.5); }); gild(g.e.root);
   },
@@ -111,20 +182,23 @@ const views = {
     add('mage', 'cast cycle', (e, t) => e.setCast(0.5 + 0.5 * Math.sin(t * 2)));
     add('mage', 'angry walk', (e, t) => { e.setWalk(t * 5, 1); e.setAngry(1); });
   },
-  angry: () => { for (const v of V) add(v, v + ' angry', (e, t) => { e.setWalk(t * 6, 0.5); e.setAngry(1); }); },
-  panic: () => { for (const v of V) add(v, v + ' panic', (e, t) => { e.setWalk(t * 11, 1); e.setPanic(1); }); },
-  rise: () => { for (const v of V) add(v, v + ' rise', (e, t) => e.setRise(1)); },
-  gold: () => { for (const v of V) { const it = add(v, v + ' gilded', walk(6)); gild(it.e.root); } },
+  angry: () => { V.forEach((v, i) => { if (i === 5) br(); add(v, v + ' angry', (e, t) => { e.setWalk(t * 6, 0.5); e.setAngry(1); }); }); },
+  panic: () => { V.forEach((v, i) => { if (i === 5) br(); add(v, v + ' panic', (e, t) => { e.setWalk(t * 11, 1); e.setPanic(1); }); }); },
+  rise: () => { V.forEach((v, i) => { if (i === 5) br(); add(v, v + ' rise', (e, t) => { if (e.setSeated) e.setSeated(0); e.setRise(1); }); }); },
+  gold: () => { V.forEach((v, i) => { if (i === 5) br(); const it = add(v, v + ' gilded', walk(6)); gild(it.e.root); }); },
 };
 (views[hash] || views[''])();
 const autos = items.filter(i => i.auto);
-const width = { normal: 0.85, knight: 0.95, big: 1.7, boneling: 0.5, mage: 0.95 };
+const width = { normal: 0.85, knight: 0.95, big: 1.7, boneling: 0.5, mage: 0.95, archer: 1.0, bomber: 0.9, digger: 1.0, rider: 0.7, 'hound-rider': 1.0, hound: 1.0 };
 const gap = close ? 0.25 : 0.35;
 let tot = autos.reduce((s, it) => s + width[it.e.variant] + gap, -gap), cx = -tot / 2;
 if (hash === 'collapsed') for (const k in width) width[k] = Math.max(0.8, width[k] * 1.1);
-tot = autos.reduce((s, it) => s + width[it.e.variant] + gap, -gap); cx = -tot / 2;
-autos.forEach(it => { const w = width[it.e.variant]; it.x = cx + w / 2; cx += w + gap; });
-items.forEach(it => it.e.root.position.set(it.x, 0, it.z));
+for (let r = 0; r <= row; r++) {
+  const rs = autos.filter(it => it.row === r);
+  tot = rs.reduce((s, it) => s + width[it.e.variant] + gap, -gap); cx = -tot / 2;
+  rs.forEach(it => { const w = width[it.e.variant]; it.x = cx + w / 2; cx += w + gap; it.z = (row ? row / 2 : 0) * 2.6 - r * 2.6; });
+}
+items.forEach(it => it.e.root.position.set(it.x, it.seatY || 0, it.z));
 
 if (side) items.forEach(it => it.e.root.rotation.y = Math.PI / 2);
 
@@ -146,7 +220,7 @@ function frame() {
 frame();
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 const stat = vr => {
-  const e = Sk.build({ variant: vr }); let n = 0, tri = 0, vis = 0;
+  const e = vr.startsWith('hound') ? Dog.build({ rider: vr === 'hound-rider' }) : Sk.build({ variant: vr }); let n = 0, tri = 0, vis = 0;
   e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; let on = true; for (let p = o; p; p = p.parent) if (!p.visible) on = false; if (on) { vis++; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } } });
   e.dispose(); return `${vr}: h ${e.height}, ${vis} visible meshes (${n} total), ${Math.round(tri)} tris`;
 };

@@ -377,7 +377,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
   function shoot(e, fp) {
     const m = arrowMesh();
-    const from = new THREE.Vector3(e.x, Math.max(0, e.y) + 1.15, e.z), to = new THREE.Vector3(fp.x, fp.y + 0.3, fp.z);
+    const from = e.m.arrowStart ? (e.m.root.updateMatrixWorld(true), e.m.root.localToWorld(e.m.arrowStart.clone())) : new THREE.Vector3(e.x, Math.max(0, e.y) + 1.15, e.z), to = new THREE.Vector3(fp.x, fp.y + 0.3, fp.z);
     m.position.copy(from); scene.add(m);
     arrows.push({ m, from, to, t: 0, T: 0.55 + from.distanceTo(to) * 0.035, stuck: -1 });
     say(e.x, 'playArrowShoot');
