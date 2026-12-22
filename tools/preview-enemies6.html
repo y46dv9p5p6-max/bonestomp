@@ -1,0 +1,138 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enemy preview 6: jack roller pumpkin, gloop slime</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 12px system-ui,sans-serif;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#info{position:absolute;left:8px;top:6px;font:600 13px system-ui,sans-serif;color:#234}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// Views: #  (lineup)  #game (game camera, ~33 away)  #collapsed  #flash  #rise  #anim
+// suffixes: -close / -close2 (first / last half), -low (low front camera), -far
+// Add "-close" / "-close2" to any view (e.g. #spikes-close) for a closer camera on the first / last 3.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Pumpkin from '../src/models/pumpkin.js';
+import * as Slime from '../src/models/slime.js';
+
+let hash = location.hash.slice(1);
+const page2 = hash.endsWith('close2'); hash = hash.replace(/2$/, '');
+const close = hash.endsWith('close'); hash = hash.replace(/-?close$/, '');
+const low = hash.endsWith('low'); hash = hash.replace(/-?low$/, '');
+const far = hash.endsWith('far'); hash = hash.replace(/-?far$/, '');
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfe6ff);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff3df, 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 6;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x6aa040, 0.4));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: 0x74b544, roughness: 0.8 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// game-like camera: fov 30, looking down from the front at ~46 degrees
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+const game = hash === 'game';
+const dist = game ? 33 : far ? 24 : close ? 6.6 : 12.5;
+const target = new THREE.Vector3(0, close ? 0.45 : 0.35, 0);
+camera.position.copy(target).add((game ? new THREE.Vector3(0, 1, 1) : low ? new THREE.Vector3(0, 0.3, 1) : new THREE.Vector3(0, 0.72, 0.69)).normalize().multiplyScalar(dist));
+camera.lookAt(target);
+
+const items = [];
+const add = (mod, label, setup, opts) => {
+  const e = mod.build(opts);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el });
+};
+const views = {
+  '': () => {
+    add(Pumpkin, 'pumpkin walk', (e, t) => e.setWalk(t * 6, 1));
+    add(Pumpkin, 'pumpkin rolled', (e, t) => { e.setRoll(1); e.setRollAngle(t * 4); });
+    add(Pumpkin, 'crack 0.5', (e, t) => { e.setWalk(t * 6, 1); e.setCrack(0.5); });
+    add(Pumpkin, 'crack 1', (e, t) => e.setCrack(1));
+    add(Slime, 'gloop 1', (e, t) => { e.setWalk(t * 5, 1); e.setJiggle(t * 6); }, { size: 1 });
+    add(Slime, 'gloop 0.6', (e, t) => { e.setWalk(t * 5 + 2, 1); e.setJiggle(t * 6 + 1); }, { size: 0.6 });
+    add(Slime, 'gloop 0.35', (e, t) => { e.setWalk(t * 5 + 4, 1); e.setJiggle(t * 6 + 2); }, { size: 0.35, inside: 'coin' });
+    add(Slime, 'gloop squashed', (e, t) => e.setSquash(1), { size: 1 });
+  },
+  game: () => {
+    add(Pumpkin, 'pumpkin', (e, t) => e.setWalk(t * 6, 1));
+    add(Pumpkin, 'rolling', (e, t) => { e.setRoll(1); e.setRollAngle(t * 4); });
+    add(Pumpkin, 'cracked', (e, t) => { e.setWalk(t * 6, 1); e.setCrack(0.5); });
+    add(Pumpkin, 'split', (e, t) => e.setCrack(1));
+    add(Slime, 'gloop', (e, t) => { e.setWalk(t * 5, 1); e.setJiggle(t * 6); }, { size: 1 });
+    add(Slime, 'gloop .6', (e, t) => { e.setWalk(t * 5 + 2, 1); e.setJiggle(t * 6); }, { size: 0.6 });
+    add(Slime, 'gloop .35', (e, t) => { e.setWalk(t * 5 + 4, 1); e.setJiggle(t * 6); }, { size: 0.35 });
+  },
+  collapsed: () => {
+    add(Pumpkin, 'pie', (e, t) => e.setCollapsed(1));
+    add(Pumpkin, 'pie + flail', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(Pumpkin, 'collapse 0.5', (e, t) => e.setCollapsed(0.5));
+    add(Pumpkin, 'crack 0.9', (e, t) => e.setCrack(0.93));
+    add(Slime, 'squash 0.5', (e, t) => e.setSquash(0.5));
+    add(Slime, 'collapsed', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(Slime, 'squash .6', (e, t) => e.setSquash(1), { size: 0.6 });
+  },
+  flash: () => {
+    add(Pumpkin, 'flash', (e, t) => { e.setWalk(t * 6, 1); e.setFlash(1); });
+    add(Pumpkin, 'no flash', (e, t) => e.setWalk(t * 6, 1));
+    add(Pumpkin, 'flash .5 cracked', (e, t) => { e.setCrack(0.7); e.setFlash(0.5); });
+    add(Slime, 'flash', (e, t) => { e.setFlash(1); });
+    add(Slime, 'no flash', (e, t) => e.setWalk(t * 5, 1));
+    add(Slime, 'pulse', (e, t) => e.setFlash(Math.max(0, Math.sin(t * 6))), { size: 0.6 });
+  },
+  rise: () => {
+    add(Pumpkin, 'rise', (e, t) => e.setRise(1));
+    add(Pumpkin, 'panic', (e, t) => { e.setWalk(t * 10, 1); e.setPanic(1); });
+    add(Pumpkin, 'angry', (e, t) => { e.setWalk(t * 6, 0.6); e.setAngry(1); });
+    add(Slime, 'rise', (e, t) => e.setRise(1));
+    add(Slime, 'panic', (e, t) => { e.setPanic(1); });
+    add(Slime, 'angry', (e, t) => { e.setAngry(1); e.setJiggle(t * 6); });
+  },
+  anim: () => {
+    add(Pumpkin, 'roll cycle', (e, t) => { e.setRoll(0.5 + 0.5 * Math.sin(t * 1.5)); e.setRollAngle(t * 4); e.setWalk(t * 6, 1); });
+    add(Pumpkin, 'crack cycle', (e, t) => e.setCrack((t * 0.3) % 1));
+    add(Slime, 'hop', (e, t) => { e.setWalk(t * 5, 1); e.setJiggle(t * 6); });
+    add(Slime, 'squash cycle', (e, t) => e.setSquash(0.5 + 0.5 * Math.sin(t * 2)));
+  },
+};
+(views[hash] || views[''])();
+if (close) { const h = Math.ceil(items.length / 2); items.splice(page2 ? 0 : h, page2 ? h : items.length - h).forEach(it => { it.el.remove(); it.e.root.removeFromParent(); }); }
+const gap = game ? 2.0 : close ? 1.35 : 1.12;
+items.forEach((it, i) => { it.x = (i - (items.length - 1) / 2) * gap; it.e.root.position.x = it.x; });
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime + 0.6;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, 0, 0.75).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const stat = (mod, o) => { let n = 0, tri = 0; const e = mod.build(o); e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); e.dispose(); return `${n} meshes / ${Math.round(tri)} tris`; };
+document.getElementById('info').textContent = `pumpkin ${stat(Pumpkin)} · gloop ${stat(Slime, { size: 1 })}`;
+</script></body></html>

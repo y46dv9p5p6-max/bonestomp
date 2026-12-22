@@ -1,0 +1,162 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Boss preview: Bone Hound, Skeleton King</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 12px system-ui,sans-serif;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#info{position:absolute;left:8px;top:6px;font:600 13px system-ui,sans-serif;color:#234;white-space:pre}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// Views: # (lineup)  #game (game camera, ~33 away)  #collapsed  #flash  #poses  #hound  #damage  #pieces
+// suffixes: -close / -close2 (first / last 3 items, closer camera), -low (low front camera), -side
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Dog from '../src/models/dog.js';
+import * as King from '../src/models/king.js';
+import * as Skel from '../src/models/skeleton.js';
+
+let hash = location.hash.slice(1);
+const page2 = hash.endsWith('close2'); hash = hash.replace(/2$/, '');
+const close = hash.endsWith('close'); hash = hash.replace(/-?close$/, '');
+const low = hash.endsWith('low'); hash = hash.replace(/-?low$/, '');
+const side = hash.endsWith('side'); hash = hash.replace(/-?side$/, '');
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa9d4ee);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff3df, 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 6;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x5a8f38, 0.4));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: 0x74b846, roughness: 0.78 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+const game = hash === 'game';
+const dist = game ? 33 : close ? 6.4 : 11.5;
+const target = new THREE.Vector3(0, close ? 0.6 : 0.5, 0);
+const dir = game ? new THREE.Vector3(0, 1, 1) : low ? new THREE.Vector3(0, 0.3, 1) : side ? new THREE.Vector3(0, 0.35, 1) : new THREE.Vector3(0, 0.72, 0.69);
+camera.position.copy(target).add(dir.normalize().multiplyScalar(dist));
+camera.lookAt(target);
+
+const items = [];
+const add = (mod, label, setup, opts) => {
+  const e = mod.build(opts);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el, label, maxY: 0 });
+};
+const run = (e, t, k = 1) => e.setWalk(t * 15, k);
+const views = {
+  '': () => {
+    add(Dog, 'hound gallop', (e, t) => run(e, t));
+    add(Dog, 'hound bark', (e, t) => { e.setBark(0.5 + 0.5 * Math.sin(t * 9)); e.setAngry(1); });
+    add(King, 'king', (e, t) => e.setWalk(t * 5, 0.25));
+    add(King, 'king summon', (e, t) => e.setSummon(1));
+    add(King, 'king damage 3', (e, t) => { e.setDamage(3); e.setWalk(t * 5, 1); });
+  },
+  game: () => {
+    add(Skel, 'skeleton', (e, t) => e.setWalk(t * 6, 1));
+    add(Dog, 'hound', (e, t) => run(e, t));
+    add(Dog, 'hound bark', (e, t) => e.setBark(1));
+    add(King, 'king', (e, t) => e.setWalk(t * 5, 1));
+    add(King, 'king summon', (e, t) => e.setSummon(1));
+    add(King, 'king dmg 2', (e, t) => { e.setDamage(2); e.setWalk(t * 5, 1); });
+  },
+  poses: () => {
+    add(Dog, 'hound panic', (e, t) => { run(e, t * 1.2); e.setPanic(1); });
+    add(Dog, 'hound rise', (e, t) => e.setRise(1));
+    add(Dog, 'hound idle', (e, t) => run(e, t, 0));
+    add(King, 'king angry', (e, t) => { e.setWalk(t * 5, 0.4); e.setAngry(1); });
+    add(King, 'king hurt', (e, t) => e.setHurt(1));
+    add(King, 'king panic', (e, t) => { e.setWalk(t * 8, 1); e.setPanic(1); });
+    add(King, 'king rise', (e, t) => e.setRise(1));
+  },
+  hound: () => {
+    add(Dog, 'gallop', (e, t) => run(e, t));
+    add(Dog, 'panic', (e, t) => { run(e, t * 1.2); e.setPanic(1); });
+    add(Dog, 'bark', (e, t) => e.setBark(1));
+    add(Dog, 'angry', (e, t) => { run(e, t, 0.3); e.setAngry(1); });
+    add(Dog, 'rise', (e, t) => e.setRise(1));
+    add(Dog, 'flail', (e, t) => e.setFlail(t));
+  },
+  damage: () => {
+    for (const d of [0, 1, 2, 3]) add(King, 'damage ' + d, (e, t) => e.setDamage(d));
+    add(King, 'dmg 1 summon', (e, t) => { e.setDamage(1); e.setSummon(1); });
+  },
+  collapsed: () => {
+    add(Dog, 'hound heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(Dog, 'hound 0.5', (e, t) => e.setCollapsed(0.5));
+    add(King, 'king heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(King, 'king heap dmg 2', (e, t) => { e.setDamage(2); e.setCollapsed(1); });
+    add(King, 'king heap dmg 3', (e, t) => { e.setDamage(3); e.setCollapsed(1); });
+  },
+  flash: () => {
+    add(Dog, 'hound flash', (e, t) => { run(e, t); e.setFlash(1); });
+    add(Dog, 'hound', (e, t) => run(e, t));
+    add(King, 'king flash', (e, t) => e.setFlash(1));
+    add(King, 'king flash 0.5 summon', (e, t) => { e.setSummon(1); e.setFlash(0.5); });
+    add(King, 'king', (e, t) => e.setSummon(1));
+  },
+  pieces: () => {
+    for (const n of ['crown', 'cape', 'scepter', 'bone']) {
+      const o = King.makePiece(n); o.position.set(0, 0.8, 0);
+      scene.add(o);
+      const el = document.createElement('div'); el.className = 'lb'; el.textContent = n; document.body.appendChild(el);
+      items.push({ e: { root: o, update() {} }, setup: (e, t) => { o.rotation.y = t; }, el, label: n, maxY: 0 });
+    }
+  },
+};
+(views[hash] || views[''])();
+if (close) items.splice(page2 ? 0 : 3, page2 ? 3 : items.length).forEach(it => { it.el.remove(); it.e.root.removeFromParent(); });
+const gap = game ? 2.4 : close ? 1.6 : items.length > 5 ? 1.45 : 1.75;
+items.forEach((it, i) => { it.x = (i - (items.length - 1) / 2) * gap; it.e.root.position.x = it.x; });
+// turn the figures a little (3/4 view) except in the game view, where hounds zig-zag
+if (!game) items.forEach(it => { it.e.root.rotation.y = side ? Math.PI / 2 : 0.55; });
+else items.forEach(it => { if (it.label.startsWith('hound')) it.e.root.rotation.y = 0.7; });
+
+// visible-only bounds (hidden heap groups etc. are skipped)
+const bb = new THREE.Box3(), tmp = new THREE.Box3();
+function visTop(o) {
+  bb.makeEmpty();
+  o.updateWorldMatrix(true, true);
+  (function walk(n) { if (!n.visible) return; if (n.isMesh && !n.geometry.type.startsWith('Ring') && n.renderOrder !== 1) { if (!n.geometry.boundingBox) n.geometry.computeBoundingBox(); tmp.copy(n.geometry.boundingBox).applyMatrix4(n.matrixWorld); bb.union(tmp); } n.children.forEach(walk); })(o);
+  return bb.max.y;
+}
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+let fr = 0;
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime + 0.6;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, 0, 0.9).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    it.maxY = Math.max(it.maxY, visTop(it.e.root));
+  }
+  renderer.render(scene, camera);
+  if (++fr % 5 === 0) showInfo();
+  requestAnimationFrame(frame);
+}
+const stat = mod => { let n = 0, tri = 0; const e = mod.build(); e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); e.dispose(); return `${n} meshes / ${Math.round(tri)} tris`; };
+const statTxt = `hound ${stat(Dog)} · king ${stat(King)}`;
+function showInfo() { document.getElementById('info').textContent = statTxt + '\n' + items.map(it => `${it.label}: top ${it.maxY.toFixed(3)}`).join(' · '); }
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+</script></body></html>

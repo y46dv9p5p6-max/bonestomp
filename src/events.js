@@ -1,0 +1,213 @@
+// Random meadow events keep every run different. One starts every 25-40 seconds (never during a
+// boss), picked at random with weights: some help you, some make things harder, all are loud.
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.random() * a.length | 0];
+const fieldPos = () => [rnd(-5.6, 5.6), rnd(-4.2, 2.6)];
+
+export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }) {
+  let next = rnd(18, 26);
+  let active = null;           // { id, t, life, ... }
+  const pan = (x, fn) => (sfx.withPan ? sfx.withPan(Math.max(-1, Math.min(1, x / 8)), fn) : fn());
+
+  const EVENTS = {
+    golden: {
+      w: st => (st.goldrush ? 5 : 2.5),
+      start() {
+        enemies.spawn('golden', pick(graves()), wave());
+        sfx.playGoldShimmer?.();
+        hooks.banner('Golden skeleton!', 'Catch it before it runs off: it\'s worth a fortune!', 'gold', 'golden');
+        return { life: 0.1 };
+      },
+    },
+    rain: {
+      w: () => 1.6,
+      start() { sfx.playCoinRain?.(); hooks.banner('Coin rain!', 'Coins are falling from the sky', 'gold', 'rain'); return { life: 6, drip: 0 }; },
+      tick(a, dt) { a.drip -= dt; while (a.drip <= 0) { a.drip += 0.12; hooks.coinDrop(...fieldPos()); } },
+    },
+    stampede: {
+      w: () => 1.4,
+      start() {
+        const g = pick(graves()), n = 5 + Math.min(5, Math.floor(wave() / 3));
+        for (let i = 0; i < n; i++) setTimeout(() => enemies.spawn(Math.random() < 0.5 ? 'boneling' : 'hound', g, wave()), i * 260);
+        hooks.banner('Stampede!', `${n} skeletons at once!`, 'bad', 'stampede');
+        sfx.playBossWarning?.();
+        return { life: 0.1 };
+      },
+    },
+    storm: {
+      w: () => 1.5,
+      start() { sfx.playThunder?.(); hooks.mood('storm', 1); hooks.banner('Lightning storm!', 'The sky zaps your enemies for you', 'night', 'storm'); return { life: 9, zap: 1.2 }; },
+      tick(a, dt) {
+        a.zap -= dt;
+        if (a.zap > 0) return;
+        a.zap = rnd(0.45, 0.9);
+        const targets = enemies.list.filter(e => e.mode === 'walk' || e.mode === 'down');
+        if (!targets.length) return;
+        const e = pick(targets);
+        hooks.lightning(e.x, e.z);
+        enemies.strike(e, stats());
+        if (Math.random() < 0.35) sfx.playThunder?.();
+      },
+      end() { hooks.mood('storm', 0); },
+    },
+    tremor: {
+      w: () => 1,
+      start() {
+        hooks.banner('Earth tremor!', 'Everything falls over', 'bad', 'tremor');
+        sfx.playGroundBreak?.();
+        hooks.shake(0.9);
+        setTimeout(() => enemies.stomp(0, -1, 20, stats(), { quake: true }), 300);
+        return { life: 0.1 };
+      },
+    },
+    meteor: {
+      w: () => 1.6,
+      start() { hooks.banner('Meteor shower!', 'Rocks from space flatten everything they hit', 'boss', 'meteor'); return { life: 7, rock: 0.5, n: 0 }; },
+      tick(a, dt) {
+        a.rock -= dt;
+        if (a.rock > 0 || a.n >= 9) return;
+        a.rock = rnd(0.45, 0.9); a.n++;
+        // aim at an enemy about half the time
+        const tg = Math.random() < 0.55 ? pick(enemies.list.filter(e => e.mode === 'walk')) : null;
+        const [x, z] = tg ? [tg.x + rnd(-0.4, 0.4), Math.min(3, tg.z + 0.8)] : fieldPos();
+        hooks.meteor(x, z);
+      },
+    },
+    bloodmoon: {
+      w: () => 1.1,
+      start() {
+        sfx.playBloodMoon?.(); sfx.setMusicMood?.('bloodmoon');
+        hooks.banner('Blood moon!', 'Enemies go wild, but every coin counts triple', 'boss', 'bloodmoon');
+        hooks.blood(true);
+        return { life: 18 };
+      },
+      tick(a) { hooks.mood('bloodmoon', Math.min(1, a.t / 1.5, (a.life - a.t) / 1.5)); },
+      end() { hooks.mood('bloodmoon', 0); hooks.blood(false); sfx.setMusicMood?.('normal'); },
+    },
+    blizzard: {
+      w: () => 1.2,
+      start() {
+        sfx.playFreeze?.();
+        hooks.banner('Blizzard!', 'Everything freezes solid. Smash the ice!', 'night', 'freeze');
+        enemies.area(0, 0, 30, 'freeze', stats(), 5);
+        hooks.snow(6);
+        return { life: 6 };
+      },
+      tick(a) { hooks.mood('frost', Math.min(1, a.t / 0.6, (a.life - a.t) / 1.2)); },
+      end() { hooks.mood('frost', 0); },
+    },
+    rage: {
+      w: () => 1.3,
+      start() {
+        sfx.playRageStart?.(); sfx.setMusicMood?.('rage');
+        hooks.banner('RAGE MODE!', 'Double-speed stomps, and they cost no energy', 'boss', 'rage');
+        hooks.rage(9);
+        return { life: 9 };
+      },
+      end() { sfx.playRageEnd?.(); sfx.setMusicMood?.('normal'); },
+    },
+    bonerain: {
+      w: () => 1.2,
+      start() {
+        const n = 8 + Math.min(8, wave());
+        hooks.banner('Bone rain!', `${n} bonelings drop out of the sky`, 'bad', 'bonerain');
+        return { life: 3.2, drop: 0, left: n };
+      },
+      tick(a, dt) {
+        a.drop -= dt;
+        while (a.drop <= 0 && a.left > 0) {
+          a.drop += 3 / (a.left + 2); a.left--;
+          const [x, z] = fieldPos();
+          const e = enemies.spawnAt('boneling', x, Math.min(1.5, z), wave(), 'walk');
+          e.y = rnd(6, 9); e.vy = -2; e.panic = 0.6;
+          hooks.boneFall(x, z);
+        }
+      },
+    },
+    gift: {
+      w: () => 1.8,
+      start() {
+        const [x, z] = fieldPos();
+        sfx.playGiftDrop?.();
+        hooks.gift(x, z);
+        hooks.banner('Mystery gift!', 'Stomp the present to open it', 'gold', 'gift');
+        return { life: 0.1 };
+      },
+    },
+    wind: {
+      w: () => 1,
+      start() {
+        sfx.playWind?.();
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        hooks.banner('Gust of wind!', 'Blows everyone back toward the graves', 'gold', 'wind');
+        hooks.wind(dir);
+        for (const e of enemies.list) {
+          if (e.mode !== 'walk' || e.T.still || e.T.boss) continue;
+          e.z = Math.max(-5.2, e.z - rnd(1.6, 2.8)); e.x = Math.max(-6.4, Math.min(6.4, e.x + dir * rnd(0.5, 1.5)));
+          if (!e.T.flies) e.vy = 5;
+          e.panic = 1.2; e.side = dir; e.flash = 0.4;
+        }
+        return { life: 0.1 };
+      },
+    },
+    shrine: {
+      w: () => 1.1,
+      start() {
+        const [x, z] = fieldPos();
+        sfx.playShrine?.();
+        hooks.shrine(x, Math.min(1, z));
+        hooks.banner('Bone shrine!', 'Stomp it three times for a blessing', 'gold', 'shrine');
+        return { life: 0.1 };
+      },
+    },
+    mimic: {
+      w: () => 0,   // v5c: skeletons only, no mimics
+      start() {
+        enemies.spawn('golden', pick(graves()), wave());
+        hooks.banner('A wild Mimic!', 'A treasure chest with legs. Every stomp shakes coins loose!', 'gold', 'mimic');
+        sfx.playMimicChomp?.();
+        return { life: 0.1 };
+      },
+    },
+    lucky: {
+      w: () => 1,
+      start() { sfx.playJackpot?.(); hooks.banner('Lucky hour!', 'Double coins and more power-ups for 20 seconds', 'gold', 'lucky'); hooks.lucky(20); return { life: 0.1 }; },
+    },
+  };
+
+  function choose() {
+    const st = stats();
+    const ids = Object.keys(EVENTS), total = ids.reduce((a, id) => a + EVENTS[id].w(st), 0);
+    let r = Math.random() * total;
+    for (const k of ids) { r -= EVENTS[k].w(st); if (r <= 0) return k; }
+    return ids[0];
+  }
+  function begin(id) {
+    if (active) { EVENTS[active.id].end?.(active); active = null; }
+    sfx.playEventStart?.();
+    active = { id, t: 0, ...EVENTS[id].start() };
+  }
+
+  function update(dt, running, bossWave) {
+    if (!running) { if (active) { EVENTS[active.id].end?.(active); active = null; } return; }
+    if (active) {
+      active.t += dt;
+      EVENTS[active.id].tick?.(active, dt);
+      if (active.t >= active.life) { EVENTS[active.id].end?.(active); active = null; }
+      return;
+    }
+    if (bossWave) return;
+    next -= dt;
+    if (next > 0) return;
+    next = rnd(25, 40) * (stats().goldrush ? 0.85 : 1);
+    begin(choose());
+  }
+
+  return {
+    update,
+    reset() { if (active) EVENTS[active.id].end?.(active); next = rnd(18, 26); active = null; },
+    trigger: begin,
+    ids: Object.keys(EVENTS),
+    get active() { return active?.id || null; },
+  };
+}

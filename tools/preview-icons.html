@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Icon preview</title>
+<style>
+body{margin:0;padding:10px;font:600 10px system-ui,sans-serif;color:#1b2250;background:#eef2fb}
+h2{margin:8px 0 4px;font-size:13px}
+.grid{display:flex;flex-wrap:wrap;gap:4px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px;border-radius:10px;background:#fff;box-shadow:0 1px 0 #c9d2ea}
+.bg{display:flex;gap:4px;align-items:center;padding:4px;border-radius:8px}
+.bg.g{background:#5fb58a}.bg.w{background:#fff;border:1px solid #dfe5f3}
+.s32{width:32px;height:32px;display:block}.s64{width:64px;height:64px;display:block}.s128{width:128px;height:128px;display:block}
+.lab{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+.bubble{border-radius:50%;background:radial-gradient(circle at 35% 30%,#fffc,#fff3 60%);border:2px solid #fff;padding:3px}
+#big{display:flex;flex-wrap:wrap;gap:6px;padding:6px}
+</style></head><body>
+<div id="out"></div>
+<script type="module">
+import * as IC from '../src/icons.js';
+import { NODES } from '../src/tree.js';
+const q = new URLSearchParams(location.search);
+const out = document.getElementById('out');
+const box = (svg, cls) => (svg || '<svg viewBox="0 0 64 64"></svg>').replace('<svg', `<svg class="${cls}"`);
+// prefix -> [title, group]; ?big= takes "prefix_key" names (n_bare, p_heart, ...) or a bare prefix for a whole group
+const GROUPS = { n_: ['Skill nodes (ICONS)', 'ICONS'], b_: ['Branches', 'BRANCH_ICONS'], h_: ['HUD', 'HUD_ICONS'], p_: ['Power-ups (bubbles)', 'POWER_ICONS'], e_: ['Events', 'EVENT_ICONS'], x_: ['Enemies', 'ENEMY_ICONS'], m_: ['Wave modifiers', 'MOD_ICONS'] };
+const get = name => { const p = name.slice(0, 2); return GROUPS[p] && IC[GROUPS[p][1]][name.slice(2)]; };
+const cell = (k, p) => { const v = get(p + k); return `<div class="cell"><div class="bg g">${p === 'p_' ? `<span class="bubble">${box(v, 's32')}</span>` : box(v, 's32')}${box(get(p + k), 's64')}</div><div class="bg w">${box(get(p + k), 's32')}${box(get(p + k), 's64')}</div><div class="lab">${k}</div></div>`; };
+if (q.has('big')) {
+  let keys = q.get('big').split(',');
+  keys = keys.flatMap(k => GROUPS[k] ? Object.keys(IC[GROUPS[k][1]]).map(n => k + n) : [k]);
+  const bg = q.get('bg') === 'w' ? '#fff' : '#5fb58a';
+  out.innerHTML = `<div id="big" style="background:${bg}">${keys.map(k => `<div class="cell" style="background:none;box-shadow:none">${box(get(k), 's128')}<div class="lab">${k}</div></div>`).join('')}</div>`;
+} else {
+  const only = q.get('g');
+  const missing = NODES.filter(n => !IC.ICONS[n.id]).map(n => n.id);
+  if (missing.length) console.error('missing icons: ' + missing.join(','));
+  out.innerHTML = Object.entries(GROUPS).filter(([p]) => !only || only.split(',').includes(p)).map(([p, [title, grp]]) => {
+    const keys = p === 'n_' ? NODES.map(n => n.id) : Object.keys(IC[grp]);
+    return `<h2>${title} (${keys.length})${p === 'n_' && missing.length ? ' MISSING: ' + missing.join(',') : ''}</h2><div class="grid">${keys.map(k => cell(k, p)).join('')}</div>`;
+  }).join('');
+}
+</script></body></html>

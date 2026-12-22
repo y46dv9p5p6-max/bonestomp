@@ -1,0 +1,149 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enemy preview 2: skeleton, hopper, brute</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 11px system-ui,sans-serif;color:#fff;background:#0007;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+// Views: (none) walk close-up | #game (game camera distance) | #hop | #damage | #collapsed | #flash | #poses
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Skeleton from '../src/models/skeleton.js';
+import * as Hopper from '../src/models/hopper.js';
+import * as Brute from '../src/models/brute.js';
+
+const hash = location.hash.slice(1);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfe6ff);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 4;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x6a9a3a, 0.3));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 30),
+  new THREE.MeshPhysicalMaterial({ color: 0x8ed14f, roughness: 0.75 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+const D = hash === 'game' ? 18 : 11;
+
+const items = [];
+const add = (mod, x, z, label, setup) => {
+  const e = mod.build();
+  e.root.position.set(x, 0, z);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el, x, z });
+};
+const TAU = Math.PI * 2;
+const hopY = k => { k = ((k % 1) + 1) % 1; return k > 0.15 && k < 0.85 ? Math.sin((k - 0.15) / 0.7 * Math.PI) * 0.45 : 0; };
+
+const row = (n, span, z, list) => list.forEach(([mod, label, fn], i) => add(mod, n > 1 ? -span / 2 + span * i / (n - 1) : 0, z, label, fn));
+let target = [0, 0.6, 0.6];
+if (hash === 'hop') {
+  row(5, 6, 0, [0, 0.15, 0.5, 0.75, 0.9].map(k => [Hopper, `hop k=${k}`, e => { e.setHop(k); e.root.position.y = hopY(k); }]));
+  row(5, 6, 1.9, [
+    [Hopper, 'hopping (anim)', (e, t) => { const k = t * 1.6; e.setHop(k); e.root.position.y = hopY(k); }],
+    [Hopper, 'panic', (e, t) => { e.setWalk(t * 10, 1); e.setPanic(1); e.root.position.y = hopY(t * 10 / TAU); }],
+    [Hopper, 'angry', (e) => e.setAngry(1)],
+    [Hopper, 'rise', (e) => e.setRise(1)],
+    [Hopper, 'collapsed+flail', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+  ]);
+  target = [0, 0.3, 1.0];
+} else if (hash === 'damage') {
+  row(4, 6.3, 0, [0, 1, 2, 3].map(lv => [Brute, `damage ${lv}`, (e, t) => { e.setDamage(lv); e.setWalk(t * 3.2, 1); }]));
+  row(2, 3.4, 2.3, [[Brute, 'hurt 1', (e) => e.setHurt(1)], [Brute, 'hurt pulse dmg1', (e, t) => { e.setDamage(1); e.setHurt(Math.max(0, Math.sin(t * 3))); }]]);
+  target = [0, 0.7, 1.2];
+} else if (hash === 'collapsed') {
+  row(3, 4.5, 2.2, [
+    [Skeleton, 'skel heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+    [Hopper, 'hopper 0.5', (e) => e.setCollapsed(0.5)],
+    [Hopper, 'hopper heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+  ]);
+  row(3, 6, 0, [
+    [Brute, 'brute 0.5', (e) => e.setCollapsed(0.5)],
+    [Brute, 'brute heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+    [Brute, 'brute heap dmg2', (e) => { e.setDamage(2); e.setCollapsed(1); }],
+  ]);
+  target = [0, 0.3, 1.1];
+} else if (hash === 'flash') {
+  row(4, 4.8, 2.0, [
+    [Skeleton, 'skel flash 1', (e) => e.setFlash(1)], [Skeleton, 'skel no flash', () => {}],
+    [Hopper, 'hopper flash .6', (e) => e.setFlash(0.6)], [Hopper, 'hopper no flash', () => {}],
+  ]);
+  row(2, 3.4, 0, [[Brute, 'brute flash 1', (e) => e.setFlash(1)], [Brute, 'brute no flash', (e) => e.setFlash(0)]]);
+  target = [0, 0.6, 1.0];
+} else if (hash === 'poses') {
+  row(3, 5, 0, [
+    [Brute, 'brute rise', (e) => e.setRise(1)],
+    [Brute, 'brute panic', (e, t) => { e.setWalk(t * 6, 1); e.setPanic(1); }],
+    [Brute, 'brute angry', (e, t) => { e.setWalk(t * 3.2, 1); e.setAngry(1); }],
+  ]);
+  row(3, 4.5, 2.1, [
+    [Skeleton, 'skel rise', (e) => e.setRise(1)],
+    [Brute, 'brute rise half-buried', (e) => { e.setRise(1); e.root.position.y = -0.8; }],
+    [Hopper, 'hopper panic', (e, t) => { e.setPanic(1); }],
+  ]);
+  target = [0, 0.6, 1.0];
+} else {
+  row(5, 6, 0, [
+    [Skeleton, 'skeleton walk', (e, t) => e.setWalk(t * 5, 1)],
+    [Hopper, 'hopper hop', (e, t) => { const k = t * 1.5; e.setHop(k); e.root.position.y = hopY(k); }],
+    [Brute, 'brute walk', (e, t) => e.setWalk(t * 3.2, 1)],
+    [Hopper, 'hopper angry', (e, t) => { const k = t * 1.5 + 0.4; e.setWalk(k * TAU, 1); e.setAngry(1); e.root.position.y = hopY(k); }],
+    [Skeleton, 'skeleton angry', (e, t) => { e.setWalk(t * 5, 1); e.setAngry(1); }],
+  ]);
+  if (hash === 'game') {
+    for (let i = 0; i < 8; i++) add(i % 3 ? Hopper : Skeleton, -5 + i * 1.4, -2.5, '', (e, t) => { const k = t * 1.5 + i * 0.3; if (e.setHop) { e.setHop(k); e.root.position.y = hopY(k); } else e.setWalk(t * 5, 1); });
+    add(Brute, -3.5, 2.5, '', (e, t) => { e.setWalk(t * 3.2, 1); e.setDamage(1); });
+    add(Brute, 3.5, 2.5, '', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+  }
+}
+camera.position.set(target[0], target[1] + D * Math.sin(Math.PI / 4), target[2] + D * Math.cos(Math.PI / 4));
+camera.lookAt(...target);
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, -0.1, it.z + 0.7).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    if (!it.el.textContent) it.el.style.display = 'none';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const stat = mod => { const e = mod.build(); let top = 0; const tb = new THREE.Box3();
+  const vis = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  let bb;
+  for (let i = 0; i <= 16; i++) {   // idle + a full walk / hop cycle: track the tallest pose
+    if (i) e.setWalk(i / 16 * TAU, 1); e.update(0, i * 0.1); e.root.updateMatrixWorld(true); const b = new THREE.Box3();
+    e.root.traverse(o => { if (o.isMesh && vis(o)) { o.geometry.computeBoundingBox(); b.union(tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
+    if (!i) bb = b; top = Math.max(top, b.max.y);
+  } let n = 0, tri = 0; e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); e.dispose(); return `${n} meshes ${Math.round(tri)} tris h=${e.height} idle=${bb.min.y.toFixed(3)}..${bb.max.y.toFixed(3)} walkTop=${top.toFixed(3)} w=${(bb.max.x - bb.min.x).toFixed(2)}`; };
+console.log('skeleton', stat(Skeleton), '| hopper', stat(Hopper), '| brute', stat(Brute));
+</script></body></html>

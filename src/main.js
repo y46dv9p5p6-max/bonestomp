@@ -1,0 +1,1366 @@
+// Bonestomp: guard the treasure. Toy skeletons and their weird friends climb out of the graves,
+// grab loot from your hoard and run for the edge of the table. The giant foot stomps on its own.
+// The foot tires over time; when it lies down, spend coins in the skill tree.
+import './font.js';
+import * as THREE from 'three';
+import * as sfx from './sfx.js';
+import * as WORLD from './world.js';
+import { makeBubble, KINDS, BUBBLE_R } from './bubble.js';
+const { buildWorld, W, D, LINE_Z } = WORLD;
+const HOARD = () => world?.hoard || WORLD.HOARD || { x: 0, z: 3.7, r: 0.95 };
+import { createFoot } from './models/foot.js';
+import { createEnemies, loadModels } from './enemies.js';
+import { stats, renderTree, normalizeOwned } from './tree.js';
+import { createGround } from './ground.js';
+import { createEvents } from './events.js';
+import { createPost, createSky } from './post.js';
+import * as IC from './icons.js';
+const HUD_ICONS = IC.HUD_ICONS || {};
+const icon = (group, k) => (IC[group] && IC[group][k]) || '';
+
+const $ = id => document.getElementById(id);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.random() * a.length | 0];
+const clamp = THREE.MathUtils.clamp;
+const smooth = t => t * t * (3 - 2 * t);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const call = (name, ...a) => { const f = sfx[name]; if (typeof f === 'function') { try { f(...a); } catch (err) { console.warn(err); } } };
+// play a sound panned to where it happens on the field
+const callAt = (x, name, ...a) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1), () => call(name, ...a)) : call(name, ...a));
+
+// ---------------------------------------------------------------- save
+const SAVE_KEY = 'bonestomp-garden';
+const DEFAULT = { coins: 0, owned: { bare: 1 }, bestWave: 0, kills: 0, runs: 0 };
+let save = structuredClone(DEFAULT);
+function loadSave(data) {
+  let s = data?.save;
+  if (!s) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { s = null; } }
+  save = structuredClone(DEFAULT);
+  if (s && typeof s === 'object') {
+    for (const k of ['coins', 'bestWave', 'kills', 'runs']) if (Number.isFinite(s[k])) save[k] = s[k];
+    save.owned = normalizeOwned(s.owned);
+  }
+}
+function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* no storage */ } }
+let st = stats(save.owned);
+
+// ---------------------------------------------------------------- renderer + camera
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 150);
+const camTarget = new THREE.Vector3(0, -0.4, 0.6), camBase = new THREE.Vector3();
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  const half = THREE.MathUtils.degToRad(30 / 2);
+  const fitW = camera.aspect < 0.8 ? W - 4.5 : W - 1;
+  const d = Math.max((fitW / 2) / (Math.tan(half) * camera.aspect), (D * 0.7) / Math.tan(half));
+  camBase.copy(camTarget).add(new THREE.Vector3(0, 0.72, 0.69).normalize().multiplyScalar(d));
+  camera.position.copy(camBase);
+  camera.lookAt(camTarget);
+  camera.updateProjectionMatrix();
+  post?.resize();
+}
+let post = null;
+addEventListener('resize', resize);
+resize();
+
+// ---------------------------------------------------------------- canvas textures
+function canvasTex(size, draw) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const TEX = {
+  blob: canvasTex(128, (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); r.addColorStop(0, 'rgba(20,40,10,.55)'); r.addColorStop(0.6, 'rgba(20,40,10,.3)'); r.addColorStop(1, 'rgba(20,40,10,0)'); g.fillStyle = r; g.fillRect(0, 0, s, s); }),
+  star: canvasTex(128, (g, s) => {
+    g.translate(s / 2, s / 2); g.beginPath();
+    for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2, r = (i % 2 ? 0.22 : 0.48) * s * (i % 4 === 0 ? 1 : 0.85); g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    g.closePath(); g.fillStyle = '#fff7c2'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#ffb92e'; g.stroke();
+  }),
+  ring: canvasTex(128, (g, s) => { g.lineWidth = 9; g.strokeStyle = '#fff'; g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 8, 0, Math.PI * 2); g.stroke(); }),
+};
+
+// ---------------------------------------------------------------- the foot
+let foot = null;
+const YAW = 2.45;   // toes toward the viewer and a little to the side
+const shadowBlob = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, depthWrite: false }));
+shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.renderOrder = 2;
+const ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.ring, transparent: true, depthWrite: false, opacity: 0.6 }));
+ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3;
+scene.add(shadowBlob, ring);
+
+// ---------------------------------------------------------------- particles
+const parts = [];
+let world = null;
+const plastic = new THREE.MeshPhysicalMaterial({ color: 0xfff3dc, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+const GEO = {
+  shaft: new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), knob: new THREE.SphereGeometry(0.06, 10, 8),
+  coin: new THREE.CylinderGeometry(0.2, 0.2, 0.06, 20), chip: new THREE.IcosahedronGeometry(0.07, 0), puff: new THREE.SphereGeometry(0.22, 10, 8),
+  blob: new THREE.SphereGeometry(0.1, 10, 8), drop: new THREE.SphereGeometry(0.06, 8, 6),
+};
+GEO.coin.rotateX(Math.PI / 2);
+const MAT = {
+  coin: new THREE.MeshStandardMaterial({ color: 0xffc83d, metalness: 0.9, roughness: 0.25, emissive: 0x5a3a00, emissiveIntensity: 0.3 }),
+  soil: new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.85 }),
+  dust: new THREE.MeshStandardMaterial({ color: 0xc9e88f, roughness: 1 }),
+  puff: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.85 }),
+  goo: new THREE.MeshPhysicalMaterial({ color: 0xff9a3d, roughness: 0.3, clearcoat: 0.8 }),
+  water: new THREE.MeshPhysicalMaterial({ color: 0x8fd8ff, roughness: 0.1, transmission: 0, transparent: true, opacity: 0.8 }),
+  seed: new THREE.MeshStandardMaterial({ color: 0xfff1c8, roughness: 0.5 }),
+  ice: new THREE.MeshPhysicalMaterial({ color: 0xcff0ff, roughness: 0.05, clearcoat: 1, emissive: 0x3a7a9a, emissiveIntensity: 0.3, flatShading: true }),
+  snow: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  leaf: new THREE.MeshStandardMaterial({ color: 0x6fae3c, roughness: 0.7 }),
+  fire: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb03a).multiplyScalar(2.2), transparent: true, opacity: 0.95, toneMapped: false }),
+  smoke: new THREE.MeshStandardMaterial({ color: 0x6b6470, roughness: 1, transparent: true, opacity: 0.8 }),
+  spark: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe27a).multiplyScalar(2.5), toneMapped: false }),
+  lava: new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff5a00, emissiveIntensity: 2.2, roughness: 0.4 }),
+  bolt: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfffbd0).multiplyScalar(4), toneMapped: false }),
+};
+function bonePiece() {
+  const g = new THREE.Group();
+  const s = new THREE.Mesh(GEO.shaft, plastic); s.rotation.x = Math.PI / 2; g.add(s);
+  [-0.17, 0.17].forEach(z => [-0.035, 0.035].forEach(x => { const k = new THREE.Mesh(GEO.knob, plastic); k.position.set(x, 0, z); g.add(k); }));
+  return g;
+}
+// a little toy skull that pops off and tumbles away when a skeleton is smashed
+const SKULL_GEO = { head: new THREE.SphereGeometry(0.13, 18, 14), jaw: new THREE.BoxGeometry(0.15, 0.07, 0.12), eye: new THREE.SphereGeometry(0.035, 10, 8) };
+const SKULL_EYE = new THREE.MeshBasicMaterial({ color: 0x1a1420 });
+function skullPiece(gold) {
+  const g = new THREE.Group(), m = gold ? new THREE.MeshPhysicalMaterial({ color: 0xffcc33, metalness: 0.85, roughness: 0.22, clearcoat: 1, emissive: 0x6a4300, emissiveIntensity: 0.35 }) : plastic;
+  const h = new THREE.Mesh(SKULL_GEO.head, m); h.scale.set(1, 0.95, 1.05); g.add(h);
+  const j = new THREE.Mesh(SKULL_GEO.jaw, m); j.position.set(0, -0.1, 0.03); g.add(j);
+  for (const x of [-0.05, 0.05]) { const e = new THREE.Mesh(SKULL_GEO.eye, SKULL_EYE); e.position.set(x, 0.0, 0.11); e.scale.set(1, 1.2, 0.6); g.add(e); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+const MAX_PARTS = 280;
+function addPart(obj, p, v, o = {}) {
+  if (parts.length >= MAX_PARTS) {   // drop the oldest settled piece
+    const i = parts.findIndex(q => q.life > 0.5);
+    const q = parts.splice(i >= 0 ? i : 0, 1)[0]; scene.remove(q.obj);
+  }
+  obj.position.copy(p);
+  obj.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
+  if (o.shadow !== false) obj.traverse(m => { m.castShadow = true; });
+  scene.add(obj);
+  parts.push({ obj, v, spin: o.spin ?? new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), life: 0, settle: o.settle ?? 1,
+    base: obj.scale.x, grav: o.grav ?? 20, half: o.half ?? 0.05, bounce: o.bounce ?? 0.35, grow: o.grow, sprite: o.sprite, ringK: o.ring, onLand: o.onLand });
+}
+function updateParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i], o = p.obj;
+    p.life += dt;
+    if (p.sprite) {   // impact star: pop big, then shrink away
+      const k = p.life / p.settle;
+      if (k >= 1) { scene.remove(o); parts.splice(i, 1); continue; }
+      o.scale.setScalar(p.base * (k < 0.25 ? 0.4 + 2.4 * k : 1 - (k - 0.25) * 0.9));
+      o.material.opacity = 1 - smooth(Math.max(0, (k - 0.4) / 0.6));
+      o.material.rotation += dt * 2;
+      continue;
+    }
+    if (p.ringK) {    // shockwave ring along the ground
+      const k = p.life / p.settle;
+      if (k >= 1) { scene.remove(o); parts.splice(i, 1); continue; }
+      o.scale.setScalar(p.base * (0.4 + 1.8 * (1 - (1 - k) ** 3)));
+      o.material.opacity = 0.75 * (1 - k);
+      continue;
+    }
+    p.v.y -= p.grav * dt;
+    o.position.addScaledVector(p.v, dt);
+    o.rotation.x += p.spin.x * dt; o.rotation.y += p.spin.y * dt; o.rotation.z += p.spin.z * dt;
+    const floor = (world?.onField(o.position.x, o.position.z) ? 0 : -60) + p.half;
+    if (o.position.y < floor && p.v.y < 0 && floor - o.position.y < 0.5) {
+      o.position.y = floor; p.v.y *= -p.bounce; p.v.x *= 0.55; p.v.z *= 0.55; p.spin.multiplyScalar(0.4);
+      if (p.onLand && Math.abs(p.v.y) > 1.2) p.onLand();
+      if (Math.abs(p.v.y) < 0.6) { p.v.y = 0; p.spin.set(0, 0, 0); }
+    }
+    if (p.grow) { o.scale.setScalar(p.base * (1 + p.life * p.grow)); o.material.opacity = Math.max(0, 0.85 - p.life * 1.6); }
+    if (p.life > p.settle) {
+      const s = 1 - (p.life - p.settle) / 0.35;
+      if (s <= 0) { scene.remove(o); parts.splice(i, 1); continue; }
+      o.scale.setScalar(p.base * s);
+    }
+  }
+}
+let boneClicks = 0;
+const fx = {
+  bones(pos, n, smash, gold) {
+    if (smash && n >= 4) addPart(skullPiece(gold), pos.clone().add(new THREE.Vector3(0, 0.5, 0)), new THREE.Vector3(rnd(-1.4, 1.4), rnd(6.5, 8.5), rnd(-1.2, 0.6)),
+      { settle: rnd(3, 5), half: 0.12, onLand: () => call('playBoneHit') });
+
+    for (let i = 0; i < n; i++) addPart(bonePiece(), pos.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), rnd(0, 0.4), rnd(-0.3, 0.3))),
+      new THREE.Vector3(rnd(-1.8, 1.8) * (smash ? 1.9 : 1), rnd(1.5, smash ? 6.5 : 3.5), rnd(-1.8, 1.8) * (smash ? 1.9 : 1)),
+      { settle: rnd(2.5, 4.5), half: 0.06, onLand: () => { if (boneClicks++ % 3 === 0) call('playBoneHit'); } });
+  },
+  dirt(x, z, n = 10) {
+    for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.chip, MAT.soil), new THREE.Vector3(x + rnd(-0.15, 0.15), 0.1, z + rnd(-0.15, 0.15)),
+      new THREE.Vector3(rnd(-1.6, 1.6), rnd(2, 4.5), rnd(-1.6, 1.6)), { settle: rnd(0.4, 0.9), shadow: false });
+  },
+  dust(x, z, r) {
+    const n = 10 + r * 10;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, v = rnd(2.2, 3.8);
+      addPart(new THREE.Mesh(GEO.chip, MAT.dust), new THREE.Vector3(x + Math.cos(a) * r * 0.8, 0.08, z + Math.sin(a) * r * 0.8),
+        new THREE.Vector3(Math.cos(a) * v, rnd(0.6, 1.8), Math.sin(a) * v), { settle: rnd(0.15, 0.35), grav: 6, bounce: 0.1, shadow: false });
+    }
+  },
+  puff(pos, n = 7) {
+    for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.puff, MAT.puff.clone()), pos.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), rnd(0, 0.3), rnd(-0.3, 0.3))),
+      new THREE.Vector3(rnd(-0.7, 0.7), rnd(0.5, 1.6), rnd(-0.7, 0.7)), { settle: 0.5, grav: 0, grow: 2.2, spin: new THREE.Vector3(), shadow: false });
+  },
+  splat(pos, k = 1, color) {
+    const mat = color ? (MAT['goo' + color] ||= new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 0.9 })) : MAT.goo;
+    for (let i = 0; i < 12 * k; i++) addPart(new THREE.Mesh(GEO.blob, mat), pos.clone(),
+      new THREE.Vector3(rnd(-2.4, 2.4), rnd(1.5, 4.5), rnd(-2.4, 2.4)), { settle: rnd(1, 2), half: 0.04, bounce: 0.1 });
+  },
+  coins(pos, n) {
+    for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.coin, MAT.coin), pos.clone(), new THREE.Vector3(rnd(-1, 1), rnd(5, 7.5), rnd(-1, 1)),
+      { settle: 0.55, spin: new THREE.Vector3(0, 16, 0), half: 0.2, bounce: 0.3 });
+  },
+  star(pos, size = 1) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.star, transparent: true, depthTest: false }));
+    sp.scale.setScalar(size); sp.renderOrder = 10;
+    addPart(sp, pos, new THREE.Vector3(), { sprite: true, settle: 0.32, shadow: false });
+    sp.material.rotation = rnd(0, 6);
+  },
+  ring(x, z, r, color = 0xffffff) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.ring, color, transparent: true, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.renderOrder = 3;
+    addPart(m, new THREE.Vector3(x, 0.06, z), new THREE.Vector3(), { ring: true, settle: 0.38, shadow: false });
+    m.rotation.set(-Math.PI / 2, 0, 0);
+  },
+  water(x0, x1, z) {
+    for (let i = 0; i < 46; i++) addPart(new THREE.Mesh(GEO.drop, MAT.water), new THREE.Vector3(rnd(x0, x1), 0.2, z + rnd(-0.2, 0.2)),
+      new THREE.Vector3(rnd(-0.4, 0.4), rnd(3, 6), rnd(-3.5, -1.5)), { settle: rnd(0.6, 1), shadow: false, bounce: 0.1 });
+  },
+  seeds(pos) {
+    for (let i = 0; i < 12; i++) addPart(new THREE.Mesh(GEO.chip, MAT.seed), pos.clone(), new THREE.Vector3(rnd(-2.5, 2.5), rnd(2, 5), rnd(-2.5, 2.5)), { settle: rnd(1, 2), half: 0.03, shadow: false });
+  },
+  ice(pos, size = 0.4) {
+    for (let i = 0; i < 16 + size * 20; i++) addPart(new THREE.Mesh(GEO.chip, MAT.ice), pos.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), rnd(0, 0.6), rnd(-0.3, 0.3))),
+      new THREE.Vector3(rnd(-3.5, 3.5), rnd(2, 6), rnd(-3.5, 3.5)), { settle: rnd(0.6, 1.2), half: 0.04, bounce: 0.3, shadow: false });
+    fx.puff(pos, 5); fx.ring(pos.x, pos.z, 1.2, 0xbfeaff);
+  },
+  snow(sec = 4) {
+    for (let i = 0; i < 70; i++) setTimeout(() => addPart(new THREE.Mesh(GEO.chip, MAT.snow), new THREE.Vector3(rnd(-7, 7), rnd(5, 8), rnd(-5.5, 4)),
+      new THREE.Vector3(rnd(-0.4, 0.4), -rnd(1, 2), 0), { settle: 0.4, grav: 0.4, bounce: 0, shadow: false, spin: new THREE.Vector3(1, 2, 1) }), i * sec * 1000 / 70);
+  },
+  wind(dir) {
+    for (let i = 0; i < 40; i++) setTimeout(() => addPart(new THREE.Mesh(GEO.chip, MAT.leaf), new THREE.Vector3(-dir * 8, rnd(0.3, 2.5), rnd(-5, 3.5)),
+      new THREE.Vector3(dir * rnd(9, 14), rnd(-0.5, 1), rnd(-1, -3)), { settle: 1.4, grav: 0.5, bounce: 0, shadow: false }), i * 25);
+  },
+  // boom beetle: fireball, smoke, sparks and a ground ring
+  explosion(x, z, r) {
+    const p = new THREE.Vector3(x, 0.4, z);
+    for (let i = 0; i < 9; i++) addPart(new THREE.Mesh(GEO.puff, MAT.fire.clone()), p.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), rnd(0, 0.4), rnd(-0.3, 0.3))),
+      new THREE.Vector3(rnd(-2, 2), rnd(1, 3), rnd(-2, 2)), { settle: 0.35, grav: 0, grow: 3.2, spin: new THREE.Vector3(), shadow: false });
+    for (let i = 0; i < 8; i++) addPart(new THREE.Mesh(GEO.puff, MAT.smoke.clone()), p.clone().add(new THREE.Vector3(rnd(-0.5, 0.5), rnd(0.3, 0.8), rnd(-0.5, 0.5))),
+      new THREE.Vector3(rnd(-0.8, 0.8), rnd(1.2, 2.4), rnd(-0.8, 0.8)), { settle: 0.9, grav: -0.5, grow: 1.6, spin: new THREE.Vector3(), shadow: false });
+    for (let i = 0; i < 18; i++) addPart(new THREE.Mesh(GEO.chip, MAT.spark), p.clone(), new THREE.Vector3(rnd(-6, 6), rnd(3, 8), rnd(-6, 6)), { settle: rnd(0.3, 0.6), shadow: false, bounce: 0.2 });
+    fx.star(new THREE.Vector3(x, 0.8, z), r * 1.3);
+    fx.ring(x, z, r, 0xffb35c);
+    fx.dirt(x, z, 16);
+  },
+  // lightning bolt from the sky to (x, z)
+  bolt(x, z) {
+    const pts = [];
+    for (let i = 0, y = 12; i <= 9; i++, y -= 12 / 9) pts.push(new THREE.Vector3(x + (i && i < 9 ? rnd(-0.5, 0.5) : 0), Math.max(0, y), z + (i && i < 9 ? rnd(-0.3, 0.3) : 0)));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1), 24, 0.07, 5), MAT.bolt);
+    scene.add(m);
+    setTimeout(() => { scene.remove(m); m.geometry.dispose(); }, 160);
+    fx.star(new THREE.Vector3(x, 0.5, z), 1.6);
+    fx.ring(x, z, 1.4, 0xfff7a0);
+  },
+  // a coin falls from the sky and pays out where it lands
+  rainCoin(x, z) {
+    let paid = false;
+    addPart(new THREE.Mesh(GEO.coin, MAT.coin), new THREE.Vector3(x, 9, z), new THREE.Vector3(0, -2, 0), { settle: 0.9, spin: new THREE.Vector3(rnd(-3, 3), 12, 0), half: 0.2, bounce: 0.4, grav: 16,
+      onLand: () => { if (paid) return; paid = true; const c = Math.round(st.coinMult * (nightAmt > 0.5 ? 2 : 1)); save.coins += c; run.coins += c; flyCoins(new THREE.Vector3(x, 0.4, z), c); callAt(x, 'playCoinPop', rnd(2, 9) | 0); } });
+  },
+  sparkle(x, z) {
+    for (let i = 0; i < 16; i++) addPart(new THREE.Mesh(GEO.chip, MAT.spark), new THREE.Vector3(x, 0.6, z), new THREE.Vector3(rnd(-3, 3), rnd(3, 7), rnd(-3, 3)), { settle: rnd(0.5, 0.9), shadow: false, grav: 9 });
+    fx.star(new THREE.Vector3(x, 1, z), 1.5);
+  },
+  geyser(x, z) {
+    for (let i = 0; i < 40; i++) addPart(new THREE.Mesh(GEO.drop, MAT.water), new THREE.Vector3(x + rnd(-0.3, 0.3), 0.2, z + rnd(-0.3, 0.3)),
+      new THREE.Vector3(rnd(-1.6, 1.6), rnd(6, 11), rnd(-1.6, 1.6)), { settle: rnd(0.9, 1.4), shadow: false, bounce: 0.1 });
+    fx.ring(x, z, 3.2, 0x8fd8ff);
+  },
+  lava(x, z) {
+    for (let i = 0; i < 30; i++) addPart(new THREE.Mesh(GEO.blob, MAT.lava), new THREE.Vector3(x + rnd(-0.3, 0.3), 0.3, z + rnd(-0.3, 0.3)),
+      new THREE.Vector3(rnd(-2.6, 2.6), rnd(5, 9), rnd(-2.6, 2.6)), { settle: rnd(0.8, 1.4), shadow: false, bounce: 0.15 });
+    fx.ring(x, z, 2.6, 0xff7a2a);
+  },
+  piece(obj, pos) {
+    addPart(obj, pos, new THREE.Vector3(rnd(-2, 2), rnd(5, 7), rnd(-2.5, -1)), { settle: 3.5, half: 0.12, bounce: 0.45, spin: new THREE.Vector3(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)) });
+  },
+};
+
+// ---------------------------------------------------------------- HUD bits
+const tmp = new THREE.Vector3();
+function toScreen(pos) { tmp.copy(pos).project(camera); return [(tmp.x * 0.5 + 0.5) * innerWidth, (-tmp.y * 0.5 + 0.5) * innerHeight]; }
+// Screen text is managed so it never piles up: new words dodge upward out of each other's way,
+// routine words are skipped when the screen is busy, and big ones push the oldest out.
+const texts = [];
+function tidyTexts() { const t = performance.now(); for (let i = texts.length - 1; i >= 0; i--) if (t - texts[i].t > texts[i].life || !texts[i].el.isConnected) texts.splice(i, 1); }
+function placeText(el, x, y, w, h, life, kind) {
+  for (let k = 0; k < 8; k++) {
+    const o = texts.find(q => Math.abs(q.x - x) < (q.w + w) / 2 && Math.abs(q.y - y) < (q.h + h) / 2);
+    if (!o) break;
+    y = o.y - (o.h + h) / 2 - 6;
+  }
+  y = Math.max(70, y);
+  el.style.left = x + 'px'; el.style.top = y + 'px';
+  $('floaters').appendChild(el);
+  texts.push({ el, x, y, w, h, t: performance.now(), life, kind });
+  setTimeout(() => el.remove(), life);
+}
+function floater(text, pos, cls = '') {
+  tidyTexts();
+  const fl = texts.filter(o => o.kind === 'fl');
+  if (fl.length >= 4) { const o = fl[0]; o.el.remove(); texts.splice(texts.indexOf(o), 1); }
+  const [x, y] = toScreen(pos);
+  const el = document.createElement('div');
+  el.className = 'fl ' + cls; el.textContent = text;
+  placeText(el, x, y, text.length * 12 + 24, 30, 1200, 'fl');
+}
+// comic hit words: "CRUNCH!", "BONK!"
+const POW_COLORS = ['#fff36b', '#ff8fd0', '#7fe8ff', '#b3ff6b', '#ffb35c'];
+function pow(words, pos, cls = '') {
+  tidyTexts();
+  const t = performance.now(), loud = /big|hurt/.test(cls);
+  const pw = texts.filter(o => o.kind === 'pow');
+  if (!loud && (pw.length >= 2 || pw.some(o => t - o.t < 260))) return;   // busy screen: skip the routine ones
+  while (pw.length >= (loud ? 2 : 3)) { const o = pw.shift(); o.el.remove(); texts.splice(texts.indexOf(o), 1); }
+  const [x, y] = toScreen(pos);
+  const el = document.createElement('div');
+  const word = pick(words);
+  el.className = 'pow ' + cls; el.textContent = word;
+  el.style.setProperty('--r', rnd(-12, 12) + 'deg');
+  if (!cls) el.style.color = pick(POW_COLORS);
+  placeText(el, x, y, word.length * (loud ? 26 : 20) + 20, loud ? 50 : 38, 900, 'pow');
+}
+function banner(text, sub = '', cls = '', ico = '') {
+  const b = $('banner');
+  b.innerHTML = ''; b.className = cls;
+  if (ico) { const i = document.createElement('i'); i.className = 'bico2'; i.innerHTML = ico; b.append(i); }
+  const t = document.createElement('span'); t.className = 'bt'; t.append(text);
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; t.append(s); }
+  b.append(t);
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  call('playBannerWhoosh');
+}
+function bump(id) { const p = $(id); p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
+// coins fly from the enemy into the coin counter; the number ticks up as each one lands
+let pendingCoins = 0, collectI = 0;
+function flyCoins(pos, total) {
+  const n = Math.min(7, total);
+  if (reduced || !n) return;
+  const [sx, sy] = toScreen(pos);
+  const r = $('pCoins').getBoundingClientRect(), tx = r.left + 18, ty = r.top + r.height / 2;
+  let left = total;
+  pendingCoins += total;
+  for (let i = 0; i < n; i++) {
+    const share = i === n - 1 ? left : Math.floor(total / n); left -= share;
+    const el = document.createElement('div');
+    el.className = 'coinfly';
+    el.innerHTML = '<svg viewBox="0 0 20 20"><use href="#i-coin"/></svg>';
+    el.style.left = sx + 'px'; el.style.top = sy + 'px';
+    $('floaters').appendChild(el);
+    const ox = rnd(-70, 70), oy = rnd(-90, -40);
+    const a = el.animate([
+      { transform: 'translate(-50%,-50%) scale(.4)' },
+      { transform: `translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px)) scale(1.15)`, offset: 0.3 },
+      { transform: `translate(calc(-50% + ${tx - sx}px), calc(-50% + ${ty - sy}px)) scale(.75)` },
+    ], { duration: 650 + i * 70, easing: 'cubic-bezier(.4,0,.7,.6)' });
+    a.onfinish = () => { el.remove(); pendingCoins = Math.max(0, pendingCoins - share); call('playCoinCollect', collectI++); bump('pCoins'); };
+  }
+}
+let shownCoins = -1;
+let lastPw = '';
+function hud() {
+  const c = Math.max(0, save.coins - pendingCoins);
+  if (shownCoins !== c) { shownCoins = c; $('nCoins').textContent = c.toLocaleString(); }
+  const f = run.energy / run.max;
+  $('eFill').style.width = (100 * clamp(f, 0, 1)) + '%';
+  $('eBar').classList.toggle('low', f < 0.3);
+  const boss = enemies?.boss;
+  $('boss').hidden = !boss;
+  if (boss) { $('bossFill').style.width = (100 * Math.max(0, boss.hp) / boss.maxHp) + '%'; $('bossName').textContent = boss.type === 'king' ? 'Skeleton King' : 'Bone Brute'; }
+  // active power-ups and events, with seconds left
+  const pw = [];
+  if (state === 'run') {
+    if (run.rageT > 0) pw.push(['EVENT_ICONS', 'rage', 'Rage', run.rageT]);
+    if (run.magnetT > 0) pw.push(['POWER_ICONS', 'magnet', 'Magnet', run.magnetT]);
+    if (run.clockT > 0) pw.push(['POWER_ICONS', 'clock', 'Slow-mo', run.clockT]);
+    if (run.doubleT > 0) pw.push(['POWER_ICONS', 'double', 'Coins ×2', run.doubleT]);
+    if (run.luckyT > 0) pw.push(['EVENT_ICONS', 'lucky', 'Lucky', run.luckyT]);
+    if (run.blood) pw.push(['EVENT_ICONS', 'bloodmoon', 'Coins ×3', 0]);
+    if (run.mega > 0) pw.push(['POWER_ICONS', 'mega', `Mega ×${run.mega}`, 0]);
+    if (run.mod) pw.push(['MOD_ICONS', run.mod, MODS[run.mod].name, 0]);
+  }
+  const key = pw.map(a => a[2] + (a[3] ? Math.ceil(a[3]) : '')).join('|');
+  if (key !== lastPw) {
+    lastPw = key;
+    $('powers').innerHTML = pw.map(([g, k, label, t]) => `<span class="pw"><i>${icon(g, k)}</i>${label}${t ? ` <b>${Math.ceil(t)}</b>` : ''}</span>`).join('');
+  }
+  const cw = $('combo');
+  if (run.combo > 1 && state === 'run') {
+    const left = 1 - (now - run.lastKill) / st.comboWindow;
+    cw.classList.toggle('on', left > 0);
+    cw.style.setProperty('--left', clamp(left, 0, 1));
+  } else cw.classList.remove('on');
+}
+function flash() { if (reduced) return; const h = $('flash'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); }
+// graphics quality: "Fancy" adds the post-processing; phones start on "Fast"
+function gfxPref() { try { const v = localStorage.getItem('bonestomp-gfx'); if (v) return v; } catch { /* no storage */ } return matchMedia('(pointer: coarse)').matches ? 'fast' : 'fancy'; }
+function setGfx(v) {
+  post.enabled = v === 'fancy';
+  renderer.setPixelRatio(Math.min(devicePixelRatio, v === 'fancy' ? 2 : 1.5));
+  resize();
+  $('gfx').textContent = v === 'fancy' ? 'Graphics: fancy' : 'Graphics: fast';
+  try { localStorage.setItem('bonestomp-gfx', v); } catch { /* no storage */ }
+}
+function hurtFlash() { if (reduced) return; const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); }
+
+// ---------------------------------------------------------------- day and night
+// Each run moves through day, dusk, night and dawn. Nights are darker, enemies come
+// faster and angrier, and coins count double (triple with Night owl).
+const DAY = 45, DUSK = 5, NIGHT = 30, DAWN = 5, CYCLE = DAY + DUSK + NIGHT + DAWN;
+function nightAmount(t) {
+  const c = t % CYCLE;
+  if (c < DAY) return 0;
+  if (c < DAY + DUSK) return smooth((c - DAY) / DUSK);
+  if (c < DAY + DUSK + NIGHT) return 1;
+  return 1 - smooth((c - DAY - DUSK - NIGHT) / DAWN);
+}
+const base = {};
+const NIGHT_SUN = new THREE.Color(0x8fa6ff), NIGHT_HEMI = new THREE.Color(0x4a5890), NIGHT_GND = new THREE.Color(0x1c2030);
+function captureLight() {
+  const s = world.sun, h = world.hemi;
+  base.sun = s ? { c: s.color.clone(), i: s.intensity } : null;
+  base.hemi = h ? { c: h.color.clone(), g: h.groundColor.clone(), i: h.intensity } : null;
+  base.env = scene.environmentIntensity ?? 1;
+}
+function applyLight(a) {
+  sky?.setNight(a);
+  post?.setNight(a);
+  call('setMusicNight', a);
+  if (world.setNight) { world.setNight(a); return; }
+  if (base.sun) { world.sun.color.copy(base.sun.c).lerp(NIGHT_SUN, a); world.sun.intensity = base.sun.i * (1 - 0.72 * a); }
+  if (base.hemi) { world.hemi.color.copy(base.hemi.c).lerp(NIGHT_HEMI, a); world.hemi.groundColor.copy(base.hemi.g).lerp(NIGHT_GND, a); world.hemi.intensity = base.hemi.i * (1 - 0.5 * a); }
+  scene.environmentIntensity = base.env * (1 - 0.75 * a);
+}
+let dayT = 0, wasNight = false, nightAmt = 0, sky = null;
+
+// ---------------------------------------------------------------- run state
+// states: loading, title, run, rest (foot lying down), tree
+let state = 'loading';
+const run = { wave: 0, energy: 100, max: 100, queue: [], spawnT: 0, pause: 0, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0,
+  second: false, crossed: 0, fenceLeft: 0, sprinkT: 9, stomps: 0, stubs: 0 };
+let now = 0, enemies = null, ground = null, events = null;
+
+const INTRO = {
+  boneling: ['Bonelings!', 'Tiny skeletons that come in swarms. One stomp each.'],
+  knight: ['Bone Knights!', 'The first stomp only knocks off the helmet and shield.'],
+  hopper: ['Skull Hoppers!', 'You can\'t hit them mid-air. Stomp when they land.'],
+  hound: ['Bone Hounds!', 'Fast zig-zagging skeleton dogs. Aim ahead of them!'],
+  shroom: ['Grumpshrooms!', 'Squash one and it splits into two minis.'],
+  big: ['Big Bones!', 'Takes four stomps, and two bonelings burst out of the heap.'],
+  beetle: ['Boom Beetles!', 'Stomp one and it blows up everything around it. Keep them away from your treasure!'],
+
+  ghost: ['Sheet Spooks!', 'Your foot goes right through them while they\'re see-through.'],
+  pumpkin: ['Jack Rollers!', 'Two stomps to crack. Hit one while it rolls for a STRIKE!'],
+  mage: ['Skull Mages!', 'They teleport forward. Stomp them while they charge up!'],
+  slime: ['Gloops!', 'Splits into smaller Gloops. Squash them all!'],
+  bat: ['Bone Bats!', 'They fly too high. Stomp them when they swoop down.'],
+  hand: ['Grabby Hands!', 'They pop up right next to your treasure and snatch gold. Stomp them fast!'],
+  mole: ['Grave Moles!', 'They tunnel underground. Stomp the dirt mound to knock them out.'],
+  mimic: ['Mimics!', 'A treasure chest with legs. Every stomp shakes coins loose!'],
+  brute: ['BOSS: Bone Brute!', 'Knock off its helmet and shield. Don\'t let it steal your treasure!'],
+  king: ['BOSS: Skeleton King!', 'He summons bonelings. Knock off his crown!'],
+};
+// when each enemy first shows up, and how often it appears after that
+// v5c: skeletons only (plus the two bosses)
+const UNLOCK = { skeleton: 1, boneling: 2, knight: 3, hound: 4, big: 5, mage: 6 };
+const WEIGHT = { skeleton: 5, boneling: 2.4, knight: 2, hound: 1.5, big: 1, mage: 1.1 };
+// wave modifiers: a random twist on some waves
+const MODS = {
+  swarm: { name: 'SWARM!', desc: 'Huge packs of bonelings', min: 3 },
+  giants: { name: 'GIANTS!', desc: 'Big Bones everywhere', min: 6 },
+  armored: { name: 'ARMORED!', desc: 'Knights, knights, knights', min: 4 },
+  speedy: { name: 'SPEEDY!', desc: 'Everything moves 25% faster', min: 3 },
+  gold: { name: 'GOLD FEVER!', desc: 'Coins ×1.5 and a golden skeleton', min: 3 },
+  chaos: { name: 'CHAOS!', desc: 'Every kind of skeleton at once', min: 5 },
+  hounds: { name: 'THE PACK!', desc: 'A pack of bone hounds', min: 4 },
+  mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 7 },
+};
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function waveList(n, mod) {
+  const w = {};
+  for (const [t, u] of Object.entries(UNLOCK)) if (u <= n || mod === 'chaos') w[t] = mod === 'chaos' ? 1 : WEIGHT[t];
+  if (mod === 'swarm') w.boneling = (w.boneling || 0) + 8;
+  if (mod === 'giants') w.big = (w.big || 0) + 4;
+  if (mod === 'armored') w.knight = (w.knight || 0) + 7;
+  if (mod === 'hounds') w.hound = (w.hound || 0) + 6;
+  if (mod === 'mages') w.mage = (w.mage || 0) + 5;
+  const total = Object.values(w).reduce((a, b) => a + b, 0);
+  const roll = () => { let r = Math.random() * total; for (const [t, k] of Object.entries(w)) { r -= k; if (r <= 0) return t; } return 'skeleton'; };
+  const packSize = () => (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2);
+  const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
+  const count = Math.min(34, 6 + 2 * n);
+  const rest = [];
+  // brand-new enemies get two guaranteed appearances so you can learn them
+  for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
+  while (rest.length < count - 2) rest.push(slot(roll()));
+  const q = ['skeleton', 'skeleton', ...shuffle(rest)];
+  if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
+  if (n % 10 === 0) q.splice(5, 0, 'king');
+  else if (n % 5 === 0) q.splice(5, 0, 'brute');
+  return q;
+}
+const qType = q => (typeof q === 'string' ? q : q.type);
+const graveCount = n => Math.min(world.graves.length, 3 + n);
+function startWave(n) {
+  const boss = n % 5 === 0;
+  const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
+  run.mod = !boss && n >= 3 && Math.random() < 0.45 ? pick(pool) : null;
+  run.finisher = false;
+  run.wave = n; run.queue = waveList(n, run.mod); run.spawnT = 1.4; run.fenceLeft = st.fence; run.iceUsed = false;
+  world.setGraves(graveCount(n));
+  const types = run.queue.map(qType);
+  const fresh = Object.keys(INTRO).find(t => types.includes(t) && !run.seen.has(t));
+  if (n % 10 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
+  else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
+  else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', run.mod === 'hounds' ? 'hound' : 'mage')); call('playWaveModifier'); call('playWave'); }
+  else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
+  else if (n === 1) { banner('Wave 1', 'Guard your treasure! Stomp the thieves before they run off the table.'); call('playWave'); }
+  else { banner(`Wave ${n}`); call('playWave'); }
+
+  for (const t of types) run.seen.add(t);
+}
+function startRun() {
+  sfx.initAudio();
+  call('startMusic');
+  st = stats(save.owned);
+  foot.setGear(st.gear);
+  enemies.clear();
+  ground.reset(); events.reset();
+  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+  Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, phaseHints: 0, fuseHints: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+  clearPowers(); clearProps(); hoardLevel();
+  state = 'run';
+
+  $('title').hidden = true; $('tree').hidden = true;
+  restT = 0; lie = 0; dayT = 0; wasNight = false;
+  startWave(1);
+  if (st.interest && save.coins > 0) {
+    const b = Math.min(250, Math.floor(save.coins * 0.1));
+    if (b > 0) { save.coins += b; persist(); setTimeout(() => { banner('Piggy bank', `+${b} coins interest`); call('playBuy'); }, 1800); }
+  }
+}
+function exhausted() {
+  if (st.secondWind && !run.second) {
+    run.second = true; run.energy = run.max * 0.4;
+    banner('Second wind!'); if (sfx.playLevelUp) call('playLevelUp'); else sfx.playUpgrade();
+    return;
+  }
+  state = 'rest'; restT = 0;
+  // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
+  run.queue.length = 0;
+  enemies.crumbleAll?.();
+  clearPowers(); clearProps(); events.reset();
+  save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
+
+  persist();
+  sfx.playExhausted();
+  call('stopMusic');
+}
+function showTree() {
+  state = 'tree';
+  $('sum').innerHTML = '';
+  [[`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
+    const li = document.createElement('li'); const s = document.createElement('b'); s.textContent = a; li.append(s, ' ' + b); $('sum').append(li);
+  });
+  drawTree();
+  $('tree').hidden = false;
+  call('playTreeOpen');
+  $('again').focus({ preventScroll: true });
+}
+function drawTree() {
+  $('treeCoins').textContent = save.coins.toLocaleString();
+  const box = $('nodes'), sx = box.scrollLeft;
+  renderTree(box, save.owned, save.coins, (id, cost) => {
+    const gearBefore = st.gear;
+    save.coins -= cost; save.owned[id] = (save.owned[id] | 0) + 1; persist();
+    st = stats(save.owned); foot.setGear(st.gear);
+    world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+    call('playBuy');
+    if (st.gear !== gearBefore) setTimeout(() => call('playLevelUp'), 180);
+    drawTree(); hud();
+    const b = box.querySelector(`[data-id="${id}"]`);
+    if (b) { b.classList.add('bought'); }
+  }, () => call('playDeny'));
+  box.scrollLeft = sx;
+}
+
+// ---------------------------------------------------------------- juice: hit-stop and slow motion
+let freeze = 0, slowT = 0, trauma = 0, fovKick = 0;
+const hitstop = s => { if (!reduced) freeze = Math.max(freeze, s); };
+const slowmo = s => { if (!reduced) slowT = Math.max(slowT, s); };
+const addTrauma = k => { if (!reduced) trauma = Math.min(1, trauma + k); };
+// screen punch: zoom pulse + colour split toward a world point (post-processing)
+let punchK = 0, edgeK = 0;
+const punchCtr = new THREE.Vector2(0.5, 0.5), edgeCol = new THREE.Color(1, 0.8, 0.2);
+function punch(k, pos) {
+  if (reduced) return;
+  punchK = Math.max(punchK, k);
+  if (pos) { const [sx, sy] = toScreen(pos); punchCtr.set(clamp(sx / innerWidth, 0, 1), clamp(1 - sy / innerHeight, 0, 1)); }
+}
+const EDGE_COLS = [[3, 0xffd23f], [8, 0xff8a1f], [12, 0xff4f9a], [18, 0xa35bff]];
+function updatePunch(rdt) {
+  punchK = Math.max(0, punchK - rdt * 4.5);
+  const live = state === 'run' && run.combo >= 3 && now - run.lastKill < st.comboWindow;
+  let col = 0xffd23f; for (const [n, c] of EDGE_COLS) if (run.combo >= n) col = c;
+  edgeCol.lerp(new THREE.Color(col), Math.min(1, rdt * 6));
+  const target = live ? clamp(0.12 + run.combo * 0.018, 0, 0.42) * (0.85 + 0.15 * Math.sin(now * 9)) : 0;
+  edgeK += (target - edgeK) * Math.min(1, rdt * 5);
+  const g = post?.passes?.grade?.uniforms;
+  if (g) { g.punch.value = punchK * punchK; g.ctr.value.copy(punchCtr); g.edge.value = edgeK; g.edgeCol.value.copy(edgeCol); }
+}
+// the last skeleton of a wave goes down in slow motion
+function finisher(pos) {
+  run.finisher = true;
+  slowmo(0.85); hitstop(0.14); punch(1, pos); addTrauma(0.5); fovKick = Math.max(fovKick, 2.4); flash();
+  fx.ring(pos.x, pos.z, 3.2, 0xffd23f); fx.ring(pos.x, pos.z, 2, 0xffffff); fx.coins(pos, 14); fx.sparkle?.(pos.x, pos.z);
+  pow(['FINISHED!', 'CLEAN SWEEP!', 'BONE-DRY!', 'PERFECT!'], pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'big');
+  call('playJackpot');
+}
+
+
+const COMBO_TIERS = [[3, 'Nice!'], [5, 'Great!'], [8, 'Bone-crushing!'], [12, 'Stomptastic!'], [18, 'LEGENDARY!']];
+function onKill(e, pos, how, tag) {
+  if (state === 'run' && !run.queue.length && !run.finisher && enemies.alive <= 1 && run.wave > 0) finisher(pos);
+  else punch(0.22, pos);
+  run.combo = now - run.lastKill < st.comboWindow ? run.combo + 1 : 1;
+  run.lastKill = now;
+  run.bestCombo = Math.max(run.bestCombo, run.combo);
+  let gain = e.T.coins + st.bounty + Math.min(run.combo - 1, st.comboCap);
+  if (tag === 'strike') { gain += 6; pow(['STRIKE!'], pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'big'); }
+  gain *= coinBoost();
+  if (e.T.golden && st.goldrush) gain *= 2;
+  if (e.T.boss && st.trophy) { gain *= 2; run.energy = Math.min(run.max, run.energy + 25); }
+  const lucky = Math.random() < st.lucky;
+  if (lucky) gain *= 3;
+  gain = Math.round(gain * (nightAmt > 0.5 ? st.nightMult : 1) * st.coinMult);
+  save.coins += gain; run.coins += gain; run.kills++; save.kills++;
+  run.energy = Math.min(run.max, run.energy + st.killHeal);
+  fx.coins(pos, Math.min(e.T.boss ? 14 : 5, Math.ceil(gain / 2)));
+  flyCoins(pos, gain);
+  floater(lucky ? `LUCKY +${gain}` : `+${gain}`, pos.clone().add(new THREE.Vector3(0, 0.6, 0)), lucky ? 'gain lucky' : 'gain');
+  for (let i = 0; i < Math.min(3, gain); i++) setTimeout(() => sfx.playCoinPop(run.combo + i), i * 60);
+  const c = $('comboN');
+  c.textContent = `×${run.combo}`;
+  if (run.combo > 1) bump('comboN');
+  const tier = COMBO_TIERS.findIndex(([n]) => n === run.combo);
+  if (tier >= 0) { $('comboT').textContent = COMBO_TIERS[tier][1]; call('playComboTier', tier + 1); bump('comboT'); }
+  maybeDrop(e);
+  // comic words: always for the special ones, only now and then for routine kills (keeps it clean)
+  const loud = run.combo >= 3 || e.T.heavy || e.T.boss || Math.random() < 0.4;
+  if (!loud) { /* quiet kill */ }
+  else if (how === 'smash') pow(['CRUNCH!', 'SMASH!', 'KRAK!', 'BONES!'], pos);
+  else if (how === 'tiny') pow(['CRUNCH!', 'PIP!', 'CRICK!'], pos, 'small');
+  else if (how === 'hound') pow(['YIPE!', 'WOOF... ', 'CRUNCH!'], pos);
+  else if (how === 'mage') pow(['POOF!', 'NO MAGIC!', 'ZAPPED!'], pos);
+  else if (how === 'big') pow(['TIMBER!', 'MEGA CRUNCH!'], pos, 'big');
+  else if (how === 'pumpkin') pow(['SPLAT!', 'SMASHED!', 'PIE!'], pos);
+  else if (how === 'slime') pow(['SPLOOSH!', 'GLOOP!'], pos);
+  else if (how === 'hand') pow(['NO TOUCHING!', 'SNAP!'], pos);
+  else if (how === 'shatter') pow(['SHATTER!', 'CRASH!', 'ICED!'], pos, 'big');
+  else if (how === 'mimic') pow(['JACKPOT!', 'LOOT!'], pos, 'big');
+  else if (how === 'crack') pow(['CRACK!', 'SKULLED!'], pos);
+  else if (how === 'splat') pow(['SPLAT!', 'SQUISH!'], pos);
+  else if (how === 'ghost') pow(['POOF!', 'BOO-HOO!', 'SPOOKED!'], pos);
+  else if (how === 'bat') pow(['SPLAT!', 'SQUEAK!'], pos);
+  else if (how === 'mole') pow(['WHACK!', 'BONK!'], pos);
+  else if (how === 'fall') pow(['BYE!', 'WHEEE!', 'GULP!'], pos);
+  if (e.T.golden) { banner('Gold!', `The golden skeleton paid +${gain}`, 'gold', icon('EVENT_ICONS', 'golden')); fx.sparkle(e.x, e.z); hitstop(0.15); call('playJackpot'); }
+  if (e.type === 'mimic') { fx.coins(pos, 14); fx.sparkle(e.x, e.z); hitstop(0.12); }
+  // every kill gets a tiny freeze-frame: bigger enemies, bigger crunch
+  else if (!e.T.boss) hitstop(e.T.heavy ? 0.09 : e.T.size < 0.26 ? 0.02 : 0.035);
+  if (e.T.boss) {
+    banner(e.type === 'king' ? 'The King has fallen!' : 'Bone Brute down!', `+${gain} coins`, 'boss');
+    call('playJackpot');
+    hitstop(0.22); slowmo(0.9); addTrauma(0.7); call('duckMusic', 0.6, 1.2);
+    fx.ring(e.x, e.z, 3.5, 0xffe07a);
+  }
+  persist();
+}
+function onHit(e, pos, kind) {
+  if (kind === 'clink') { pow(['CLINK!', 'TINK!'], pos, 'small'); call('playClink'); if (run.clinkHints++ < 2) floater('Still climbing out!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
+  if (kind === 'spiked') return;
+  if (kind === 'phased') { pow(['WHOOSH!'], pos, 'small'); if (run.phaseHints++ < 2) floater('Wait until it\'s solid!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
+  fx.star(pos, e.T.boss ? 1.8 : 1.1);
+  if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
+  else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
+  else if (kind === 'flip') pow(['FLIP!', 'TOPPLE!'], pos);
+  else if (kind === 'squash') pow(['SPLAT!', 'SQUISH!', 'SPLOOT!'], pos);
+  else if (kind === 'mole') pow(['BONK!', 'POP!'], pos);
+  else if (kind === 'fuse') { pow(['HISSSS!'], pos, 'hurt'); if (run.fuseHints++ < 2) floater('It\'s going to blow!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'armor') { pow(['CLANG!', 'KLONK!', 'DING!'], pos, 'big'); hitstop(0.07); addTrauma(0.2); }
+  else if (kind === 'big') { pow(['WHUMP!', 'OOF!', 'THOOM!'], pos, 'big'); hitstop(0.08); addTrauma(0.3); }
+  else if (kind === 'bigdown') { pow(['TIMBER!'], pos, 'big'); hitstop(0.12); addTrauma(0.45); }
+  else if (kind === 'pumpkin') pow(['CRACK!', 'THWOK!'], pos);
+  else if (kind === 'mimic') pow(['CHING!', 'KA-CHING!'], pos);
+  else if (kind === 'blink') return;
+  else if (kind === 'golden') {
+    pow(['DING!', 'KA-CHING!', 'BLING!'], pos, 'big');
+    const c = 6 + run.wave; reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
+    fx.coins(pos, 10); fx.sparkle?.(e.x, e.z); hitstop(0.08); addTrauma(0.18);
+    floater(e.hp === 1 ? 'One more stomp!' : `${e.hp} more stomps!`, pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain');
+  }
+
+  else if (kind === 'brute') { pow(['WHAM!', 'BOOM!', 'KA-POW!'], pos, 'big'); hitstop(0.12); addTrauma(0.35); }
+  else if (kind === 'bossdown') { pow(['K.O.!'], pos, 'big'); hitstop(0.2); addTrauma(0.6); punch(1, pos); slowmo(0.9); }
+}
+function onArmor(e, piece, pos) {
+  pow(['CLANG!', 'KLONK!'], pos, 'big');
+  const obj = e.m.makePiece?.(piece);
+  if (obj) fx.piece(obj, pos);
+  hitstop(0.1);
+}
+// a boom beetle went off
+function onExplode(x, z, r, caught) {
+  fx.explosion(x, z, r);
+  callAt(x, 'playExplosion', clamp(r / 2.2, 0.5, 2));
+  pow(['KA-BOOM!', 'BOOM!', 'KABLAM!'], new THREE.Vector3(x, 1.4, z), 'big');
+  hitstop(0.12); addTrauma(0.55); fovKick = Math.max(fovKick, 1.4);
+  world.crater?.(x, z, r * 0.45);
+  world.impact?.(x, z, r, 1.6);
+  ground.stomp(x, z, r * 0.5, 3);
+  if (caught && st.blastBounty) { const b = caught * st.blastBounty; reward(x, z, b, `Big bang +${b}`); }
+  if (caught >= 2) pow([`${caught}× CHAIN!`], new THREE.Vector3(x, 2.2, z), 'big');
+  // a foot standing in the blast gets singed
+  const fp = foot.root.position;
+  if (fp.y < 1.1 && Math.hypot(fp.x - x, fp.z - z) < r && !st.armored) hurt(Math.round(6 * st.hurtMult), 'boom', fp.x, fp.z);
+}
+function onFall(e) { callAt(e.x, 'playFall'); }
+// coins from events and treasure
+function reward(x, z, coins, label) {
+  coins = Math.round(coins * st.coinMult);
+  save.coins += coins; run.coins += coins; persist();
+  const p = new THREE.Vector3(x, 1, z);
+  fx.coins(p, Math.min(12, coins));
+  flyCoins(p, coins);
+  floater(label || `+${coins}`, p.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain lucky');
+  for (let i = 0; i < 4; i++) setTimeout(() => sfx.playCoinPop(i + 2), i * 70);
+}
+function onSteal(e, pos) {
+  const cost = Math.round(9 * st.hurtMult);
+  run.energy -= cost; run.lost++;
+  world.hoard?.take?.(); hoardLevel();
+  pow(['YOINK!', 'SNATCH!'], pos, 'hurt');
+  floater(`Gold stolen! -${cost} energy`, pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
+  addTrauma(0.2); hurtFlash();
+}
+// the treasure hoard: thieves grab loot, stomp them before they jump off the table with it
+function hoardLevel() { world.hoard?.setAmount?.(clamp(1 - run.lost * 0.07, 0, 1)); }
+function onGrab(e, pos) {
+  world.hoard?.take?.();
+  run.grabs++;
+  pow(e.T.boss ? ['THE TREASURE!'] : ['YOINK!', 'MINE!', 'GOTCHA!', 'SHINY!'], pos, e.T.boss ? 'big hurt' : 'small hurt');
+  if (run.grabs <= 2) floater('Stomp the thief before it escapes!', pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'bad');
+  addTrauma(0.08);
+}
+function onLootSaved(e, pos, n) {
+  world.hoard?.give?.();
+  const H = HOARD(), c = (3 + Math.floor(run.wave / 2)) * n;
+  reward(H.x, H.z, c, `Saved! +${Math.round(c * st.coinMult * coinBoost())}`);
+  fx.coins(pos, 6 + 4 * n); fx.ring(H.x, H.z, 1.6, 0xffd23f); fx.sparkle?.(H.x, H.z);
+  pow(['SAVED!', 'MINE NOW!', 'NOPE!'], pos, 'big');
+  if (sfx.playLootSaved) callAt(e.x, 'playLootSaved'); else call('playCoinCollect', 3);
+}
+function onEscape(e, pos, n) {
+  if (e.T.golden) { floater('It got away!', pos, 'bad'); return; }
+  const cost = Math.round(14 * e.T.cross * st.crossMult * (n >= 3 ? 1.6 : 1));
+  run.energy -= cost; run.crossed++; run.lost += n;
+  hoardLevel();
+  floater(`Loot lost! -${cost} energy`, pos, 'bad');
+  pow(['NOOO!', 'COME BACK!'], pos, 'hurt');
+  addTrauma(e.T.boss ? 0.6 : 0.3);
+  hurtFlash();
+}
+function onMimic(e, pos, dead) {
+  const c = dead ? 0 : 4 + run.wave;
+  if (c) reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
+  fx.coins(pos, dead ? 10 : 5);
+  addTrauma(0.15);
+}
+function onSummon(e) {
+  fx.ring(e.x, e.z, 2.2, 0xc58cff);
+  pow(['RISE, MINIONS!'], new THREE.Vector3(e.x, 2.4, e.z), 'big');
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + rnd(0, 1); enemies.spawnAt('boneling', e.x + Math.cos(a) * 1.3, e.z + Math.sin(a) * 1.1, run.wave); }
+}
+function onStep(e) { const fp = foot.root.position; if (Math.hypot(fp.x - e.x, fp.z - e.z) < 5) addTrauma(0.04); fx.dust(e.x, e.z, 0.35); }
+function onBoss(e) { addTrauma(0.4); call('duckMusic', 0.5, 1.5); }
+function onReachLine(e) {
+  if (run.fenceLeft > 0 && !e.T.boss) {
+    run.fenceLeft--;
+    floater('Blocked by the fence!', new THREE.Vector3(e.x, 1.2, e.z), 'gain');
+    pow(['BOING!'], new THREE.Vector3(e.x, 0.8, e.z));
+    call('playClink'); call('playHop');
+    return true;
+  }
+  return false;
+}
+function onCross(e, pos) {   // a boom beetle blew up at the hoard
+  if (e.T.golden) { floater('It got away!', pos, 'bad'); return; }
+
+  const cost = Math.round(14 * e.T.cross * st.crossMult);
+  run.energy -= cost; run.crossed++;
+  floater(`-${cost} energy`, pos, 'bad');
+  if (sfx.playLineCross) call('playLineCross'); else sfx.playAlarm();
+  addTrauma(e.T.boss ? 0.6 : 0.3);
+  hurtFlash();
+}
+
+// ---------------------------------------------------------------- power-ups, gifts, shrines, meteors
+// Enemies sometimes drop a power-up bubble. Stomp it to pop it.
+const POWERS = {
+  heart: { name: 'Energy!', color: '#ff6b8a', glyph: '♥' },
+  magnet: { name: 'Enemy magnet!', color: '#ff5d5d', glyph: 'U' },
+  freeze: { name: 'Freeze!', color: '#7fd8ff', glyph: '❄' },
+  mega: { name: 'Mega stomps!', color: '#ffd23f', glyph: '!' },
+  bomb: { name: 'Bomb!', color: '#ff8c3a', glyph: '●' },
+  clock: { name: 'Slow motion!', color: '#b48cff', glyph: '◷' },
+  double: { name: 'Double coins!', color: '#ffd23f', glyph: '×2' },
+};
+const orbs = [], popping = [];
+let popStreak = 0, lastPop = -9;
+function dropPower(kind, x, z) {
+  // keep bubbles off the treasure pile
+  const H = HOARD(), d = Math.hypot(x - H.x, z - H.z);
+  if (d < H.r + 0.75) { const k = (H.r + 0.75) / (d || 1); x = H.x + (x - H.x) * k; z = H.z + (z - H.z || -0.01) * k; }
+  x = clamp(x, -6.6, 6.6); z = clamp(z, -5.2, 5.2);
+  const b = makeBubble(kind, scene);
+  b.place(x, z);
+  b.st.life = 9 * (st.orbs ? 1.4 : 1);
+  b.st.onHover = () => callAt(x, 'playBubbleWobble');
+  const o = { kind, x, z, b, t: 0 };
+  orbs.push(o);
+  if (sfx.playBubbleSpawn) callAt(x, 'playBubbleSpawn'); else callAt(x, 'playPowerSpawn');
+  fx.ring(x, z, 0.9, 0xffffff);
+}
+function maybeDrop(e) {
+  let ch = e.T.boss || e.T.golden ? 1 : e.type === 'mimic' ? 0.7 : e.T.heavy ? 0.25 : e.type === 'boneling' ? 0.012 : 0.035;
+  ch *= (st.orbs ? 2 : 1) * (run.luckyT > 0 ? 2.5 : 1);
+  const n = e.T.boss ? 2 : 1;
+  for (let i = 0; i < n; i++) if (Math.random() < ch && orbs.length < 6) dropPower(pick(Object.keys(POWERS)), e.x + i * 0.9, e.z);
+}
+function stompPowers(x, z, r) { for (const o of [...orbs]) if (o.t > 0.25 && Math.hypot(o.x - x, o.z - z) < r + BUBBLE_R + 0.05) collect(o); }
+// THE pop: squash under the foot, burst, freeze-frame, flash, the item rockets out, then the effect
+function collect(o) {
+  removeOrb(o, false);
+  popping.push(o);
+  popStreak = now - lastPop < 3 ? Math.min(5, popStreak + 1) : 0;
+  lastPop = now;
+  const kind = o.kind, hex = KINDS[kind].color, pos = new THREE.Vector3(o.x, 1.5, o.z);
+  o.b.pop(() => {
+    if (sfx.playBubblePop) callAt(o.x, 'playBubblePop', kind, popStreak); else callAt(o.x, 'playPowerUp', kind);
+    setTimeout(() => { if (sfx.playBubblePop && kind !== 'magnet' && kind !== 'freeze') callAt(o.x, 'playPowerUp', kind); }, 150);   // magnet/freeze play their own
+    hitstop(0.11); slowmo(0.25); addTrauma(0.28); fovKick = Math.max(fovKick, 1.3); punch(0.8, pos);
+    const f = $('flash'); if (f && !reduced) { f.style.background = '#' + new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.55).getHexString(); flash(); }
+    fx.ring(o.x, o.z, 2.4, hex); fx.sparkle(o.x, o.z); fx.coins?.(pos, 4);
+    pow([KINDS[kind].name.toUpperCase()], pos, 'big power');
+    if (popStreak > 0) floater(`Bubble streak x${popStreak + 1}!`, pos.clone().add(new THREE.Vector3(0, 0.9, 0)), 'gain');
+    switch (kind) {
+      case 'heart': run.energy = Math.min(run.max, run.energy + 25); floater('+25 energy', pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
+      case 'magnet': run.magnetT = 6; call('playMagnet'); break;
+      case 'freeze': bigFreeze(); break;
+      case 'mega': run.mega += 6; break;
+      case 'bomb': bombBlast(o.x, o.z); break;
+      case 'clock': run.clockT = 8; slowmo(0.35); break;
+      case 'double': run.doubleT = 15; break;
+    }
+  });
+}
+function removeOrb(o, dispose = true) { if (dispose) o.b.dispose(); const i = orbs.indexOf(o); if (i >= 0) orbs.splice(i, 1); }
+function clearPowers() { for (const o of [...orbs]) removeOrb(o); for (const o of popping) o.b.dispose(); popping.length = 0; }
+const TIMERS = ['magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
+function updatePowers(dt) {
+  const fp = foot.root.position;
+  for (const o of [...orbs]) {
+    o.t += dt;
+    o.b.update(dt, now, fp);
+    if (o.b.done) removeOrb(o, false);
+  }
+  for (const k of TIMERS) if (run[k] > 0) { run[k] -= dt; if (run[k] <= 0) { run[k] = 0; if (k === 'frostT') world.setMood?.('frost', 0); if (k === 'rageT') call('playRageEnd'); } }
+  if (run.magnetT > 0 && ((now * 3) | 0) !== (((now - dt) * 3) | 0)) fx.ring(foot.root.position.x, foot.root.position.z, 2.4, 0xff5d5d);
+}
+const coinBoost = () => (run.doubleT > 0 ? 2 : 1) * (run.luckyT > 0 ? 2 : 1) * (run.blood ? 3 : 1) * (run.mod === 'gold' ? 1.5 : 1);
+function bigFreeze() { enemies.area(0, 0, 30, 'freeze', st, 5); call('playFreeze'); world.setMood?.('frost', 1); run.frostT = 5; fx.snow(4); }
+function bombBlast(x, z) {
+  fx.explosion(x, z, 3.2);
+  callAt(x, 'playExplosion', 1.6);
+  pow(['KA-BOOM!'], new THREE.Vector3(x, 1.6, z), 'big');
+  hitstop(0.12); addTrauma(0.6); fovKick = Math.max(fovKick, 1.5);
+  world.crater?.(x, z, 1.4);
+  const n = enemies.area(x, z, 3.2, 'hit', st);
+  if (n >= 2) pow([`${n}× BOOM!`], new THREE.Vector3(x, 2.4, z), 'big');
+}
+// world props that may not exist in an older world build
+function prop(kind, x, z) { try { return world.spawnProp?.(kind, x, z) || null; } catch (err) { console.warn(err.message); return null; } }
+
+// stompable props: the mystery gift (1 stomp) and the bone shrine (3 stomps)
+const props = [];
+function addProp(kind, x, z, hits, onDone) {
+  const p = prop(kind, x, z);
+  if (p && kind === 'giftbox') p.play?.();
+  if (!p) fx.ring(x, z, 1, 0xfff1a0);
+  props.push({ kind, x, z, hits, p, onDone, t: 0, life: 16 });
+}
+function stompProps(x, z, r) {
+  for (const o of [...props]) {
+    if (o.t < (o.kind === 'giftbox' ? 1.3 : 0.6) || Math.hypot(o.x - x, o.z - z) > r + 0.6) continue;
+    o.hits--;
+    fx.star(new THREE.Vector3(o.x, 0.8, o.z), 1.2); addTrauma(0.15);
+    if (o.kind === 'shrine') { o.p?.play?.(); call('playShrine'); if (o.hits > 0) pow([`${o.hits} MORE!`], new THREE.Vector3(o.x, 1.6, o.z)); }
+    if (o.hits <= 0) { props.splice(props.indexOf(o), 1); o.p?.remove?.(); o.onDone(o.x, o.z); }
+  }
+}
+function updateProps(dt) {
+  for (const o of [...props]) {
+    o.t += dt;
+    if (!o.p && ((o.t * 2) | 0) !== (((o.t - dt) * 2) | 0)) fx.ring(o.x, o.z, 0.9, 0xfff1a0);   // marker if the world has no prop
+    if (o.t > o.life || state !== 'run') { props.splice(props.indexOf(o), 1); o.p?.remove?.(); }
+  }
+}
+function clearProps() { for (const o of props) o.p?.remove?.(); props.length = 0; }
+function openGift(x, z) {
+  call('playGiftOpen'); fx.sparkle(x, z); fx.coins(new THREE.Vector3(x, 0.6, z), 6); hitstop(0.08);
+  const r = Math.random();
+  if (r < 0.45) {
+    dropPower(pick(Object.keys(POWERS)), clamp(x - 0.8, -6.4, 6.4), z); dropPower(pick(Object.keys(POWERS)), clamp(x + 0.8, -6.4, 6.4), z);
+    banner('Power-ups!', 'Stomp the bubbles to pop them', 'gold', icon('EVENT_ICONS', 'gift'));
+  } else if (r < 0.72) {
+    const c = 40 + 10 * run.wave; reward(x, z, c, `JACKPOT +${c}`); call('playJackpot');
+    banner('Jackpot!', `+${Math.round(c * st.coinMult)} coins`, 'gold', icon('EVENT_ICONS', 'gift'));
+  } else if (r < 0.86) {
+    const e = enemies.spawnAt('big', x, z, run.wave, 'walk'); e.vy = 6;
+    banner('It was a trap!', 'Big Bones was hiding in the box', 'boss', icon('ENEMY_ICONS', 'big'));
+
+  } else { run.energy = run.max; run.mega += 6; banner('Full energy!', 'Plus 6 MEGA stomps', 'gold', icon('EVENT_ICONS', 'gift')); call('playLevelUp'); }
+}
+function blessing(x, z) {
+  fx.sparkle(x, z); fx.ring(x, z, 3, 0xfff1a0); call('playShrine'); hitstop(0.1);
+  const b = pick(['heal', 'rage', 'double', 'freeze']);
+  if (b === 'heal') { run.energy = run.max; banner('Blessing: full energy!', '', 'gold', icon('EVENT_ICONS', 'shrine')); call('playLevelUp'); }
+  else if (b === 'rage') { run.rageT = 9; call('playRageStart'); banner('Blessing: RAGE MODE!', 'Double-speed stomps that cost nothing', 'boss', icon('EVENT_ICONS', 'rage')); }
+  else if (b === 'double') { run.doubleT = 20; banner('Blessing: double coins!', 'For 20 seconds', 'gold', icon('EVENT_ICONS', 'lucky')); }
+  else { bigFreeze(); banner('Blessing: big freeze!', 'Smash the ice', 'night', icon('EVENT_ICONS', 'freeze')); }
+}
+function meteor(x, z) {
+  const p = prop('meteor', x, z); p?.play?.();
+  callAt(x, 'playMeteorWhistle');
+  setTimeout(() => {
+    if (state !== 'run') { p?.remove?.(); return; }
+    callAt(x, 'playMeteorImpact');
+    fx.explosion(x, z, 1.4); world.crater?.(x, z, 0.9); world.impact?.(x, z, 1.5, 1.4);
+    addTrauma(0.4); hitstop(0.04);
+    const n = enemies.area(x, z, 1.4, 'hit', st);
+    if (n >= 2) pow([`${n}× METEOR!`], new THREE.Vector3(x, 2, z), 'big');
+    ground.stomp(x, z, 0.8, 2);
+    setTimeout(() => p?.remove?.(), 2500);
+  }, 800);
+}
+
+// ---------------------------------------------------------------- input
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+let aimX = 0, aimZ = 0, pointerOn = false;
+let wasOverHoard = false, noStompT = -9;
+
+// ---------------------------------------------------------------- title screen: poke the foot to start
+// The foot hovers beside the title card. Hover it and it squirms (tickle); tap it and it slams down to start.
+const lastNdc = new THREE.Vector2(), tmpV = new THREE.Vector3();
+let pointerSeen = false, titleHover = 0, titleSlam = -1, tickleT = -9, boops = 0;
+function titleSpot() { return innerWidth / innerHeight > 1.1 ? { x: 2.6, z: 0.6 } : { x: 0, z: -2.0 }; }
+function footHovered() {
+  if (!pointerSeen || !foot) return false;
+  ray.setFromCamera(lastNdc, camera);
+  const fp = foot.root.position, s = foot.root.scale.x;
+  let best = 9;
+  for (let i = 0; i < 3; i++) { tmpV.set(fp.x, fp.y + 0.15 + i * 0.3, fp.z + 0.1); best = Math.min(best, ray.ray.distanceToPoint(tmpV)); }
+  return best < 0.7 * s;
+}
+function titleLift(L) {
+  if (titleSlam >= 0) { const q = Math.min(1, titleSlam / 0.17); return (L + 0.45) * (1 - q * q * q); }
+  return L + 0.25 + 0.15 * Math.sin(now * 2) + titleHover * (0.12 + 0.05 * Math.sin(now * 23));
+}
+function titlePoke() {
+  if (titleSlam >= 0 || $('start').disabled || !footHovered()) return;
+  boops++;
+  foot.boop?.(); stomp.squash = Math.max(stomp.squash, 0.5);
+  call('playFootBoop');
+  titleSlam = 0;   // wind up and slam
+  call('playWhoosh', 1);
+}
+function updateTitle(dt) {
+  const hov = state === 'title' && titleSlam < 0 && footHovered();
+  titleHover += ((hov ? 1 : 0) - titleHover) * Math.min(1, dt * 8);
+  foot.tickle?.(titleHover);
+  if (hov && now - tickleT > 1.6) { tickleT = now; call('playFootTickle'); }
+  canvas.style.cursor = hov ? 'pointer' : '';
+  if (titleSlam >= 0) {
+    const was = titleSlam;
+    titleSlam += dt;
+    if (was < 0.17 && titleSlam >= 0.17) {
+      // BOOM: the battle begins
+      const fp = foot.root.position;
+      if (sfx.playBattleStart) call('playBattleStart'); else { call('playStomp', 2); call('playJackpot'); }
+      stomp.squash = 1; addTrauma(0.75); fovKick = Math.max(fovKick, 2.2); hitstop(0.12); flash(); punch(1, fp);
+
+      fx.ring(fp.x, fp.z, 3.5, 0xffffff); fx.ring(fp.x, fp.z, 2.2, 0xffd23f); fx.dust(fp.x, fp.z, 1.6);
+      world.impact?.(fp.x, fp.z, 2.2, 1.2);
+      pow(["LET'S STOMP!"], new THREE.Vector3(fp.x, 2.2, fp.z), 'big');
+    }
+    if (titleSlam > 0.55) { titleSlam = -1; canvas.style.cursor = ''; startRun(); }
+  }
+  // the bouncing "tap the foot" label follows the foot on screen
+  const tag = $('tapfoot');
+  if (tag) {
+    const show = state === 'title' && !$('start').disabled && titleSlam < 0;
+    tag.hidden = !show;
+    if (show) {
+      tmpV.copy(foot.root.position); tmpV.y += 0.1; tmpV.project(camera);
+      tag.style.left = `${(tmpV.x * 0.5 + 0.5) * innerWidth}px`;
+      tag.style.top = `${(-tmpV.y * 0.5 + 0.5) * innerHeight + 34}px`;
+      tag.classList.toggle('hot', hov);
+    }
+  }
+}
+function aim(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  lastNdc.copy(ndc); pointerSeen = true;
+
+  ray.setFromCamera(ndc, camera);
+  if (!ray.ray.intersectPlane(groundPlane, hit)) { pointerOn = false; return; }
+  pointerOn = Math.abs(hit.x) < W / 2 + 0.3 && Math.abs(hit.z) < D / 2 + 0.3;
+  if (pointerOn) { aimX = clamp(hit.x, -W / 2 + 0.4, W / 2 - 0.4); aimZ = clamp(hit.z, -D / 2 + 0.4, D / 2 - 0.4); }
+}
+canvas.addEventListener('pointermove', aim);
+canvas.addEventListener('pointerdown', e => {
+  sfx.initAudio(); aim(e);
+  if (state === 'title') titlePoke(e);   // poke the foot on the title screen
+});
+canvas.addEventListener('pointerleave', () => { pointerOn = false; });
+canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointerOn = false; });
+canvas.addEventListener('pointercancel', () => { pointerOn = false; });
+$('start').addEventListener('click', () => { sfx.initAudio(); sfx.playClick(); startRun(); });
+$('again').addEventListener('click', () => { sfx.playClick(); startRun(); });
+$('gfx').addEventListener('click', () => { sfx.playClick(); setGfx(post.enabled ? 'fast' : 'fancy'); });
+$('mute').addEventListener('click', () => { sfx.initAudio(); sfx.setMuted(!sfx.isMuted()); $('mute').textContent = sfx.isMuted() ? 'Sound off' : 'Sound on'; });
+document.addEventListener('pointerover', e => { if (e.target.closest?.('button')) call('playHover'); });
+
+// ---------------------------------------------------------------- stomping
+const stomp = { t: 0.5, squash: 0 };
+let restT = 0, lie = 0;
+function impact(x, z) {
+  run.stomps++;
+  let r = st.radius;
+  const opts = {};
+  if (st.quake && run.stomps % 8 === 0) { opts.quake = true; r *= 2.6; }
+  else if (run.mega > 0) { run.mega--; opts.crit = true; r *= 2; }
+  else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
+  const res = enemies.stomp(x, z, r, st, opts);
+  stompPowers(x, z, r); stompProps(x, z, r);
+  if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
+  callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);
+  ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 1);
+  fx.dust(x, z, r);
+  fx.ring(x, z, r * 1.1);
+  world.impact?.(x, z, r, opts.quake ? 2 : 1);
+  stomp.squash = 1;
+  fovKick = reduced ? 0 : 0.6 + 0.25 * Math.min(3, res.hits);
+  if (res.hits) punch(0.35 + 0.2 * Math.min(3, res.hits), new THREE.Vector3(x, 0, z));
+  addTrauma(0.12 + 0.08 * Math.min(4, res.hits));
+  if (run.rageT <= 0) run.energy -= st.stompCost * st.drain;
+  else fx.ring(x, z, r * 1.3, 0xff7a2a);
+  if (opts.quake) { pow(['QUAKE!'], new THREE.Vector3(x, 1, z), 'big'); addTrauma(0.5); fx.ring(x, z, r * 1.3, 0xffe07a); }
+  if (opts.crit) { pow(['MEGA!'], new THREE.Vector3(x, 1.2, z), 'big'); fx.ring(x, z, r * 1.2, 0xffe07a); }
+  if (res.hits) {
+    hitstop(Math.min(0.12, 0.05 + 0.02 * res.hits));
+    call('playHitstop');
+  }
+  if (res.hits >= 2) {
+    const words = ['', '', 'DOUBLE!', 'TRIPLE!', 'QUADRUPLE!'];
+    pow([words[Math.min(4, res.hits)] || `${res.hits}× STOMP!`], new THREE.Vector3(x, 1.6, z), 'big');
+    call('playMultiKill', res.hits);
+    if (res.hits >= 3) { slowmo(0.45); call('duckMusic', 0.4, 0.6); }
+    if (st.momentum) stomp.t = Math.floor(stomp.t) + 0.74;
+    if (res.hits >= 3 && st.aftershock) setTimeout(() => {
+      if (state !== 'run') return;
+      enemies.stomp(x, z, r * 3, st, { quake: true });
+      fx.ring(x, z, r * 3, 0xffb35c); addTrauma(0.4);
+      pow(['AFTERSHOCK!'], new THREE.Vector3(x, 2, z), 'big');
+      callAt(x, 'playStomp', 1.6);
+    }, 180);
+  }
+  if (res.air && !res.hits) pow(['TOO HIGH!'], new THREE.Vector3(x, 1.4, z), 'small');
+  // stepping on spikes or a tombstone hurts
+  const g = world.graveAt?.(x, z, -0.12);   // only when the heel lands right on the stone
+  if (g) {
+    if (st.armored) { pow(['CLANG!'], new THREE.Vector3(g.stone?.x ?? x, 1, g.stone?.z ?? z), 'small'); call('playStoneHit'); }
+    else { run.stubs++; hurt(Math.round(8 * st.hurtMult), 'stub', x, z); }
+  }
+}
+function hurt(amount, why, x, z) {
+  run.energy -= amount;
+  const p = new THREE.Vector3(x, 1.6, z);
+  pow(why === 'spikes' ? ['YEOUCH!', 'OWW!'] : why === 'boom' ? ['SINGED!', 'HOT HOT!'] : ['OUCH!', 'MY TOE!'], p, 'hurt');
+  floater(`-${amount} energy`, p.clone().add(new THREE.Vector3(0, -0.7, 0)), 'bad');
+  if (why === 'spikes') call('playSpikeHurt'); else call('playOuch');
+  foot.stub?.();
+  stomp.t = Math.floor(stomp.t) + 0.3;   // the foot jerks back up
+  addTrauma(0.35);
+  hurtFlash();
+  if (why === 'stub' && run.stubs <= 2) floater('Don\'t stomp the tombstones!', p.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
+}
+
+// ---------------------------------------------------------------- main loop
+function update(rdt) {
+  // hit-stop freezes the action for a few frames; slow motion after big hits
+  let dt = rdt;
+  if (freeze > 0) { freeze -= rdt; dt = 0; }
+  else if (slowT > 0) { slowT -= rdt; dt = rdt * 0.3; }
+  now += dt;
+  world.update(dt, now);
+
+  if (state === 'run') {
+    // waves: spawn the queue, then a short breather when the field is clear
+    if (run.queue.length) {
+      run.spawnT -= dt;
+      if (run.spawnT <= 0) {
+        const graves = world.activeGraves(graveCount(run.wave));
+        const group = run.wave >= 4 && Math.random() < 0.35 ? 2 : 1;
+        const used = new Set();
+        for (let i = 0; i < group && run.queue.length; i++) {
+          let g; do { g = pick(graves); } while (used.has(g) && used.size < graves.length);
+          used.add(g);
+          const q = run.queue.shift();
+          if (typeof q === 'string') enemies.spawn(q, g, run.wave);
+          else for (let k = 0; k < q.n; k++) setTimeout(() => { if (state === 'run') enemies.spawn(q.type, g, run.wave); }, k * 140);
+        }
+        run.spawnT = Math.max(0.45, 1.6 - 0.08 * run.wave) * rnd(0.7, 1.3) * (nightAmt > 0.5 ? 0.75 : 1) * group;
+      }
+    } else if (!enemies.alive && run.pause <= 0) {
+      run.pause = 2.8;
+      const bonus = Math.round((3 + run.wave * 1.5) * st.coinMult);
+      save.coins += bonus; run.coins += bonus; persist();
+      run.energy = Math.min(run.max, run.energy + st.waveHeal);
+      banner(`Wave ${run.wave} cleared!`, `+${bonus} coins, +${st.waveHeal} energy`);
+      sfx.playCleared();
+      flyCoins(new THREE.Vector3(0, 1, 0), bonus);
+    }
+    if (run.pause > 0) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
+    run.energy -= dt * 1.25 * st.drain * (1 + 0.05 * (run.wave - 1));
+    if (st.icepack && !run.iceUsed && run.energy < run.max * 0.25) {
+      run.iceUsed = true; run.energy += 20;
+      floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
+      call('playLevelUp');
+    }
+    if (st.gnome) {
+      run.gnomeT -= dt;
+      if (run.gnomeT <= 0) {
+        run.gnomeT = 6;
+        const tgt = enemies.threats().find(e => e.loot || e.hd < 3.6);
+        if (tgt) {
+          world.gnome?.()?.play?.();
+          enemies.strike(tgt, st);
+          callAt(tgt.x, 'playGnomeBonk');
+          pow(['BONK!'], new THREE.Vector3(tgt.x, 1.2, tgt.z));
+          floater('Gnome!', new THREE.Vector3(tgt.x, 2, tgt.z), 'gain');
+        } else run.gnomeT = 0.5;
+      }
+    }
+    if (st.sprinkler) {
+      run.sprinkT -= dt;
+      if (run.sprinkT <= 0) {
+        world.sprinklerBurst?.();
+        run.sprinkT = 9;
+        { const H = HOARD(); fx.water(H.x - 3, H.x + 3, H.z - 1.7); if (enemies.pushBack(3.4, 1.8)) pow(['SPLOOSH!'], new THREE.Vector3(H.x, 1, H.z - 1), ''); }
+        call('playSplit');
+      }
+    }
+    dayT += dt;
+    nightAmt = nightAmount(dayT);
+    applyLight(nightAmt);
+    const isNight = nightAmt > 0.5;
+    if (isNight !== wasNight) {
+      if (isNight) { banner('Night falls', `Enemies come faster. Coins count ${st.nightMult === 3 ? 'triple' : 'double'}!`, 'night'); sfx.playNightfall(); }
+      else { banner('Sunrise'); sfx.playDawn(); }
+      wasNight = isNight;
+    }
+    $('waveT').textContent = `Wave ${run.wave} · ${isNight ? 'Night' : 'Day'}`;
+    call('setMusicIntensity', clamp(enemies.alive / 12 + run.wave / 20, 0, 1));
+    if (run.energy <= 0) exhausted();
+  }
+  enemies.update(dt, now);
+  if (state === 'run') updatePowers(dt); else if (orbs.length) clearPowers();
+  for (const o of [...popping]) { o.b.update(rdt, now, null); if (o.b.done) popping.splice(popping.indexOf(o), 1); }
+  updateProps(dt);
+  if (ground) ground.update(dt);
+  events?.update(dt, state === 'run', run.wave % 5 === 0 && !!enemies.boss);
+
+  // fatigue shows on the foot: slower, redder, sweaty, trembling
+  const fat = state === 'title' ? 0 : clamp(1 - run.energy / run.max, 0, 1);
+  foot.setFatigue(fat);
+  // the foot refuses to stomp on your own treasure
+  const HH = HOARD(), overHoard = state === 'run' && pointerOn && Math.hypot(foot.root.position.x - HH.x, foot.root.position.z - HH.z) < HH.r + 0.2;
+  if (overHoard && !wasOverHoard && now - noStompT > 2.5) { noStompT = now; call('playNoStomp'); floater('Not on your treasure!', new THREE.Vector3(HH.x, 2.3, HH.z), 'bad'); }
+  wasOverHoard = overHoard;
+  const engaged = state === 'run' && pointerOn && !overHoard;
+  const frac = stomp.t % 1;
+  const rate = st.rate * (1 - 0.35 * fat) * (run.rageT > 0 ? 2.2 : 1);
+  if (state === 'run' && (engaged || frac > 0.66)) {
+    stomp.t += dt * rate * (frac > 0.78 ? 1.8 : 1);
+    const nf = stomp.t % 1;
+    if (frac < 0.78 && nf >= 0.78) call('playWhoosh', Math.min(1, rate / 2));
+    if (nf < frac) impact(foot.root.position.x, foot.root.position.z);
+  } else if (state === 'run') stomp.t = Math.floor(stomp.t) + Math.min(0.66, frac + dt * rate);
+  const p = stomp.t % 1, L = 2.5 - 0.4 * fat;   // hovers well above the tallest enemy
+  let lift;
+  if (p < 0.6) lift = L * (1 - (1 - p / 0.6) ** 3);
+  else if (p < 0.78) lift = L + 0.12 * Math.sin((p - 0.6) / 0.18 * Math.PI * 0.5);   // wind-up
+  else { const q = (p - 0.78) / 0.22; lift = (L + 0.12) * (1 - q * q * q); }
+  if (state === 'title' || state === 'loading') lift = titleLift(L, p);
+
+  const scale = st.radius / 0.6 * 0.95;
+  foot.root.scale.setScalar(scale);
+  const k = Math.min(1, dt * 14);
+  const tx = state === 'title' || state === 'loading' ? titleSpot().x : aimX, tz = state === 'title' || state === 'loading' ? titleSpot().z : aimZ;
+  foot.root.position.x += (tx - foot.root.position.x) * k;
+  foot.root.position.z += (tz - foot.root.position.z) * k;
+  if (state === 'rest' || state === 'tree') {
+    // worn out: the foot sinks down and flops onto its side
+    restT += rdt;
+    lie = Math.min(1, lie + rdt / 1.4);
+    const e = 1 - (1 - lie) ** 3;
+    foot.root.position.y = THREE.MathUtils.lerp(foot.root.position.y, 0.42 * scale, Math.min(1, rdt * 4));
+    foot.root.rotation.set(-0.1 * e, YAW, 1.45 * e);
+    if (state === 'rest' && restT > 1.8) showTree();
+  } else {
+    foot.root.position.y = lift;
+    const tilt = p < 0.6 ? -0.3 * Math.sin(p / 0.6 * Math.PI) : p < 0.78 ? -0.12 * (p - 0.6) / 0.18 : -0.12 * (1 - (p - 0.78) / 0.22);
+    foot.root.rotation.set(tilt - 0.1 * fat, YAW, 0);
+  }
+  if (state === 'title' || titleSlam >= 0) updateTitle(rdt); else if (!$('tapfoot')?.hidden) $('tapfoot').hidden = true;
+  updatePunch(rdt);
+  stomp.squash = Math.max(0, stomp.squash - dt * 5);
+  foot.squash(stomp.squash);
+
+  foot.update(dt, now);
+
+  // drop shadow grows and darkens as the foot comes down; the ring shows where it lands
+  const h = Math.max(0, foot.root.position.y);
+  shadowBlob.visible = state !== 'tree';
+  shadowBlob.position.set(foot.root.position.x, 0.03, foot.root.position.z);
+  shadowBlob.scale.setScalar(st.radius * (1.05 - 0.15 * h / 3));
+  shadowBlob.material.opacity = 0.35 + 0.65 * (1 - h / 3);
+  ring.visible = engaged || overHoard;
+  ring.material.color.set(overHoard ? 0xff4040 : 0xffffff);
+  ring.position.set(foot.root.position.x, 0.04, foot.root.position.z);
+  ring.scale.setScalar(st.radius * (1 + 0.06 * Math.sin(now * 8)));
+  ring.material.opacity = 0.35 + 0.4 * (p > 0.6 ? 1 : p / 0.6);
+
+  // camera: trauma-based shake plus a little zoom punch on each stomp
+  trauma = Math.max(0, trauma - rdt * 1.6);
+  fovKick = Math.max(0, fovKick - rdt * 6);
+  const s = trauma * trauma * 0.35;
+  camera.position.set(camBase.x + rnd(-1, 1) * s, camBase.y + rnd(-1, 1) * s, camBase.z + rnd(-1, 1) * s * 0.5);
+  camera.lookAt(camTarget);
+  camera.rotation.z += rnd(-1, 1) * s * 0.04;
+  camera.fov = 30 - fovKick;
+  camera.updateProjectionMatrix();
+  updateParts(dt);
+  hud();
+  $('hint').classList.toggle('off', !(state === 'run' && !engaged));
+}
+
+async function start(data) {
+  loadSave(data);
+  st = stats(save.owned);
+  window.claude?.hot?.snapshot?.(() => ({ save }));
+  const label = $('loadTxt');
+  let wp = 0;
+  const show = () => { label.textContent = `Loading the meadow… ${Math.round(wp * 100)}%`; };
+  try {
+    const [w, f] = await Promise.all([
+      buildWorld(scene, renderer, v => { wp = v; show(); }),
+      createFoot(),
+      loadModels(),
+    ]);
+    world = w; foot = f;
+  } catch (err) {
+    console.error(err);
+    label.textContent = 'The meadow failed to load. Reload the page to try again.';
+    return;
+  }
+  scene.add(foot.root);
+  foot.root.rotation.order = 'YXZ';
+  foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  foot.setGear(st.gear);
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape },
+    mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
+    isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
+  ground = createGround({ world, enemies, sfx, fx, stats: () => st, wave: () => run.wave, hooks: {
+    shake: addTrauma,
+    reward,
+    heal(n, x, z) { run.energy = Math.min(run.max, run.energy + n); floater(`+${n} energy`, new THREE.Vector3(x, 1.5, z), 'gain'); },
+    mega(n) { run.mega += n; },
+    event(title, sub, x, z, cls) { banner(title, sub, cls === 'bad' ? 'boss' : 'gold'); pow(['KRAKOOM!', 'RUMBLE!', 'CRACK!'], new THREE.Vector3(x, 1, z), 'big'); hitstop(0.08); },
+  } });
+  events = createEvents({ world, enemies, sfx, stats: () => st, wave: () => run.wave, graves: () => world.activeGraves(graveCount(Math.max(1, run.wave))), hooks: {
+    banner: (t, sub, cls, ico) => banner(t, sub, cls, icon('EVENT_ICONS', ico)),
+    mood: (name, k) => world.setMood?.(name, k),
+    blood: on => { run.blood = on; },
+    snow: s => fx.snow(s),
+    rage: s => { run.rageT = s; },
+    boneFall: (x, z) => fx.bones(new THREE.Vector3(x, 5, z), 2, false),
+    gift: (x, z) => addProp('giftbox', x, z, 1, openGift),
+    shrine: (x, z) => addProp('shrine', x, z, 3, blessing),
+    wind: dir => { fx.wind(dir); addTrauma(0.2); },
+    lucky: s => { run.luckyT = s; },
+    meteor,
+    shake: addTrauma,
+    coinDrop: (x, z) => fx.rainCoin(x, z),
+    lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },
+  } });
+  sky = createSky(scene);
+  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+  post = createPost(renderer, scene, camera);
+  setGfx(gfxPref());
+  run.clinkHints = 0; run.phaseHints = 0; run.fuseHints = 0;
+  // icons in the HUD pills
+  if (HUD_ICONS.energy) $('eIco').innerHTML = HUD_ICONS.energy;
+  if (HUD_ICONS.wave) $('wIco').innerHTML = HUD_ICONS.wave;
+  captureLight();
+  applyLight(0);
+  world.setGraves(3);
+  label.textContent = save.runs ? `Best wave so far: ${save.bestWave}` : '';
+  $('start').disabled = false;
+  state = 'title';
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });
+  window.__game = { save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); } };
+}
+const hot = window.claude?.hot;
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});

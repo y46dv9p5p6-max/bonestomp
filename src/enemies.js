@@ -1,0 +1,771 @@
+// Enemy brains. Models come from ./models/*.js and share one pose API
+// (setWalk, setPanic, setAngry, setCollapsed, setFlail, setRise, setFlash, update + extras).
+// Enemies climb out of graves (protected while they rise, so camping the graves doesn't work),
+// sneak up to the treasure hoard, grab some loot and run off the edge of the table with it.
+// Stomp a thief and the loot flies back. They react to stomps in their own ways.
+import * as THREE from 'three';
+import * as WORLD from './world.js';
+const { LINE_Z, W } = WORLD;
+const HOARD = () => WORLD.HOARD || { x: 0, z: 3.7, r: 0.95 };
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = THREE.MathUtils.clamp;
+const smooth = t => t * t * (3 - 2 * t);
+
+// Models load one by one, so a missing or broken model falls back to the skeleton instead of
+// breaking the whole game. Literal import paths keep this bundle-friendly.
+const LOADERS = {
+  skeleton: () => import('./models/skeleton.js'),
+  hopper: () => import('./models/hopper.js'),
+  shroom: () => import('./models/shroom.js'),
+  brute: () => import('./models/brute.js'),
+  ghost: () => import('./models/ghost.js'),
+  bat: () => import('./models/bat.js'),
+  mole: () => import('./models/mole.js'),
+  beetle: () => import('./models/beetle.js'),
+  dog: () => import('./models/dog.js'),
+  king: () => import('./models/king.js'),
+  pumpkin: () => import('./models/pumpkin.js'),
+  slime: () => import('./models/slime.js'),
+  hand: () => import('./models/hand.js'),
+  mimic: () => import('./models/mimic.js'),
+};
+const MODELS = {};
+export async function loadModels() {
+  await Promise.all(Object.entries(LOADERS).map(async ([n, load]) => {
+    try { MODELS[n] = await load(); } catch (err) { console.warn(`model ${n} missing`, err); }
+  }));
+  if (!MODELS.skeleton) throw new Error('skeleton model failed to load');
+}
+const build = (name, opts) => (MODELS[name] || MODELS.skeleton).build(opts);
+
+// h = how deep it starts underground, size = hit radius, cross = energy multiplier at the line
+export const TYPES = {
+  skeleton: { hp: 2, speed: [0.6, 0.8], coins: 2, size: 0.3, rise: 1.1, h: 1.3, cross: 1, bones: true },
+  golden: { hp: 3, speed: [1.15, 1.3], coins: 30, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', golden: true, bones: true },
+  knight: { hp: 2, speed: [0.5, 0.6], coins: 5, size: 0.38, rise: 1.2, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'knight' }, bones: true, armor: true },
+  big: { hp: 4, speed: [0.32, 0.38], coins: 10, size: 0.6, rise: 1.6, h: 1.85, cross: 2, model: 'skeleton', opts: { variant: 'big' }, bones: true, heavy: true },
+  boneling: { hp: 1, speed: [0.7, 0.85], coins: 1, size: 0.36, rise: 0.5, h: 0.6, cross: 0.4, model: 'skeleton', opts: { variant: 'boneling' }, bones: true },
+  mage: { hp: 1, speed: [0.45, 0.55], coins: 7, size: 0.34, rise: 1.1, h: 1.5, cross: 1, model: 'skeleton', opts: { variant: 'mage' }, bones: true },
+  hound: { hp: 1, speed: [1.5, 1.8], coins: 4, size: 0.4, rise: 0.8, h: 0.7, cross: 0.8, model: 'dog', bones: true },
+  hopper: { hp: 1, speed: [1.25, 1.5], coins: 3, size: 0.3, rise: 0.8, h: 0.6, cross: 0.8, bones: true },
+  shroom: { hp: 1, speed: [0.5, 0.62], coins: 3, size: 0.45, rise: 1.0, h: 1.0, cross: 1, split: 'mini' },
+  mini: { hp: 1, speed: [0.85, 1.0], coins: 2, size: 0.28, rise: 0.3, h: 0.5, cross: 0.6, model: 'shroom', opts: { mini: true } },
+  ghost: { hp: 1, speed: [0.5, 0.62], coins: 5, size: 0.4, rise: 1.0, h: 1.0, cross: 1, flies: true },
+  bat: { hp: 1, speed: [0.75, 0.9], coins: 4, size: 0.45, rise: 0.8, h: 0.5, cross: 0.8, flies: true },
+  mole: { hp: 2, speed: [0.7, 0.85], coins: 6, size: 0.42, rise: 0.8, h: 0.7, cross: 1.2 },
+  beetle: { hp: 1, speed: [0.55, 0.7], coins: 4, size: 0.42, rise: 0.9, h: 0.6, cross: 2 },
+  pumpkin: { hp: 2, speed: [0.55, 0.65], coins: 5, size: 0.45, rise: 1.0, h: 0.9, cross: 1 },
+  slime: { hp: 1, speed: [0.55, 0.65], coins: 2, size: 0.46, rise: 0.9, h: 0.8, cross: 1, opts: { size: 1 }, split: 'slime2' },
+  slime2: { hp: 1, speed: [0.75, 0.85], coins: 2, size: 0.32, rise: 0.3, h: 0.5, cross: 0.6, model: 'slime', opts: { size: 0.6 }, split: 'slime3' },
+  slime3: { hp: 1, speed: [0.95, 1.1], coins: 2, size: 0.22, rise: 0.3, h: 0.3, cross: 0.3, model: 'slime', opts: { size: 0.35 } },
+  hand: { hp: 1, speed: [0, 0], coins: 4, size: 0.42, rise: 0, h: 0, cross: 0, still: true },
+  mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
+  brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
+  king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
+};
+const DOWN_TIME = 3.0;     // skeleton heap before it pulls itself back together
+const STUN_TIME = 2.4;     // mole knocked out of its tunnel
+const GHOST_CYCLE = 4.4, GHOST_SOLID = 2.3;
+const FUSE = 1.2;
+const D2 = 5.6;            // how far forward/back anything may walk
+const HAND_WAIT = 3.4;     // seconds a Grabby Hand waits before it snatches a coin
+
+// a golden toy skeleton for the gold rush event: same model, shiny gold plastic
+const GOLD = new THREE.MeshPhysicalMaterial({ color: 0xffcc33, metalness: 0.85, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x6a4300, emissiveIntensity: 0.35 });
+function gild(root) { root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = GOLD; }); }
+// loot a thief carries over its head: a fat gold coin, a gem or (for big ones) a bulging sack
+const LOOT = {
+  coin: new THREE.CylinderGeometry(0.15, 0.15, 0.05, 28).rotateX(Math.PI / 2),
+  rim: new THREE.TorusGeometry(0.15, 0.022, 8, 28),
+  gem: new THREE.OctahedronGeometry(0.13, 0),
+  sack: new THREE.SphereGeometry(0.22, 18, 14),
+};
+const LOOT_MAT = {
+  gold: new THREE.MeshPhysicalMaterial({ color: 0xffc928, metalness: 0.8, roughness: 0.2, clearcoat: 1, emissive: 0x6a4300, emissiveIntensity: 0.45 }),
+  gems: [0xff2d55, 0x2ee87a, 0x3d8bff, 0xc05bff].map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.05, clearcoat: 1, emissive: c, emissiveIntensity: 0.35, flatShading: true })),
+  sack: new THREE.MeshPhysicalMaterial({ color: 0xc9925a, roughness: 0.7, sheen: 0.5 }),
+};
+function lootMesh(n) {
+  const g = new THREE.Group();
+  if (n >= 2) {
+    const s = new THREE.Mesh(LOOT.sack, LOOT_MAT.sack); s.scale.set(1, 0.9, 1); g.add(s);
+    for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(LOOT.coin, LOOT_MAT.gold); c.scale.setScalar(0.55); c.position.set(Math.cos(i * 1.7) * 0.1, 0.2 + i * 0.02, Math.sin(i * 1.7) * 0.1); c.rotation.set(rnd(-1, 1), rnd(-1, 1), 0); g.add(c); }
+    g.scale.setScalar(n >= 3 ? 1.5 : 1.1);
+  } else if (Math.random() < 0.35) {
+    const m = new THREE.Mesh(LOOT.gem, LOOT_MAT.gems[(Math.random() * 4) | 0]); m.scale.set(1, 1.3, 1); g.add(m);
+  } else {
+    g.add(new THREE.Mesh(LOOT.coin, LOOT_MAT.gold), new THREE.Mesh(LOOT.rim, LOOT_MAT.gold));
+  }
+  return g;
+}
+// frozen enemies sit in a block of ice
+const ICE_GEO = new THREE.IcosahedronGeometry(1, 1);
+const ICE_MAT = new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.55, emissive: 0x2a6a8a, emissiveIntensity: 0.25, flatShading: true, depthWrite: false });
+
+export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => false, stats = () => ({}), holes = () => [], slowAt = () => 1, mods = () => ({}) }) {
+  const list = [];
+  const pan = (x, fn) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1), fn) : fn());
+  const say = (x, name, ...a) => pan(x, () => sfx[name]?.(...a));
+
+  function make(type, x, z, wave, mode) {
+    const T = TYPES[type], m = build(T.model || type, T.opts);
+    if (T.golden) gild(m.root);
+    scene.add(m.root);
+    m.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    let hp = T.hp;
+    if (type === 'brute') hp += 2 * Math.floor((wave - 1) / 5);
+    if (type === 'king') hp += 3 * Math.floor(Math.max(0, wave - 10) / 10);
+    const md = mods();
+    const e = {
+      type, T, m, x, z, y: 0, vy: 0, mode, mt: 0, hp, maxHp: hp,
+      speed: rnd(...T.speed) * (1 + 0.035 * (wave - 1)) * (md.speed || 1), phase: rnd(0, 6), wob: rnd(0, 6), wobF: rnd(0.4, 0.8),
+      tx: clamp(x + rnd(-3, 3), -6.3, 6.3), side: Math.random() < 0.5 ? -1 : 1, panic: 0, angry: 0, slow: 0, flash: 0, hurt: 0, dmgLevel: 0,
+      hop: rnd(0, 0.3), airborne: false, frozen: 0, ice: null,
+      ft: rnd(0, GHOST_CYCLE), fade: 0, dv: rnd(0.5, 2), dive: 0, flap: rnd(0, 6),
+      burrow: 0, under: false, ut: 0, digT: 0, fuseT: 0,
+      armor: T.armor ? 1 : 0, ct: rnd(2.5, 4.5), cast: 0, rt: rnd(3, 5), roll: 0, rollA: 0, bark: rnd(2, 5), barkK: 0,
+      ht: 0, summonT: 5, summon: 0, stepT: 0,
+      loot: 0, lootM: null, ox: rnd(-0.75, 0.75), exitX: 0, exitZ: 0, hd: 99, fenceCD: 0,
+    };
+    if (type === 'hound') e.wobF = rnd(1.4, 2.1);
+    m.root.position.set(x, 0, z);
+    if (mode === 'rise') { m.setRise?.(1); e.y = -T.h; }
+    list.push(e);
+    return e;
+  }
+  function spawn(type, grave, wave) {
+    if (TYPES[type].still) {   // a Grabby Hand bursts out of the lawn right next to the hoard
+      const H = HOARD(), a = rnd(-Math.PI * 0.95, -Math.PI * 0.05), rr = rnd(2.5, 3.1);
+      const e = make(type, clamp(H.x + Math.cos(a) * rr * 1.3, -6.5, 6.5), clamp(H.z + Math.sin(a) * rr, -5, 5), wave, 'walk');
+      e.m.setEmerge?.(0);
+      fx.dirt(e.x, e.z, 10);
+      say(e.x, 'playHandEmerge');
+      return e;
+    }
+    const e = make(type, grave.x + rnd(-0.12, 0.12), grave.z, wave, 'rise');
+    world.shakeGrave?.(grave);
+    sfx.playGraveRumble?.();
+    if (type === 'golden') sfx.playGoldShimmer?.();
+    else if (e.T.bones) sfx.playReassemble?.();
+    if (type === 'ghost') sfx.playGhostWoo?.();
+    else if (type === 'bat') sfx.playBatScreech?.();
+    else if (type === 'hound') sfx.playBark?.();
+    if (type === 'brute') { sfx.playBruteRoar?.(); hooks.onBoss?.(e); }
+    if (type === 'king') { if (sfx.playKingRoar) sfx.playKingRoar(); else sfx.playBruteRoar?.(); hooks.onBoss?.(e); }
+    fx.dirt(e.x, e.z, e.T.boss || e.T.heavy ? 24 : 12);
+    return e;
+  }
+  // straight out of the ground somewhere (bone pit, the king's summons, splits)
+  function spawnAt(type, x, z, wave, mode = 'rise') {
+    const e = make(type, clamp(x, -6.6, 6.6), clamp(z, -5.4, LINE_Z - 0.6), wave, mode);
+    if (mode === 'rise') fx.dirt(e.x, e.z, 8);
+    return e;
+  }
+  // a thief made it to the hoard: grab something shiny and run for the nearest edge of the table
+  function grab(e) {
+    const H = HOARD();
+    e.loot = e.T.boss ? 3 : e.T.heavy || e.type === 'mimic' ? 2 : 1;
+    e.lootM = lootMesh(e.loot);
+    e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28;
+    e.m.root.add(e.lootM);
+    const sx = e.x - H.x > 0.15 ? 1 : e.x - H.x < -0.15 ? -1 : (Math.random() < 0.5 ? -1 : 1);
+    e.exitX = sx * (W / 2 + 0.8); e.exitZ = clamp(e.z - rnd(0.5, 3.5), -4.5, 2.6);
+    e.panic = 0; e.flash = 0.5; if (!e.T.flies && !e.under) e.vy = 4.5;
+    say(e.x, 'playLootGrab');
+    hooks.onGrab?.(e, at(e, 1.2));
+  }
+  // stomped while carrying: the loot flies back home
+  function dropLoot(e) {
+    if (!e.loot) return;
+    const n = e.loot, p = at(e, (e.m.height || e.T.h || 1) + 0.3);
+    e.loot = 0;
+    if (e.lootM) { e.m.root.remove(e.lootM); e.lootM = null; }
+    hooks.onLootSaved?.(e, p, n);
+  }
+  function remove(e) {
+    scene.remove(e.m.root); e.m.dispose?.();
+    const i = list.indexOf(e); if (i >= 0) list.splice(i, 1);
+  }
+  const at = (e, up) => new THREE.Vector3(e.x, Math.max(0, e.y) + up, e.z);
+  const alive = e => !['crossed', 'dead', 'squash', 'bossdown', 'fall', 'boom', 'gone', 'bigdown'].includes(e.mode);
+  const hittable = e => alive(e) && e.mode !== 'crossing';
+
+  function freeze(e, s) {
+    if (!alive(e) || e.mode === 'rise') return;
+    e.frozen = Math.max(e.frozen, s);
+    if (!e.ice) {
+      e.ice = new THREE.Mesh(ICE_GEO, ICE_MAT);
+      const r = Math.max(0.35, e.T.size * 1.3), h = Math.min(1.9, e.T.h || 1) * 0.55 + 0.2;
+      e.ice.scale.set(r, h, r); e.ice.position.y = h * 0.8; e.ice.rotation.y = rnd(0, 6);
+      e.m.root.add(e.ice);
+    }
+  }
+  function thaw(e) { if (e.ice) { e.m.root.remove(e.ice); e.ice = null; } e.frozen = 0; e.m.setFlash?.(0); }
+
+  // A stomp landed at (x,z) with radius r. opts.quake knocks everything in range down.
+  // Returns { hits, clinks, air, phased, armor, shattered } for the game's juice.
+  function stomp(x, z, r, st, opts = {}) {
+    const res = { hits: 0, clinks: 0, air: 0, phased: 0, armor: 0, shattered: 0, spiked: false };
+    for (const e of [...list]) {
+      if (!hittable(e)) continue;
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (d > r + e.T.size) {
+        const scare = st.shock ? 2.8 : 1.5;
+        if (d < r + scare && e.mode === 'walk' && !e.T.boss && !e.T.still && !e.frozen) {
+          e.panic = 1.3; if (!['hopper', 'bat', 'ghost'].includes(e.type) && !e.under) e.vy = 3; e.side = Math.sign(e.x - x) || 1;
+          if (st.shock) { e.slow = 2.5; e.z -= 0.3; }
+          if (e.type === 'mage' && e.ct > 1.2 && Math.random() < 0.5) blink(e, 'dodge');
+        }
+        continue;
+      }
+      // still climbing out of the grave: protected
+      if (e.mode === 'rise' && e.mt < e.T.rise * 0.85) {
+        res.clinks++; e.flash = 0.6;
+        hooks.onHit(e, at(e, 0.4), 'clink');
+        continue;
+      }
+      // frozen solid: shatter it
+      if (e.frozen > 0) {
+        res.hits++; res.shattered++;
+        if (e.T.boss) { thaw(e); hit(e, st, { blast: true }); continue; }
+        thaw(e); kill(e, 'shatter');
+        continue;
+      }
+      if (!opts.quake) {
+        // skull hopper mid-air, bat cruising high: the stomp passes under it
+        if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75)) { res.air++; continue; }
+        // ghost phased out: the foot goes right through
+        if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
+        // Grabby Hand still under the dirt
+        if (e.type === 'hand' && e.ht < 0.2) { res.clinks++; continue; }
+      }
+      res.hits++;
+      e.flash = 1;
+      if (hit(e, st, opts) === 'armor') res.armor++;
+    }
+    return res;
+  }
+
+  function hit(e, st, opts = {}) {
+    const dmg = st.damage;
+    dropLoot(e);
+    switch (e.type) {
+      case 'golden':
+        // takes three stomps; every hit shakes coins loose and makes it run faster
+        e.hp -= opts.blast || opts.crit ? 2 : 1;
+        if (e.hp <= 0) { kill(e, 'smash'); return; }
+        e.panic = 1.6; e.side = Math.random() < 0.5 ? -1 : 1; e.vy = 5; e.speed *= 1.1; e.angry++;
+        fx.bones(at(e, 0.6), 3, false);
+        say(e.x, sfx.playGoldenHit ? 'playGoldenHit' : 'playCoinPop', e.maxHp - e.hp);
+        hooks.onHit(e, at(e, 1.1), 'golden');
+        return;
+      case 'knight':
+        // the first proper stomp only knocks off helmet and shield
+        if (e.armor && !opts.quake && !opts.blast && !opts.crit && !st.armored) {
+          e.armor = 0; e.m.setArmor?.(0); e.z -= 0.3; e.angry++; e.vy = 3;
+          say(e.x, sfx.playKnightClang ? 'playKnightClang' : 'playArmorClang', 1);
+          hooks.onArmor?.(e, 'helmet', at(e, 1.4)); hooks.onArmor?.(e, 'shield', at(e, 0.7));
+          hooks.onHit(e, at(e, 1), 'armor');
+          return 'armor';
+        }
+        if (e.armor) { e.armor = 0; e.m.setArmor?.(0); hooks.onArmor?.(e, 'helmet', at(e, 1.4)); }
+      // falls through: an unarmoured knight is a skeleton
+      case 'skeleton':
+        if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
+        e.mode = 'down'; e.mt = 0; e.y = 0; e.vy = 0;
+        fx.bones(at(e, 0.4), 4, false);
+        sfx.playBoneCollapse();
+        hooks.onHit(e, at(e, 0.8), 'knock');
+        return;
+      case 'boneling': kill(e, 'tiny'); return;
+      case 'hound': kill(e, 'hound'); return;
+      case 'mage': kill(e, 'mage'); return;
+      case 'hopper': kill(e, 'crack'); return;
+      case 'ghost': kill(e, 'ghost'); return;
+      case 'bat': kill(e, 'bat'); return;
+      case 'hand': kill(e, 'hand'); return;
+      case 'shroom': case 'slime': case 'slime2':
+        e.mode = 'squash'; e.mt = 0; e.y = 0;
+        if (e.type === 'shroom') sfx.playShroomSquish?.(); else say(e.x, 'playSlimeSquelch', e.T.opts.size);
+        hooks.onHit(e, at(e, 0.6), 'squash');
+        return;
+      case 'mini': kill(e, 'splat'); return;
+      case 'slime3': kill(e, 'slime'); return;
+      case 'big': {
+        e.hp -= (opts.blast ? 2 : dmg) + (st.whack ? 1 : 0);
+        e.hurt = 1; e.z -= 0.25; e.angry = Math.min(3, e.angry + 1);
+        if (e.hp <= 0) { e.mode = 'bigdown'; e.mt = 0; say(e.x, sfx.playBigFall ? 'playBigFall' : 'playBruteFall'); hooks.onHit(e, at(e, 1), 'bigdown'); return; }
+        sfx.playBoneCollapse();
+        hooks.onHit(e, at(e, 1.2), 'big');
+        return;
+      }
+      case 'pumpkin':
+        if (e.roll > 0.5 || opts.blast) { kill(e, 'pumpkin', e.roll > 0.5 ? 'strike' : null); return; }
+        e.hp -= dmg;
+        if (e.hp <= 0) { kill(e, 'pumpkin'); return; }
+        e.m.setCrack?.(0.5); e.angry++;
+        say(e.x, 'playPumpkinCrack');
+        hooks.onHit(e, at(e, 0.6), 'pumpkin');
+        return;
+      case 'mimic':
+        e.hp -= opts.blast ? 2 : dmg; e.z -= 0.2; e.angry++;
+        hooks.onMimic?.(e, at(e, 0.6), e.hp <= 0);
+        if (e.hp <= 0) { e.mode = 'dead'; e.mt = 0; say(e.x, 'playMimicBurst'); return; }
+        say(e.x, 'playMimicChomp');
+        hooks.onHit(e, at(e, 0.6), 'mimic');
+        return;
+      case 'mole':
+        if (e.mode === 'stun' || opts.blast || (e.burrow > 0.5 && st.whack)) { kill(e, 'mole'); return; }
+        e.mode = 'stun'; e.mt = 0; e.under = false; e.burrow = 0; e.m.setBurrow?.(0);
+        sfx.playMolePop?.();
+        fx.dirt(e.x, e.z, 10);
+        hooks.onHit(e, at(e, 0.6), 'mole');
+        return;
+      case 'beetle':
+        if (e.fuseT > 0 || opts.blast) { explode(e, st); return; }
+        e.fuseT = FUSE; e.panic = 2; e.side = Math.random() < 0.5 ? -1 : 1;
+        sfx.playFuse?.();
+        hooks.onHit(e, at(e, 0.6), 'fuse');
+        return;
+      case 'brute': case 'king': {
+        e.hp -= (opts.blast ? 2 : dmg) + (st.whack ? 1 : 0);
+
+        e.hurt = 1; e.z -= 0.35; e.angry = Math.min(3, e.angry + 1);
+        const lvl = Math.min(3, Math.floor((1 - Math.max(0, e.hp) / e.maxHp) * 4));
+        while (e.dmgLevel < lvl) {
+          e.dmgLevel++;
+          e.m.setDamage?.(e.dmgLevel);
+          sfx.playArmorClang?.(e.dmgLevel);
+          const piece = e.T.pieces[e.dmgLevel];
+          if (piece) hooks.onArmor?.(e, piece, at(e, e.dmgLevel === 1 ? 1.7 : 1.0));
+        }
+        if (e.hp <= 0) { e.mode = 'bossdown'; e.mt = 0; sfx.playBruteFall?.(); hooks.onHit(e, at(e, 1), 'bossdown'); return; }
+        sfx.playBoneCollapse();
+        hooks.onHit(e, at(e, 1.2), 'brute');
+      }
+    }
+  }
+
+  // Skull Mage: vanish in a puff and pop up a bit further along
+  function blink(e, why) {
+    fx.puff(at(e, 0.6), 8);
+    if (why === 'dodge') { e.x += e.side * rnd(1.4, 2.2); e.z += rnd(-0.4, 0.6); }
+    else {
+      const H = HOARD(), gx = e.loot ? e.exitX : H.x, gz = e.loot ? e.exitZ : H.z;
+      const vx = gx - e.x, vz = gz - e.z, d = Math.hypot(vx, vz) || 1;
+      const step = e.loot ? rnd(1.2, 2.2) : Math.min(rnd(1.2, 2.2), Math.max(0, d - H.r - 1.1));
+      e.x += vx / d * step + rnd(-0.6, 0.6); e.z += vz / d * step;
+    }
+    e.x = clamp(e.x, -6.9, 6.9); e.z = clamp(e.z, -5.4, 5.2);
+    e.ct = rnd(3.2, 4.8); e.cast = 0; e.m.setCast?.(0);
+    e.m.root.position.set(e.x, e.y, e.z);
+    fx.puff(at(e, 0.6), 8);
+    say(e.x, 'playTeleport');
+    hooks.onHit?.(e, at(e, 1.2), 'blink');
+  }
+
+  // Boom beetle goes off: everything nearby gets hit, other beetles light up (chain reactions)
+  function explode(e, st) {
+    if (e.mode === 'boom') return;
+    const r = 2.2 * (st.blast || 1);
+    e.mode = 'boom';
+    let caught = 0;
+    for (const o of [...list]) {
+      if (o === e || !hittable(o) || o.mode === 'rise') continue;
+      if (Math.hypot(o.x - e.x, o.z - e.z) > r + o.T.size) continue;
+      if (o.type === 'beetle') { if (o.fuseT <= 0 || o.fuseT > 0.3) { o.fuseT = 0.25; sfx.playChain?.(); } continue; }
+      o.flash = 1; caught++;
+      if (o.frozen) thaw(o);
+      hit(o, st, { blast: true });
+    }
+    hooks.onExplode?.(e.x, e.z, r, caught);
+    kill(e, 'boom');
+  }
+
+  // an event hits an area: kind 'hit' damages, 'push' throws enemies outward, 'freeze' ices them
+  function area(x, z, r, kind, st, arg) {
+    let n = 0;
+    for (const e of [...list]) {
+      if (!hittable(e) || (e.mode === 'rise' && kind !== 'push')) continue;
+      const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz);
+      if (d > r + e.T.size) continue;
+      n++;
+      if (kind === 'hit') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); continue; } } hit(e, st, { blast: true }); }
+      else if (kind === 'freeze') freeze(e, arg || 5);
+      else if (e.mode === 'walk' && !e.T.still) {
+        const k = 2.6 * (1 - d / (r + 0.5)) * (e.T.boss ? 0.3 : 1), ux = d ? dx / d : 0, uz = d ? dz / d : -1;
+        e.x = clamp(e.x + ux * k, -6.6, 6.6); e.z = Math.max(-5.4, e.z + uz * k - (uz > 0 ? k * 0.6 : 0));
+        if (!e.T.flies && !e.under) e.vy = 6;
+        e.panic = 1.4; e.slow = 2; e.side = Math.sign(dx) || 1; e.flash = 0.6;
+      }
+    }
+    return n;
+  }
+
+  function kill(e, how, tag) {
+    dropLoot(e);
+    const p = at(e, 0.3);
+    pan(e.x, () => killSound(how, e));
+    switch (how) {
+      case 'smash': fx.bones(p, e.T.heavy ? 18 : 10, true, e.T.golden); break;
+      case 'tiny': fx.bones(p, 4, true); break;
+      case 'hound': fx.bones(p, 8, true); break;
+      case 'mage': fx.bones(p, 7, true); fx.puff(p, 6); break;
+      case 'big': fx.bones(p, 22, true); fx.dirt(e.x, e.z, 18); break;
+      case 'crack': fx.bones(p, 5, true); break;
+      case 'splat': fx.splat(p, 0.6); break;
+      case 'slime': fx.splat(p, e.T.opts?.size || 0.5, 0xff5fb8); break;
+      case 'pumpkin': fx.splat(p, 0.9, 0xff8a1f); fx.seeds?.(p); break;
+      case 'boss': fx.bones(p, 34, true); fx.dirt(e.x, e.z, 30); break;
+      case 'ghost': fx.puff(p, 10); break;
+      case 'bat': fx.bones(p, 3, true); fx.puff(p, 4); break;
+      case 'mole': fx.dirt(e.x, e.z, 14); fx.puff(p, 4); break;
+      case 'hand': fx.bones(p, 6, true); fx.dirt(e.x, e.z, 10); break;
+      case 'shatter': fx.ice?.(p, e.T.size); break;
+      case 'mimic': fx.dirt(e.x, e.z, 10); break;
+      case 'boom': case 'split': case 'fall': break;
+      default: fx.puff(p);
+    }
+    hooks.onKill(e, at(e, 0.8), how, tag);
+    remove(e);
+  }
+  function killSound(how, e) {
+    const size = e.T.boss ? 2 : e.T.heavy ? 1.6 : e.T.size > 0.4 ? 1.1 : e.T.size < 0.26 ? 0.6 : 0.9;
+    sfx.playKill?.(size);
+    switch (how) {
+      case 'smash': sfx.playCrunch?.(e.T.heavy ? 1 : 0.6); break;
+      case 'tiny': if (sfx.playBonelingSqueak) sfx.playBonelingSqueak(); else sfx.playCrunch?.(0.3); break;
+      case 'hound': sfx.playYelp?.(); sfx.playCrunch?.(0.5); break;
+      case 'mage': sfx.playCrunch?.(0.5); break;
+      case 'crack': sfx.playHopperCrack?.(); break;
+      case 'splat': sfx.playShroomSquish?.(); break;
+      case 'slime': sfx.playSlimeSquelch?.(e.T.opts?.size || 0.5); break;
+      case 'pumpkin': sfx.playPumpkinSplat?.(); break;
+      case 'ghost': if (sfx.playGhostPop) sfx.playGhostPop(); else sfx.playPoof?.(); break;
+      case 'bat': sfx.playBatSplat?.(); break;
+      case 'mole': sfx.playMoleBonk?.(); break;
+      case 'hand': sfx.playCrunch?.(0.5); break;
+      case 'shatter': sfx.playIceShatter?.(); break;
+      case 'poof': sfx.playPoof?.(); break;
+    }
+  }
+
+  // sprinkler: blast everything near the hoard back
+  function pushBack(radius, amount) {
+    const H = HOARD();
+    let n = 0;
+    for (const e of list) {
+      if (e.mode !== 'walk' || e.T.still) continue;
+      const dx = e.x - H.x, dz = e.z - H.z, d = Math.hypot(dx, dz);
+      if (d > radius) continue;
+      const k = amount * (e.T.boss ? 0.3 : 1) / (d || 1);
+      e.x = clamp(e.x + dx * k, -7, 7); e.z = clamp(e.z + dz * k, -5.4, 5.4);
+      if (!e.T.flies) e.vy = 4; e.panic = 1; e.side = Math.sign(dx) || 1; e.flash = 0.5; n++;
+    }
+    return n;
+  }
+
+  function update(dt, t) {
+    const st = stats(), md = mods();
+    const hs = holes();
+    const slowAll = md.slow || 1, magnet = md.magnet || null;
+    for (const e of [...list]) {
+      const m = e.m;
+      if (e.frozen > 0) {   // frozen solid: nothing moves until it thaws
+        e.frozen -= dt;
+        m.setFlash?.(0.25);
+        if (e.frozen <= 0) { thaw(e); fx.puff(at(e, 0.5), 4); }
+        continue;
+      }
+      e.mt += dt;
+      m.update?.(dt, t);
+      if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 5); m.setFlash?.(e.flash); }
+      if (e.mode === 'rise') {
+        const k = Math.min(1, e.mt / e.T.rise);
+        e.y = -e.T.h * (1 - smooth(k));
+        m.setRise?.(1 - k);
+        if (((e.mt * 6) | 0) !== (((e.mt - dt) * 6) | 0) && k < 0.9) fx.dirt(e.x + rnd(-0.2, 0.2), e.z + rnd(-0.2, 0.2), 2);
+        if (k >= 1) {
+          e.mode = 'walk'; e.mt = 0; e.y = 0; m.setRise?.(0);
+          if (e.type === 'mole') { e.under = true; e.ut = 0; sfx.playDig?.(); }
+        }
+      } else if (e.mode === 'walk' && e.T.still) {
+        // Grabby Hand: pops out, waits, then snatches a vegetable and sinks away
+        e.ht += dt;
+        m.setEmerge?.(smooth(Math.min(1, e.ht / 0.5)));
+        m.setWalk?.(t * 4, 0.5);
+        if (e.ht > HAND_WAIT) {
+          const g = Math.min(1, (e.ht - HAND_WAIT) / 0.35);
+          m.setGrab?.(g);
+          if (g >= 1 && !e.stole) { e.stole = true; say(e.x, 'playHandGrab'); hooks.onSteal?.(e, at(e, 0.8)); }
+          if (e.ht > HAND_WAIT + 0.9) m.setEmerge?.(Math.max(0, 1 - (e.ht - HAND_WAIT - 0.9) / 0.4));
+          if (e.ht > HAND_WAIT + 1.3) { fx.dirt(e.x, e.z, 6); remove(e); continue; }
+        }
+      } else if (e.mode === 'walk' || e.mode === 'crossing') {
+        if (e.panic > 0) e.panic -= dt;
+        if (e.slow > 0) e.slow -= dt;
+        if (e.hurt > 0) { e.hurt = Math.max(0, e.hurt - dt * 2.5); m.setHurt?.(e.hurt); }
+        // sneak toward the hoard (or, carrying loot, run for the edge), weaving side to side
+        const H = HOARD();
+        const wobA = e.type === 'bat' ? 1.1 : e.type === 'golden' ? 1.4 : e.type === 'hound' ? 2.2 : e.type === 'boneling' ? 0.8 : 0.45;
+        const gx = e.loot ? e.exitX : H.x + e.ox * (e.T.boss ? 0.3 : 1), gz = e.loot ? e.exitZ : H.z;
+        let vx = gx - e.x, vz = gz - e.z;
+        const vl = Math.hypot(vx, vz) || 1; vx /= vl; vz /= vl;
+        const wb = Math.sin(t * e.wobF + e.wob) * wobA * clamp(vl / 3, 0.15, 1) * (e.loot ? 0.5 : 1);
+        let dx = vx + vz * wb, dz = vz - vx * wb;
+        if (e.panic > 0) dx += e.side * 1.6;
+        const len = Math.hypot(dx, dz) || 1;
+        let sp = e.speed * (1 + 0.18 * e.angry) * (e.panic > 0 ? 2.1 : 1) * (e.slow > 0 ? 0.45 : 1) * (isNight() ? 1.15 : 1) * slowAll;
+        if (e.loot) sp *= (e.T.boss ? 1.1 : 1.25) * (st.slowLoot ? 0.65 : 1);
+        if (e.type === 'hound' && st.goggles) sp *= 0.7;
+        e.hd = Math.hypot(e.x - H.x, e.z - H.z);
+        if (st.scare && e.hd < 3.4) sp *= 0.7;
+        if (!e.T.flies) sp *= slowAt(e.x, e.z);
+        if ((e.T.boss || e.T.heavy) && e.hurt > 0.3) sp *= 0.2;
+        switch (e.type) {
+          case 'hopper': {   // moves only while airborne, and can't be stomped up there
+            const cyc = 0.78, ground = 0.26, prev = e.hop % cyc;
+            e.hop += dt * (e.panic > 0 ? 1.4 : 1);
+            const c = e.hop % cyc;
+            if (c < ground) { e.airborne = false; e.y = 0; m.setHop?.(c / ground * 0.15); sp = 0; }
+            else {
+              if (prev < ground) sfx.playHop?.();
+              const a = (c - ground) / (cyc - ground);
+              e.y = Math.sin(a * Math.PI) * 0.95; e.airborne = e.y > 0.28;
+              m.setHop?.(0.15 + a * 0.8); sp *= 2.1;
+            }
+            break;
+          }
+          case 'ghost': {    // floats, and phases out on a rhythm
+            const was = e.fade;
+            e.ft += dt;
+            const target = e.ft % GHOST_CYCLE < GHOST_SOLID ? 0 : 1;
+            e.fade += (target - e.fade) * Math.min(1, dt * 5);
+            if ((was < 0.5) !== (e.fade < 0.5)) sfx.playGhostPhase?.(e.fade >= 0.5 ? 1 : 0);
+            m.setFade?.(e.fade);
+            e.y = 0.25 + 0.12 * Math.sin(t * 2.2 + e.wob);
+            break;
+          }
+          case 'bat': {      // cruises high, swoops down now and then: stomp it while it's low
+            e.dv += dt;
+            const cyc = st.batnet ? 2.4 : 3.8, low = st.batnet ? 2.0 : 1.3;
+            const c = e.dv % cyc, diving = c > cyc - low;
+            if (diving && (e.dv - dt) % cyc <= cyc - low) sfx.playBatScreech?.();
+            e.dive += ((diving ? 1 : 0) - e.dive) * Math.min(1, dt * 4);
+            const want = diving ? 0.3 : 1.55;
+            e.y += (want - e.y) * Math.min(1, dt * (diving ? 3.5 : 2.2));
+            e.flap += dt * (diving ? 9 : 15);
+            if (((e.flap / Math.PI) | 0) !== (((e.flap - dt * 15) / Math.PI) | 0) && Math.random() < 0.3) sfx.playBatFlap?.();
+            m.setFlap?.(e.flap); m.setDive?.(e.dive);
+            if (diving) sp *= 1.3;
+            break;
+          }
+          case 'mole': {     // tunnels under the field, pops up now and then
+            e.ut += dt;
+            const cyc = 4.6;
+            const surf = e.ut % cyc > cyc - 1.0;
+            if (surf && e.under) { e.under = false; sfx.playMolePop?.(); fx.dirt(e.x, e.z, 8); }
+            else if (!surf && !e.under) { e.under = true; sfx.playDig?.(); }
+            e.burrow += ((e.under ? 1 : 0) - e.burrow) * Math.min(1, dt * 7);
+            m.setBurrow?.(e.burrow); m.setDig?.(t * 10);
+            if (e.under) {
+              e.digT -= dt;
+              if (e.digT <= 0) { e.digT = 0.25; fx.dirt(e.x, e.z, 2); if (Math.random() < 0.5) say(e.x, 'playDig'); }
+            } else sp *= 0.15;
+            break;
+          }
+          case 'beetle':
+            if (e.fuseT > 0) {
+              e.fuseT -= dt; e.panic = 1;
+              m.setFuse?.(clamp(1 - e.fuseT / FUSE, 0.05, 1));
+              if (e.fuseT <= 0) { explode(e, st); continue; }
+            }
+            break;
+          case 'mage': {    // charges up, then teleports forward
+            e.ct -= dt;
+            const CH = st.batnet ? 1.6 : 0.8;
+            if (e.ct < CH) {
+              const was = e.cast;
+              e.cast = Math.min(1, 1 - e.ct / CH); m.setCast?.(e.cast); sp *= 0.2;
+              if (was === 0) say(e.x, 'playMageCast');
+            }
+            if (e.ct <= 0) blink(e, 'forward');
+            break;
+          }
+          case 'hound':     // barks now and then
+            e.bark -= dt;
+            if (e.bark <= 0) { e.bark = rnd(2.5, 5); e.barkK = 1; say(e.x, 'playBark'); }
+            e.barkK = Math.max(0, e.barkK - dt * 4);
+            m.setBark?.(e.barkK);
+            break;
+          case 'pumpkin': { // curls up and rolls every few seconds
+            e.rt -= dt;
+            if (e.rt <= 0 && e.roll === 0) { e.roll = 0.01; e.rollT = 1.4; say(e.x, 'playRoll'); }
+            if (e.roll > 0) {
+              e.rollT -= dt;
+              e.roll = e.rollT > 0 ? Math.min(1, e.roll + dt * 6) : Math.max(0, e.roll - dt * 6);
+              if (e.roll === 0) e.rt = rnd(3.5, 6);
+              sp *= 1 + 1.8 * e.roll;
+              e.rollA += dt * sp * 4;
+              m.setRoll?.(e.roll); m.setRollAngle?.(e.rollA);
+            }
+            break;
+          }
+          case 'slime': case 'slime2': case 'slime3':
+            m.setJiggle?.(t * 6 + e.wob);
+            break;
+          case 'mimic':
+            m.setChomp?.(0.25 + 0.25 * Math.sin(t * 7 + e.wob) + 0.3 * e.angry / 3);
+            break;
+          case 'big':       // heavy footsteps
+            e.stepT -= dt;
+            if (e.stepT <= 0) { e.stepT = 0.9 / Math.max(0.3, sp / e.speed); say(e.x, 'playBigStep'); hooks.onStep?.(e); }
+            break;
+          case 'king':      // raises the scepter and summons bonelings
+            e.summonT -= dt;
+            if (e.summonT < 1) { e.summon = Math.min(1, 1 - e.summonT); m.setSummon?.(e.summon); sp *= 0.2; }
+            if (e.summonT <= 0) {
+              e.summonT = 6.5; e.summon = 0; m.setSummon?.(0);
+              say(e.x, 'playSummon');
+              hooks.onSummon?.(e);
+            }
+            break;
+        }
+        // the magnet power-up drags everything toward the foot
+        if (magnet && !e.T.boss) {
+          e.x += (magnet.x - e.x) * Math.min(1, dt * 1.4);
+          e.z += (magnet.z - e.z) * Math.min(1, dt * 1.0) - dz / len * sp * dt;
+        }
+        const xl = e.loot ? W / 2 + 1 : W / 2 - 0.4;
+        e.x = clamp(e.x + dx / len * sp * dt, -xl, xl);
+        e.z = clamp(e.z + dz / len * sp * dt, -D2, D2);
+        if (e.lootM) { e.lootM.rotation.y += dt * 5; e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28 + 0.06 * Math.sin(t * 9 + e.wob); }
+        const want = Math.atan2(dx, dz);
+        let diff = want - m.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        m.root.rotation.y += diff * Math.min(1, dt * 6);
+        if (e.type !== 'hopper' && !e.T.flies) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }
+        e.phase += dt * sp * 9;
+        if (e.type !== 'hopper' && !(e.type === 'mole' && e.under) && !(e.type === 'pumpkin' && e.roll > 0.5)) m.setWalk(e.phase, 1);
+        m.setPanic(Math.max(0, Math.min(1, e.panic * 2)));
+        m.setAngry(Math.min(1, e.angry * 0.4 + (isNight() ? 0.6 : 0)));
+        // walked into a sinkhole
+        if (e.mode === 'walk' && !e.T.flies && !e.T.boss && e.y < 0.3) {
+          for (const h of hs) if (Math.hypot(e.x - h.x, e.z - h.z) < h.r) { e.mode = 'fall'; e.mt = 0; e.hx = h.x; e.hz = h.z; hooks.onFall?.(e); break; }
+          if (e.mode === 'fall') continue;
+        }
+        if (e.fenceCD > 0) e.fenceCD -= dt;
+        if (e.mode === 'walk' && !e.loot) {
+          const hd = Math.hypot(e.x - H.x, e.z - H.z);
+          // the garden fence bounces thieves away from the hoard
+          if (hd < H.r + 1.2 && e.fenceCD <= 0 && !e.T.golden && hooks.onReachLine?.(e)) {
+            const ux = (e.x - H.x) / (hd || 1), uz = (e.z - H.z) / (hd || 1);
+            e.x += ux * 1.1; e.z += uz * 1.1; if (!e.T.flies) e.vy = 5; e.panic = 1.2; e.side = Math.sign(ux) || 1; e.flash = 0.6; e.fenceCD = 2;
+          } else if (hd < H.r + Math.min(0.45, e.T.size) + 0.05) {
+            if (e.type === 'beetle') { e.mode = 'crossing'; hooks.onCross(e, at(e, 1)); explode(e, st); continue; }
+            grab(e);
+          }
+        }
+        if (!world.onField(e.x, e.z)) {
+          if (e.loot) { hooks.onEscape?.(e, at(e, 1), e.loot); say(e.x, 'playLootLost'); }
+          e.mode = 'crossed'; e.mt = 0; e.vy = 3.5;
+        }
+      } else if (e.mode === 'down') {
+        // skeleton heap: collapses fast, twitches, then pulls itself back together
+        const k = e.mt < 0.15 ? e.mt / 0.15 : e.mt < DOWN_TIME ? 1 : Math.max(0, 1 - (e.mt - DOWN_TIME) / 0.35);
+        m.setCollapsed(k);
+        if (e.mt > DOWN_TIME - 1 && e.mt < DOWN_TIME) {
+          m.setFlail(e.mt);
+          if (((e.mt * 3) | 0) !== (((e.mt - dt) * 3) | 0)) sfx.playRattle?.();
+        }
+        if (e.mt >= DOWN_TIME && e.mt - dt < DOWN_TIME) sfx.playReassemble?.();
+        if (e.mt > DOWN_TIME + 0.35) { e.mode = 'walk'; e.mt = 0; e.angry++; m.setCollapsed(0); m.setFlail(null); }
+      } else if (e.mode === 'stun') {
+        // mole knocked out on its back, then it digs back in
+        m.setCollapsed(Math.min(1, e.mt / 0.2) * (e.mt < STUN_TIME ? 1 : Math.max(0, 1 - (e.mt - STUN_TIME) / 0.3)));
+        m.setFlail(e.mt);
+        if (e.mt > STUN_TIME + 0.3) { e.mode = 'walk'; e.mt = 0; e.angry++; m.setCollapsed(0); m.setFlail(null); e.under = true; e.ut = 0; sfx.playDig?.(); }
+      } else if (e.mode === 'dead') {
+        // mimic flops open, spilling its coins, then poof
+        m.setCollapsed(Math.min(1, e.mt / 0.3));
+        m.setFlail?.(e.mt);
+        if (e.mt > 0.8) { kill(e, 'mimic'); continue; }
+      } else if (e.mode === 'squash') {
+        // squashed flat like a pancake, then pops into two smaller ones
+        const k = Math.min(1, e.mt / 0.08);
+        if (m.setSquash) m.setSquash(k); else m.root.scale.set(1 + 0.4 * k, 1 - 0.75 * k, 1 + 0.4 * k);
+        if (e.mt > 0.3) {
+          if (e.type === 'shroom') sfx.playSplit?.(); else say(e.x, 'playSlimeSplit');
+          fx.splat(at(e, 0.2), 1, e.type === 'shroom' ? undefined : 0xff5fb8);
+          for (const s of [-1, 1]) {
+            const c = make(e.T.split, clamp(e.x + s * 0.45, -6.6, 6.6), e.z - 0.1, 1, 'walk');
+            c.vy = 5; c.y = 0.1; c.panic = 0.5; c.side = s; c.speed = Math.max(c.speed, e.speed * 1.3);
+          }
+          kill(e, 'split');
+          continue;
+        }
+      } else if (e.mode === 'bigdown') {
+        // Big Bones crashes into a heap, then two bonelings burst out of it
+        m.setCollapsed(Math.min(1, e.mt / 0.35));
+        m.setFlail(e.mt);
+        if (e.mt > 0.6) {
+          for (const s of [-1, 1]) { const c = spawnAt('boneling', e.x + s * 0.4, e.z, 1, 'walk'); c.vy = 6; c.panic = 0.7; c.side = s; }
+          hooks.onSplitBig?.(e);
+          kill(e, 'big');
+          continue;
+        }
+      } else if (e.mode === 'fall') {
+        // tumbling down a sinkhole
+        const k = Math.min(1, e.mt / 0.7);
+        e.x += (e.hx - e.x) * Math.min(1, dt * 8); e.z += (e.hz - e.z) * Math.min(1, dt * 8);
+        e.y = -2.2 * k * k;
+        m.root.rotation.y += dt * 14;
+        m.root.scale.setScalar(1 - 0.6 * k);
+        m.setPanic(1);
+        if (e.mt > 0.75) { kill(e, 'fall'); continue; }
+      } else if (e.mode === 'bossdown') {
+        // the boss topples into a huge heap, then bursts
+        m.setCollapsed(Math.min(1, e.mt / 0.5));
+        m.setFlail(e.mt);
+        if (e.mt > 1.0) { kill(e, 'boss'); continue; }
+      } else if (e.mode === 'crossed') {
+        // jumped off the edge of the table (with the loot, the rascal)
+        e.vy -= 18 * dt; e.y += e.vy * dt; e.x += (Math.sign(e.x) || 1) * 1.4 * dt;
+        m.root.rotation.x += dt * 2.5;
+        if (e.y < -14) { remove(e); continue; }
+      }
+      m.root.position.set(e.x, e.y, e.z);
+    }
+  }
+
+  return {
+    spawn, spawnAt, stomp, update, pushBack, area, list, freeze,
+    strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },
+    get alive() { return list.filter(alive).length; },
+    // who is closest to stealing (thieves already carrying loot first)
+    threats() { return list.filter(e => e.mode === 'walk' && !e.T.still).sort((a, b) => (a.hd - (a.loot ? 9 : 0)) - (b.hd - (b.loot ? 9 : 0))); },
+
+    get boss() { return list.find(e => e.T.boss && alive(e)) || null; },
+    clear() { for (const e of [...list]) remove(e); },
+    // the run is over: every enemy crumbles into a little puff of bones, one after another
+    crumbleAll() {
+      const all = [...list];
+      all.forEach((e, i) => {
+        e.mode = 'gone'; e.loot = 0;
+        setTimeout(() => {
+          if (!list.includes(e)) return;
+          const p = at(e, 0.4);
+          fx.bones(p, e.T.heavy || e.T.boss ? 10 : 5, true); fx.puff(p, 5);
+          if (i % 3 === 0) pan(e.x, () => sfx.playPoof?.());
+          remove(e);
+        }, 120 + i * 70);
+      });
+    },
+
+    nearest(x, z) {
+      let best = null, bd = 1e9;
+      for (const e of list) { if (!['walk', 'down', 'stun'].includes(e.mode)) continue; const d = Math.hypot(e.x - x, e.z - z) + e.hd * 0.3 - (e.loot ? 2 : 0); if (d < bd) { bd = d; best = e; } }
+      return best;
+    },
+  };
+}

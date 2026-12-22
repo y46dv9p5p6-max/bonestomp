@@ -1,0 +1,136 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enemy preview 3: turtle, spikeback, grumpshroom</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 12px system-ui,sans-serif;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#info{position:absolute;left:8px;top:6px;font:600 13px system-ui,sans-serif;color:#234}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// Views: #  (walk lineup, game-like camera)  #close  #far  #spikes  #squash  #collapsed  #flash  #rise  #hide
+// Add "-close" / "-close2" to any view (e.g. #spikes-close) for a closer camera on the first / last 3.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Turtle from '../src/models/turtle.js';
+import * as Spiky from '../src/models/spiky.js';
+import * as Shroom from '../src/models/shroom.js';
+
+let hash = location.hash.slice(1);
+const page2 = hash.endsWith('close2'); hash = hash.replace(/2$/, '');
+const close = hash.endsWith('close'); hash = hash.replace(/-?close$/, '');
+const far = hash.endsWith('far'); hash = hash.replace(/-?far$/, '');
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfe6ff);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff3df, 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 6;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x6aa040, 0.4));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: 0x8ed14f, roughness: 0.75 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+// game-like camera: fov 30, looking down from the front at ~46 degrees
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+const dist = far ? 24 : close ? 6.2 : 11.5;
+const target = new THREE.Vector3(0, close ? 0.45 : 0.35, 0);
+camera.position.copy(target).add(new THREE.Vector3(0, 0.72, 0.69).normalize().multiplyScalar(dist));
+camera.lookAt(target);
+
+const items = [];
+const add = (mod, label, setup, opts) => {
+  const e = mod.build(opts);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el });
+};
+const views = {
+  '': () => {
+    add(Turtle, 'turtle walk', (e, t) => e.setWalk(t * 6, 1));
+    add(Spiky, 'spiky walk (spikes out)', (e, t) => { e.setWalk(t * 7, 1); e.setSpikes(1); });
+    add(Spiky, 'spiky (spikes in)', (e, t) => { e.setWalk(t * 7, 1); e.setSpikes(0); });
+    add(Shroom, 'shroom walk', (e, t) => e.setWalk(t * 6, 1));
+    add(Shroom, 'mini shroom', (e, t) => e.setWalk(t * 8, 1), { mini: true });
+    add(Shroom, 'shroom angry', (e, t) => { e.setWalk(t * 6, 0.5); e.setAngry(1); });
+  },
+  spikes: () => {
+    for (const k of [0, 0.35, 0.7, 0.85, 1]) add(Spiky, 'spikes ' + k, e => e.setSpikes(k));
+    add(Spiky, 'cycling + angry', (e, t) => { e.setSpikes(0.5 + 0.5 * Math.sin(t * 3)); e.setAngry(1); });
+  },
+  squash: () => {
+    for (const k of [0, 0.5, 1]) add(Shroom, 'squash ' + k, e => e.setSquash(k));
+    add(Shroom, 'mini squash 1', e => e.setSquash(1), { mini: true });
+    add(Shroom, 'shroom hide', e => e.setHide(1));
+    add(Shroom, 'mini panic', (e, t) => { e.setWalk(t * 10, 1); e.setPanic(1); }, { mini: true });
+  },
+  collapsed: () => {
+    add(Turtle, 'turtle flipped', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(Spiky, 'spiky flipped', (e, t) => { e.setSpikes(0); e.setCollapsed(1); e.setFlail(t); });
+    add(Spiky, 'spiky flip 0.5', (e, t) => { e.setSpikes(1); e.setCollapsed(0.5); });
+    add(Shroom, 'shroom dazed', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(Shroom, 'mini dazed', (e, t) => { e.setCollapsed(1); }, { mini: true });
+    add(Spiky, 'spiky curled', (e, t) => { e.setHide(1); e.setSpikes(1); });
+  },
+  flash: () => {
+    add(Turtle, 'turtle flash', (e, t) => { e.setWalk(t * 6, 1); e.setFlash(1); });
+    add(Turtle, 'turtle (no flash)', (e, t) => { e.setWalk(t * 6, 1); e.setAngry(1); });
+    add(Spiky, 'spiky flash 0.6', (e, t) => e.setFlash(0.6));
+    add(Spiky, 'spiky (no flash)', (e, t) => e.setAngry(1));
+    add(Shroom, 'shroom flash', (e, t) => e.setFlash(1));
+    add(Shroom, 'shroom pulse', (e, t) => { e.setFlash(Math.max(0, Math.sin(t * 6))); e.setAngry(1); });
+  },
+  rise: () => {
+    add(Turtle, 'turtle rise', (e, t) => e.setRise(1));
+    add(Spiky, 'spiky rise', (e, t) => e.setRise(1));
+    add(Shroom, 'shroom rise', (e, t) => e.setRise(1));
+    add(Shroom, 'mini rise', (e, t) => e.setRise(1), { mini: true });
+    add(Spiky, 'spiky panic', (e, t) => { e.setWalk(t * 10, 1); e.setPanic(1); });
+    add(Shroom, 'shroom panic', (e, t) => { e.setWalk(t * 10, 1); e.setPanic(1); });
+  },
+  hide: () => {
+    add(Turtle, 'turtle hide', e => e.setHide(1));
+    add(Spiky, 'spiky hide 0.5', e => e.setHide(0.5));
+    add(Spiky, 'spiky hide 1', e => { e.setHide(1); e.setSpikes(0); });
+    add(Shroom, 'shroom hide 0.5', e => e.setHide(0.5));
+    add(Shroom, 'shroom hide 1', e => e.setHide(1));
+    add(Shroom, 'mini hide', e => e.setHide(1), { mini: true });
+  },
+};
+(views[hash] || views[''])();
+if (close) items.splice(page2 ? 0 : 3, 3).forEach(it => { it.el.remove(); it.e.root.removeFromParent(); });
+const gap = close ? 1.4 : 1.45;
+items.forEach((it, i) => { it.x = (i - (items.length - 1) / 2) * gap; it.e.root.position.x = it.x; });
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime + 0.6;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, 0, 0.75).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const stat = mod => { let n = 0, tri = 0; const e = mod.build(); e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); e.dispose(); return `${n} meshes / ${Math.round(tri)} tris`; };
+document.getElementById('info').textContent = `turtle ${stat(Turtle)} · spiky ${stat(Spiky)} · shroom ${stat(Shroom)}`;
+</script></body></html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Skeleton family preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 12px system-ui,sans-serif;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#info{position:absolute;left:8px;top:6px;font:600 12px system-ui,sans-serif;color:#234;white-space:pre}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas><div id="info"></div>
+<script type="module">
+// Skeleton family (src/models/skeleton.js, build({ variant })).
+// Views: #  (lineup, walking)  #game (game camera ~33 away, a crowd)  #collapsed  #flash  #armor0
+// (knight without armor + flying pieces)  #cast (mage casting)  #angry  #panic  #rise  #gold
+// Suffixes: -close (closer camera), -low (low front camera), -back (seen from behind), -side (profile), -zoom (narrow fov, e.g. #game-zoom)
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Sk from '../src/models/skeleton.js';
+
+let hash = location.hash.slice(1);
+const close = /-?close/.test(hash); hash = hash.replace(/-?close/, '');
+const low = /-?low/.test(hash); hash = hash.replace(/-?low/, '');
+const back = /-?back/.test(hash); hash = hash.replace(/-?back/, '');
+const side = /-?side/.test(hash); hash = hash.replace(/-?side/, '');
+const zoom = /-?zoom/.test(hash); hash = hash.replace(/-?zoom/, '');
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbfe6ff);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight(0xfff3df, 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 6;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xe8f4ff, 0x6aa040, 0.4));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: hash === 'game' ? 0x6fae3e : 0x8ed14f, roughness: 0.75 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const camera = new THREE.PerspectiveCamera(zoom ? 13 : 30, innerWidth / innerHeight, 0.1, 100);
+const game = hash === 'game';
+const dist = game ? 33 : close ? 6.5 : (hash === 'collapsed' || hash === 'flash') ? 10.5 : 9;
+const target = new THREE.Vector3(0, game ? 0.35 : close ? 0.75 : 0.7, 0);
+const dir = game ? new THREE.Vector3(0, 1, 1) : low ? new THREE.Vector3(0, 0.25, 1) : new THREE.Vector3(0, 0.55, 0.83);
+if (back) dir.z *= -1;
+camera.position.copy(target).add(dir.normalize().multiplyScalar(dist));
+camera.lookAt(target);
+
+const GOLD = new THREE.MeshPhysicalMaterial({ color: 0xffcc33, metalness: 0.85, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x6a4300, emissiveIntensity: 0.35 });
+const gild = root => root.traverse(o => { if (o.isMesh && !/eye|pupil|socket/i.test(o.name)) o.material = GOLD; });
+
+const items = [];
+const add = (variant, label, setup, x, z = 0) => {
+  const e = Sk.build(variant ? { variant } : undefined);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  const it = { e, setup, el, x, z, auto: x === undefined };
+  items.push(it); return it;
+};
+const V = ['normal', 'knight', 'big', 'boneling', 'mage'];
+const walk = sp => (e, t) => e.setWalk(t * sp, 1);
+const views = {
+  '': () => {
+    add('normal', 'skeleton', walk(6));
+    add('knight', 'bone knight', walk(6));
+    add('big', 'big bones', walk(4));
+    add('boneling', 'boneling', walk(9));
+    add('mage', 'skull mage', walk(5));
+  },
+  game: () => {
+    const rows = [['normal', 'knight', 'big', 'mage', 'normal'], ['boneling', 'boneling', 'boneling', 'boneling', 'boneling', 'boneling', 'boneling']];
+    rows[0].forEach((v, i) => add(v, v, walk(v === 'big' ? 4 : 6), (i - 2) * 2.2, -1.2));
+    rows[1].forEach((v, i) => add(v, i ? '' : 'bonelings', walk(9), (i - 3) * 0.75 + (i % 2) * 0.1, 1.2 + (i % 2) * 0.5));
+    const g = add('normal', 'golden', walk(8), 6.2, 0.4); gild(g.e.root);
+    add('knight', 'knight unarmored', (e, t) => { e.setArmor(0); e.setWalk(t * 6, 1); }, -6.2, 0.4);
+    add('mage', 'casting', (e, t) => e.setCast(1), -5.2, 2.6);
+    add('big', 'heap', (e, t) => e.setCollapsed(1), 5.2, 2.6);
+  },
+  collapsed: () => {
+    for (const v of V) add(v, v + ' heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add('knight', 'knight heap armor0', (e, t) => { e.setArmor(0); e.setCollapsed(1); });
+    add('normal', 'collapse 0.5', (e, t) => e.setCollapsed(0.5));
+  },
+  flash: () => {
+    for (const v of V) add(v, v + ' flash', (e, t) => { e.setWalk(t * 6, 1); e.setFlash(1); });
+    add('normal', 'no flash', walk(6));
+    const g = add('normal', 'gold flash 0.5', (e, t) => { e.setFlash(0.5); }); gild(g.e.root);
+  },
+  armor0: () => {
+    add('knight', 'armor 1', walk(6));
+    add('knight', 'armor 0', walk(6)).e.setArmor(0);
+    add('knight', 'armor 0 angry', (e, t) => { e.setArmor(0); e.setWalk(t * 6, 1); e.setAngry(1); });
+    const it = add('knight', 'pieces', () => {});
+    it.e.setArmor(0);
+    const h = it.e.makePiece('helmet'), s = it.e.makePiece('shield');
+    scene.add(h, s);
+    h.position.set(1.2, 0.9, 0.3); h.rotation.set(0.6, 0.4, 0.5);
+    s.position.set(1.9, 0.7, 0.0); s.rotation.set(-0.3, 0.6, 0.3);
+  },
+  cast: () => {
+    for (const k of [0, 0.35, 0.7, 1]) add('mage', 'cast ' + k, e => e.setCast(k));
+    add('mage', 'cast cycle', (e, t) => e.setCast(0.5 + 0.5 * Math.sin(t * 2)));
+    add('mage', 'angry walk', (e, t) => { e.setWalk(t * 5, 1); e.setAngry(1); });
+  },
+  angry: () => { for (const v of V) add(v, v + ' angry', (e, t) => { e.setWalk(t * 6, 0.5); e.setAngry(1); }); },
+  panic: () => { for (const v of V) add(v, v + ' panic', (e, t) => { e.setWalk(t * 11, 1); e.setPanic(1); }); },
+  rise: () => { for (const v of V) add(v, v + ' rise', (e, t) => e.setRise(1)); },
+  gold: () => { for (const v of V) { const it = add(v, v + ' gilded', walk(6)); gild(it.e.root); } },
+};
+(views[hash] || views[''])();
+const autos = items.filter(i => i.auto);
+const width = { normal: 0.85, knight: 0.95, big: 1.7, boneling: 0.5, mage: 0.95 };
+const gap = close ? 0.25 : 0.35;
+let tot = autos.reduce((s, it) => s + width[it.e.variant] + gap, -gap), cx = -tot / 2;
+if (hash === 'collapsed') for (const k in width) width[k] = Math.max(0.8, width[k] * 1.1);
+tot = autos.reduce((s, it) => s + width[it.e.variant] + gap, -gap); cx = -tot / 2;
+autos.forEach(it => { const w = width[it.e.variant]; it.x = cx + w / 2; cx += w + gap; });
+items.forEach(it => it.e.root.position.set(it.x, 0, it.z));
+
+if (side) items.forEach(it => it.e.root.rotation.y = Math.PI / 2);
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime + 0.6;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, 0, it.z + (game ? 0.5 : 0.75)).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    it.el.style.display = it.el.textContent ? '' : 'none';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const stat = vr => {
+  const e = Sk.build({ variant: vr }); let n = 0, tri = 0, vis = 0;
+  e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; let on = true; for (let p = o; p; p = p.parent) if (!p.visible) on = false; if (on) { vis++; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } } });
+  e.dispose(); return `${vr}: h ${e.height}, ${vis} visible meshes (${n} total), ${Math.round(tri)} tris`;
+};
+document.getElementById('info').textContent = V.map(stat).join('\n');
+</script></body></html>

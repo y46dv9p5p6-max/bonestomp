@@ -1,0 +1,145 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enemy preview 4: ghost, bat</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 11px system-ui,sans-serif;color:#fff;background:#0007;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#st{position:absolute;left:8px;top:6px;font:600 12px system-ui,sans-serif;color:#234}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas><div id="st"></div>
+<script type="module">
+// Views: (none) close-up | #game (game camera distance 33) | #collapsed | #flash | #poses | #night
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Ghost from '../src/models/ghost.js';
+import * as Bat from '../src/models/bat.js';
+
+const hash = location.hash.slice(1);
+const night = hash === 'night';
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(night ? 0x2a2c66 : 0xbfe6ff);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = night ? 0.12 : 0.45;
+
+const sun = new THREE.DirectionalLight(night ? 0x7d86ff : 0xfff4e0, night ? 0.8 : 2.1);
+sun.position.set(-4, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 4;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 7, bottom: -7, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(night ? new THREE.HemisphereLight(0x6a5fc8, 0x272a63, 0.9) : new THREE.HemisphereLight(0xe8f4ff, 0x6a9a3a, 0.3));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 30),
+  new THREE.MeshPhysicalMaterial({ color: night ? 0x3d6a35 : 0x8ed14f, roughness: 0.75 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+// a tombstone for scale
+const stone = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.5, 4, 12), new THREE.MeshStandardMaterial({ color: 0xb9b3d6, roughness: 0.7 }));
+stone.scale.set(1, 1, 0.4); stone.position.set(-3.6, 0.55, -1.2); stone.castShadow = true; scene.add(stone);
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
+const D = hash === 'game' ? 33 : 11;
+
+const items = [];
+const add = (mod, x, z, label, setup, y = 0) => {
+  const e = mod.build();
+  e.root.position.set(x, y, z);
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el, x, z, y });
+};
+const TAU = Math.PI * 2;
+const bob = (t, s = 0) => 0.25 + Math.sin(t * 2 + s) * 0.1;
+const row = (n, span, z, list) => list.forEach(([mod, label, fn], i) => add(mod, n > 1 ? -span / 2 + span * i / (n - 1) : 0, z, label, fn));
+let target = [0, 0.6, 0.6];
+const G = Ghost, B = Bat;
+if (hash === 'collapsed') {
+  row(4, 6, 0, [
+    [G, 'ghost collapse 0.3', (e) => { e.setCollapsed(0.3); }],
+    [G, 'ghost puddle', (e, t) => { e.setCollapsed(1); }],
+    [B, 'bat collapse 0.3', (e) => e.setCollapsed(0.3)],
+    [B, 'bat crashed+flail', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+  ]);
+  row(3, 4.5, 2.0, [
+    [G, 'ghost puddle+flail', (e, t) => { e.setCollapsed(1); e.setFlail(t); }],
+    [B, 'bat crashed', (e) => e.setCollapsed(1)],
+    [G, 'ghost rise half-buried', (e) => { e.setRise(1); e.root.position.y = -0.5; }],
+  ]);
+  target = [0, 0.3, 1.0];
+} else if (hash === 'flash') {
+  row(4, 5.4, 0, [
+    [G, 'ghost flash 1', (e) => e.setFlash(1)], [G, 'ghost flash .5', (e) => e.setFlash(0.5)],
+    [B, 'bat flash 1', (e) => e.setFlash(1)], [B, 'bat no flash', (e) => e.setFlash(0)],
+  ].map(([m, l, f]) => [m, l, (e, t) => { f(e); if (m === G) e.root.position.y = bob(t); else e.root.position.y = 1.0; }]));
+  row(2, 3, 2.0, [[G, 'ghost faded + flash .6', (e, t) => { e.setFade(1); e.setFlash(0.6); e.root.position.y = bob(t); }],
+    [G, 'ghost no flash', (e, t) => { e.root.position.y = bob(t); }]]);
+  target = [0, 0.7, 1.0];
+} else if (hash === 'poses') {
+  row(4, 6, 0, [
+    [G, 'ghost rise', (e) => e.setRise(1)],
+    [G, 'ghost panic', (e, t) => { e.setPanic(1); e.setWalk(t * 5, 1); e.root.position.y = bob(t); }],
+    [B, 'bat panic', (e, t) => { e.setPanic(1); e.root.position.y = 1.0; }],
+    [B, 'bat rise', (e, t) => { e.setRise(1); e.root.position.y = 0.2; }],
+  ]);
+  row(4, 6, 2.0, [
+    [G, 'ghost fade .5 (shimmer)', (e, t) => { e.setFade(0.5); e.root.position.y = bob(t); }],
+    [G, 'ghost fade cycling', (e, t) => { e.setFade(0.5 + 0.5 * Math.sin(t * 1.5)); e.root.position.y = bob(t); }],
+    [B, 'bat dive .5', (e) => { e.setDive(0.5); e.root.position.y = 0.8; }],
+    [B, 'bat wings down', (e) => { e.setFlap(-Math.PI / 2); e.root.position.y = 0.9; }],
+  ]);
+  target = [0, 0.7, 1.0];
+} else {
+  row(5, 6.4, 0, [
+    [G, 'ghost solid', (e, t) => { e.setWalk(t * 4, 1); e.root.position.y = bob(t); }],
+    [G, 'ghost faded', (e, t) => { e.setFade(1); e.setWalk(t * 4, 1); e.root.position.y = bob(t, 1); }],
+    [B, 'bat cruise', (e, t) => { e.root.position.y = 0.9; }],
+    [B, 'bat dive', (e, t) => { e.setDive(1); e.root.position.y = 0.45; }],
+    [G, night ? 'ghost night (angry .6)' : 'ghost angry', (e, t) => { e.setAngry(night ? 0.6 : 1); e.root.position.y = bob(t, 2); }],
+  ]);
+  if (night) items.forEach(it => { const f = it.setup; it.setup = (e, t) => { f(e, t); e.setAngry(0.6); }; });
+  if (hash === 'game') {
+    for (let i = 0; i < 6; i++) add(i % 2 ? B : G, -5 + i * 2, -3, '', (e, t) => {
+      if (e.setFade) { e.setFade(i === 2 ? 1 : 0); e.setWalk(t * 4, 1); e.root.position.y = bob(t, i); } else { e.root.position.y = 1.5; } });
+    add(B, -3.5, 2.5, '', (e, t) => { e.setDive(1); e.root.position.y = 0.25; });
+    add(G, 3.5, 2.5, '', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+    add(B, 1.5, 2.8, '', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+  }
+}
+camera.position.set(target[0], target[1] + D * Math.sin(Math.PI / 4), target[2] + D * Math.cos(Math.PI / 4));
+camera.lookAt(...target);
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, -0.1, it.z + 0.8).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    if (!it.el.textContent) it.el.style.display = 'none';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+const stat = (mod, fn) => { const e = mod.build(); const tb = new THREE.Box3();
+  const vis = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  fn?.(e); e.update(0, 0); e.root.updateMatrixWorld(true); const b = new THREE.Box3();
+  e.root.traverse(o => { if (o.isMesh && vis(o)) { o.geometry.computeBoundingBox(); b.union(tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
+  let n = 0, tri = 0; e.root.traverse(o => { if (o.isMesh) { n++; const g = o.geometry; tri += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); e.dispose();
+  return `${n} meshes ${Math.round(tri)} tris h=${e.height} y=${b.min.y.toFixed(2)}..${b.max.y.toFixed(2)} w=${(b.max.x - b.min.x).toFixed(2)} d=${(b.max.z - b.min.z).toFixed(2)}`; };
+const s = `ghost ${stat(Ghost)} · bat ${stat(Bat, e => e.setFlap(0))} · bat wings-down ${stat(Bat, e => e.setFlap(-Math.PI / 2))}`;
+console.log(s); document.getElementById('st').textContent = s;
+</script></body></html>

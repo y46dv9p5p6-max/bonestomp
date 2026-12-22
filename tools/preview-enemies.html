@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enemy preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#9db7c9}canvas{display:block}
+.lb{position:absolute;transform:translate(-50%,0);font:600 12px system-ui,sans-serif;color:#fff;background:#0008;padding:2px 6px;border-radius:4px;white-space:nowrap;pointer-events:none}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Skeleton from '../src/models/skeleton.js';
+import * as Turtle from '../src/models/turtle.js';
+
+const hash = location.hash.slice(1);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9db7c9);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+sun.position.set(-4, 9, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 6, bottom: -6, near: 1, far: 30 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x4a5a2a, 0.35));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ color: 0x5f7f3a, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const camera = new THREE.PerspectiveCamera(hash === "far" ? 30 : 50, innerWidth / innerHeight, 0.1, 100);
+const views = {
+  '': [[0, 6, 7], [0, 0.5, 0]],
+  close: [[0, 2.6, 4.2], [0, 0.55, 0]],
+  far: [[0, 13, 13], [0, 0.4, 0]],           // ~18 units away, like the game camera
+  turtle: [[1.5, 1.9, 2.8], [1.5, 0.4, 0]],
+  skel: [[-3, 1.9, 3.0], [-3, 0.65, 0]],
+  flip: [[3.6, 2.2, 2.6], [3.6, 0.3, 0]],
+  hide: [[3, 3.2, 2.2], [3, 0.3, 0]],
+};
+const [cp, ct] = views[hash] || views[''];   // #close #far #turtle #skel #flip #extra
+camera.position.set(...cp); camera.lookAt(...ct);
+
+const items = [];
+const add = (mod, x, label, setup) => {
+  const e = mod.build();
+  e.root.position.x = x;
+  scene.add(e.root);
+  const el = document.createElement('div'); el.className = 'lb'; el.textContent = label; document.body.appendChild(el);
+  items.push({ e, setup, el, x });
+};
+const xs = [-4.5, -3, -1.5, 0, 1.5, 3, 4.5];
+let i = 0;
+if (hash === 'extra') {
+  // in-between states: #extra
+  add(Skeleton, xs[i++], 'skeleton rise', (e, t) => { e.setRise(1); });
+  add(Skeleton, xs[i++], 'skeleton collapse 0.5', (e, t) => { e.setCollapsed(0.5); });
+  add(Skeleton, xs[i++], 'skeleton idle', (e, t) => { e.setWalk(0, 0); });
+  add(Turtle, xs[i++], 'turtle panic', (e, t) => { e.setWalk(t * 9, 1); e.setPanic(1); });
+  add(Turtle, xs[i++], 'turtle hide 0.5', (e, t) => { e.setHide(0.5); });
+  add(Turtle, xs[i++], 'turtle flip 0.5', (e, t) => { e.setCollapsed(0.5); });
+  add(Turtle, xs[i++], 'turtle flipped (game cam)', (e, t) => { e.setCollapsed(1); e.setFlail(t); e.root.rotation.y = 0.8; });
+} else {
+  add(Skeleton, xs[i++], 'skeleton walk', (e, t) => { e.setWalk(t * 5, 1); });
+  add(Skeleton, xs[i++], 'skeleton panic+angry', (e, t) => { e.setWalk(t * 9, 1); e.setPanic(1); e.setAngry(1); });
+  add(Skeleton, xs[i++], 'skeleton heap', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+  add(Turtle, xs[i++], 'turtle walk', (e, t) => { e.setWalk(t * 6, 1); });
+  add(Turtle, xs[i++], 'turtle angry=1', (e, t) => { e.setWalk(t * 6, 0.4); e.setAngry(1); });
+  add(Turtle, xs[i++], 'turtle hidden', (e, t) => { e.setHide(1); });
+  add(Turtle, xs[i++], 'turtle flipped', (e, t) => { e.setCollapsed(1); e.setFlail(t); });
+}
+
+const v = new THREE.Vector3();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+  for (const it of items) {
+    it.setup(it.e, t);
+    it.e.update(dt, t);
+    v.set(it.x, -0.15, 0.8).project(camera);
+    it.el.style.left = ((v.x + 1) / 2 * innerWidth) + 'px';
+    it.el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+let meshes = 0; items[0].e.root.traverse(o => o.isMesh && meshes++);
+let tm = 0; items[3].e.root.traverse(o => o.isMesh && tm++);
+console.log('meshes skeleton', meshes, 'turtle', tm);
+</script></body></html>

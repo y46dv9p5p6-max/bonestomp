@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Foot preview (v2)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #a9d3ee; font: 13px sans-serif; }
+  #lbl { position: fixed; left: 8px; top: 6px; color: #123; background: #fff9; padding: 3px 6px; border-radius: 4px; }
+  .lb { position: absolute; transform: translate(-50%, 0); font: 600 12px system-ui, sans-serif; color: #fff; background: #0008; padding: 2px 6px; border-radius: 4px; white-space: nowrap; pointer-events: none; }
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="lbl"></div>
+<script type="module">
+// Views (hash):  (empty) all 7 gears in a row   #close  close-up of the bare foot   #game  the real game camera
+//   #back  the row from behind   #fx  fatigue / stub / squash states   #lie  lying on its side
+//   #solo=<gear>  one gear close   options: &f=0.8 (fatigue) &stub &sq=1 (squash) &yaw=2.45 &nobump &orbit
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createFoot, GEAR } from '../src/models/foot.js';
+
+const hash = location.hash.slice(1);
+const view = hash.split('&')[0].split('=')[0] || 'row';
+const opt = k => { const m = hash.match(new RegExp('[&#]?' + k + '(?:=([-\\w.]+))?(?:&|$)')); return m ? (m[1] ?? true) : null; };
+document.getElementById('lbl').textContent = 'foot v2 · view: ' + view + ' · views: #close #game #back #fx #lie #tickle #solo=gear (&f= &stub &sq= &yaw= &nobump)';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.NeutralToneMapping;      // same light rig as src/world.js (day)
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#a9d3ee');
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+const sun = new THREE.DirectionalLight('#fff0d6', 3.1);
+sun.position.set(-6, 15, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 10, bottom: -10, near: 2, far: 45 });
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4;
+scene.add(sun, sun.target, new THREE.HemisphereLight('#e6f6ff', '#9fd86a', 0.85));
+const fill = new THREE.DirectionalLight(0xbcd6ff, 0.6); fill.position.set(10, 6, 6);
+const rim = new THREE.DirectionalLight(0xfff1c8, 0.7); rim.position.set(2, 7, -12);
+scene.add(fill, rim);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(view === 'game' ? 16 : 80, view === 'game' ? 12 : 60), new THREE.MeshStandardMaterial({ color: '#6aae44', roughness: 0.75 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 200);
+const target = new THREE.Vector3();
+const YAW = +(opt('yaw') ?? 2.45);
+const feet = [];
+async function add(g, x, z, o = {}) {
+  const foot = await createFoot(opt('nobump') ? { bump: 0 } : {});
+  foot.root.rotation.order = 'YXZ';
+  foot.root.rotation.set(o.tilt || 0, o.yaw ?? YAW, o.lie || 0);
+  foot.root.position.set(x, o.y ?? 0.0, z);
+  foot.root.scale.setScalar(o.s || 1);
+  foot.setGear(g); foot.setFatigue(o.f || 0);
+  foot.stubbing = !!o.stub; foot.sq = o.sq; foot.label = o.label; foot.tk = o.tk; foot.bp = o.bp;
+  scene.add(foot.root); feet.push(foot);
+  return foot;
+}
+
+if (view === 'row' || view === 'back') {
+  for (let i = 0; i < GEAR.length; i++) await add(GEAR[i], (i - 3) * 1.55, 0, { label: GEAR[i], yaw: view === 'back' ? YAW + Math.PI : YAW });
+  camera.position.set(0, 8.2, 15.5); target.set(0, 0.3, 0);
+} else if (view === 'close') {
+  await add('bare', 0, 0, { f: +(opt('f') || 0) });
+  camera.position.set(1.0, 2.2, 2.6); target.set(-0.05, 0.38, -0.05);
+} else if (view === 'solo') {
+  await add(opt('solo'), 0, 0, { f: +(opt('f') || 0), stub: !!opt('stub'), sq: opt('sq') ? +opt('sq') : undefined });
+  camera.position.set(1.2, 2.5, 3.1); target.set(0, 0.45, 0);
+} else if (view === 'fx') {
+  const L = [['bare', { f: 0.9, label: 'tired 0.9' }], ['bare', { stub: true, label: 'stub' }], ['bare', { sq: 1, label: 'squash' }], ['sneaker', { f: 0.9, label: 'tired shoe' }], ['gold', { stub: true, label: 'gold stub' }]];
+  for (let i = 0; i < L.length; i++) await add(L[i][0], (i - 2) * 1.7, 0, { ...L[i][1], y: 0.25 });
+  camera.position.set(0, 4.6, 9.6); target.set(0, 0.6, 0);
+} else if (view === 'tickle') {
+  await add('bare', -1.7, 0, { label: 'tickle(1)', tk: 1 });
+  await add('bare', 0, 0, { label: 'boop() every 1.3 s', bp: 1 });
+  await add('sneaker', 1.7, 0, { label: 'sneaker tickle + boop', tk: 1, bp: 1 });
+  camera.position.set(0, 4.6, 7.6); target.set(0, 0.45, 0);
+} else if (view === 'lie') {
+  await add('bare', -1.2, 0, { y: 0.42, lie: 1.45, tilt: -0.1, label: 'lying' });
+  await add('boot', 1.2, 0, { y: 0.42, lie: 1.45, tilt: -0.1, label: 'lying boot' });
+  camera.position.set(0, 5, 8); target.set(0, 0.5, 0);
+} else if (view === 'game') {
+  // the game's camera: fov 30, distance 33, ~45 degrees down (copied from preview-enemies5 #game)
+  target.set(0, 0.35, 0);
+  camera.position.copy(target).add(new THREE.Vector3(0, 1, 1).normalize().multiplyScalar(33));
+  const sc = 0.95;
+  await add('bare', 0, 0.5, { y: 2.5, s: sc, label: 'bare (hover 2.5)' });
+  await add('sneaker', -5, -3.5, { y: 2.5, s: sc, label: 'sneaker (back)' });
+  await add('gold', 5, 3, { y: 0.02, s: sc, tilt: 0, label: 'gold (down)' });
+  await add('boot', -5, 3.5, { y: 1.2, s: sc, tilt: -0.3, label: 'boot (tilted)' });
+  await add('steel', 5, -3.5, { y: 2.5, s: sc * 1.3, label: 'steel x1.3' });
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(16, 0.05, 0.05), new THREE.MeshBasicMaterial({ color: '#fff' }));
+  edge.position.set(0, 0.03, 3.6); scene.add(edge);
+}
+camera.lookAt(target);
+if (opt('orbit')) { const c = new OrbitControls(camera, renderer.domElement); c.target.copy(target); c.update(); }
+
+const labels = feet.filter(f => f.label).map(f => { const el = document.createElement('div'); el.className = 'lb'; el.textContent = f.label; document.body.appendChild(el); return [f, el]; });
+window.feet = feet;
+let last = performance.now() / 1000, sq = 0;
+const v = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - last); last = now;
+  for (const f of feet) {
+    if (f.stubbing && (f._s === undefined || (now % 1.1) < dt)) { f.stub(); f._s = 1; }
+    if (f.sq !== undefined) f.squash(f.sq);
+    if (f.tk) f.tickle(f.tk);
+    if (f.bp && (f._b === undefined || now - f._b > 1.3)) { f.boop(); f._b = now; }
+    if (view === 'game' && f === feet[0]) f.squash(Math.max(0, 1 - (now % 1.5) * 5));
+    f.update(dt, now);
+  }
+  for (const [f, el] of labels) {
+    v.copy(f.root.position); v.y = -0.15; v.project(camera);
+    el.style.left = (v.x * 0.5 + 0.5) * innerWidth + 'px'; el.style.top = (-v.y * 0.5 + 0.5) * innerHeight + 'px';
+  }
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

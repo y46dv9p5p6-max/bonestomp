@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bonestomp</title>
+<meta name="claude:search" content="Bonestomp is a juicy treasure-guarding stomping game on a claymation meadow graveyard with a day and night cycle. Plastic toy skeletons (knights, Big Bones, bonelings, skull mages, bone hounds, a 3-hit golden skeleton and a Skeleton King boss), skull hoppers, ghosts, bats, moles, boom beetles, pumpkins, slimes, grabby hands, mimics and a Bone Brute boss climb out of graves, grab loot from your treasure hoard and run for the edge of the table. A giant cartoon foot follows your pointer and stomps them automatically; stomp a thief and the loot flies back. Pop glossy 3D power-up bubbles, chain combos, survive random events and wave twists. When the foot gets tired, unlock shoes and skills in an upward-growing skill tree.">
+<style>
+:root{--ink:#2d4620;--cream:#fffbef;--cream2:#f1f7dc;--edge:#cfe3a6;--accent:#ffc83d;--green:#6cc644;--bad:#ff5a4a;--shadow:#9cc26a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:linear-gradient(180deg,#8fd6f2 0%,#c8eef8 55%,#f2f9e4 100%);color:var(--ink);font:500 16px/1.45 Fredoka,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+#sky{position:fixed;inset:0;opacity:0;pointer-events:none;background:radial-gradient(1.5px 1.5px at 12% 18%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 34% 9%,#fff 50%,transparent 51%),radial-gradient(2px 2px at 58% 22%,#fffbe0 50%,transparent 51%),radial-gradient(1.5px 1.5px at 77% 12%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 91% 30%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 6% 40%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 46% 35%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 24% 30%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 68% 6%,#fff 50%,transparent 51%),radial-gradient(44px 44px at 84% 14%,#fff8d8 45%,#fff8d800 52%),linear-gradient(180deg,#1b1f4d 0%,#3a3577 55%,#5a4f86 100%)}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 55%,#ff3b2fb0 100%)}
+#hurt.on{animation:hurt .45s ease-out}
+#flash{position:fixed;inset:0;pointer-events:none;opacity:0;background:#fffbe0}
+#flash.on{animation:hurt .22s ease-out}
+.ico svg,.hico svg{width:100%;height:100%;display:block}
+.hico{width:24px;height:24px;flex:none}
+#gfx{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600;padding:6px 14px;min-height:38px;font-size:14px}
+@keyframes hurt{0%{opacity:1}100%{opacity:0}}
+
+/* HUD: chunky clay pills */
+.hud{position:fixed;left:0;right:0;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:12px 16px;pointer-events:none}
+.hud>*{pointer-events:auto}
+.brand{font:700 30px/1 Fredoka,system-ui;color:#fff;text-shadow:0 3px 0 #4f8a2c,0 6px 0 #2d4620,0 10px 18px #0003;letter-spacing:.5px}
+.pill,.energy,#mute{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600}
+.pill{display:flex;align-items:center;gap:6px;padding:5px 14px 5px 8px;font-size:17px}
+.pill svg{width:24px;height:24px}
+.bump{animation:bump .22s}
+@keyframes bump{50%{transform:scale(1.2)}}
+.energy{display:flex;align-items:center;gap:8px;padding:6px 12px;flex:0 1 270px}
+.energy span{font-size:14px}
+.bar{flex:1;height:16px;background:#dfe9c8;border-radius:9px;overflow:hidden;min-width:80px;box-shadow:inset 0 2px 3px #0002}
+.bar i{display:block;height:100%;background:linear-gradient(#b9f27a,#62c13a);border-radius:9px;transition:width .2s}
+.bar.low i{background:linear-gradient(#ffb59a,#ee5338);animation:blink .6s infinite alternate}
+@keyframes blink{to{filter:brightness(1.35)}}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
+#mute{padding:6px 14px;min-height:38px;font-size:14px}
+#gfx{margin-left:auto}
+#banner{position:fixed;left:14px;top:84px;display:flex;align-items:center;gap:12px;max-width:min(400px,calc(100vw - 28px));padding:10px 20px 10px 10px;border-radius:24px;background:linear-gradient(135deg,#ffffff,#e6fbef);border:3px solid #fff;box-shadow:0 6px 0 #3f8f5f55,0 14px 30px #0003;color:#1f4a33;pointer-events:none;opacity:0;transform:translateX(-120%);z-index:4}
+#banner .bt{display:flex;flex-direction:column;font:700 26px/1.05 Fredoka,system-ui;letter-spacing:.2px}
+#banner small{display:block;font:600 14px/1.3 Fredoka,system-ui;margin-top:3px;opacity:.85}
+#banner.boss{background:linear-gradient(135deg,#ff6a4f,#c8261f);color:#fff;box-shadow:0 6px 0 #7a1a12,0 14px 30px #0004}
+#banner.gold{background:linear-gradient(135deg,#ffe46b,#ffb21f);color:#5a3200;box-shadow:0 6px 0 #b0700a,0 14px 30px #0003}
+#banner.night{background:linear-gradient(135deg,#8f7dff,#4a3aa8);color:#fff;box-shadow:0 6px 0 #2b2160,0 14px 30px #0004}
+#banner.bad{background:linear-gradient(135deg,#7fd0ff,#3a7fe0);color:#fff;box-shadow:0 6px 0 #1f4a8a,0 14px 30px #0004}
+#banner.show{animation:ban 2.8s cubic-bezier(.2,.9,.3,1)}
+#banner.show .bico2{animation:bicopop .6s cubic-bezier(.3,1.8,.5,1) .12s both}
+@keyframes ban{0%{opacity:0;transform:translateX(-120%) scale(.9)}9%{opacity:1;transform:translateX(10px) scale(1.04)}15%{transform:translateX(-3px) scale(.99)}20%{transform:translateX(0) scale(1)}86%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(-120%)}}
+@keyframes bicopop{0%{transform:scale(0) rotate(-30deg)}100%{transform:scale(1) rotate(0)}}
+.bico2{flex:none;display:block;width:52px;height:52px;line-height:0;filter:drop-shadow(0 3px 0 #0002)}.bico2 svg{width:52px;height:52px}
+@media (max-width:600px){#banner{top:124px;left:8px;padding:8px 14px 8px 8px}#banner .bt{font-size:20px}#banner small{font-size:12px}.bico2,.bico2 svg{width:40px;height:40px}}
+#boss{position:fixed;left:50%;top:70px;transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-events:none}
+#boss b{font:700 20px/1 Fredoka,system-ui;color:#fff;text-shadow:0 2px 0 #6b1f12,0 4px 10px #0005}
+#boss .bar{height:18px;margin-top:4px;background:#5a1d14aa;box-shadow:0 3px 0 #6b1f12}
+#boss .bar i{background:linear-gradient(#ff9a7a,#e2402a)}
+
+
+#powers{position:fixed;left:14px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:3}
+.pw{display:flex;align-items:center;gap:6px;background:var(--cream);border-radius:18px;padding:4px 10px 4px 5px;box-shadow:0 3px 0 var(--shadow),0 6px 12px #2d462022;font:600 13px/1 Fredoka,system-ui;color:#2d4620;animation:pwin .35s cubic-bezier(.3,1.6,.5,1)}
+.pw i{width:26px;height:26px;display:block;line-height:0}.pw i svg{width:26px;height:26px}
+.pw b{background:#2d4620;color:#fff;border-radius:10px;padding:2px 6px;font-size:12px}
+@keyframes pwin{from{transform:scale(.3);opacity:0}}
+#combo{position:fixed;right:18px;top:50%;transform:translateY(-50%);text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+#combo.on{opacity:1}
+#comboN{display:block;font:700 56px/1 Fredoka,system-ui;color:var(--accent);text-shadow:0 4px 0 #b06a10,0 8px 0 #5a3a08,0 10px 20px #0004}
+#comboT{display:block;font:700 22px/1.1 Fredoka,system-ui;color:#fff;text-shadow:0 3px 0 #2d4620;margin-top:4px;min-height:24px}
+#combo .t{display:block;height:8px;width:100px;margin:6px auto 0;background:#fff8;border-radius:5px;overflow:hidden}
+#combo .t i{display:block;height:100%;width:calc(var(--left,0)*100%);background:var(--accent)}
+
+#floaters{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.fl{position:absolute;transform:translate(-50%,-50%);font:700 24px/1 Fredoka,system-ui;color:var(--accent);text-shadow:0 2px 0 #6a4408,0 4px 10px #0005;animation:rise 1.2s ease-out forwards;white-space:nowrap}
+.fl.bad{color:#ff7262;font-size:20px;text-shadow:0 2px 0 #5a1d14,0 4px 10px #0005}
+.fl.lucky{font-size:30px;color:#fff36b}
+@keyframes rise{0%{opacity:0;margin-top:10px;scale:.6}15%{opacity:1;margin-top:0;scale:1.15}25%{scale:1}100%{opacity:0;margin-top:-70px}}
+.pow{position:absolute;transform:translate(-50%,-50%) rotate(var(--r));font:700 34px/1 Fredoka,system-ui;-webkit-text-stroke:2px #2d2010;paint-order:stroke fill;text-shadow:0 4px 0 #2d2010;animation:pow .85s cubic-bezier(.2,1.6,.4,1) forwards;white-space:nowrap}
+.pow.small{font-size:22px;color:#e8eef5}
+.pow.big{font-size:52px;color:#ffe07a}
+.pow.hurt{font-size:40px;color:#ff6a55}
+@keyframes pow{0%{scale:.2;opacity:0}18%{scale:1.25;opacity:1}30%{scale:1}75%{opacity:1}100%{opacity:0;scale:.9;margin-top:-30px}}
+.coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
+.coinfly svg{width:100%;height:100%}
+#hint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);margin:0;background:var(--cream);box-shadow:0 4px 0 var(--shadow);padding:8px 16px;border-radius:20px;font-weight:600;font-size:15px;white-space:nowrap;transition:opacity .3s;pointer-events:none}
+#hint.off{opacity:0}
+
+/* panels: soft cream clay cards */
+.panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:#2d46204d;overflow:auto}
+#title{place-items:center start;background:linear-gradient(90deg,#1c3a2a66,#1c3a2a00 60%);pointer-events:none;padding-left:max(16px,4vw)}
+#title .card{width:min(460px,100%);pointer-events:auto;padding:20px 22px}
+#title .card p{font-size:15px;margin:0 0 9px}
+#tapfoot{position:fixed;transform:translate(-50%,0);pointer-events:none;font:700 22px/1 Fredoka,system-ui;color:#fff;background:linear-gradient(180deg,#ffcf3a,#ff9b1f);padding:10px 18px;border-radius:999px;border:3px solid #fff;box-shadow:0 5px 0 #b8640f,0 10px 22px #0004;animation:tapb 1s ease-in-out infinite;white-space:nowrap;z-index:5}
+#tapfoot.hot{animation:tapb .35s ease-in-out infinite;background:linear-gradient(180deg,#ff7aa8,#ff4f7f);box-shadow:0 5px 0 #a8264e,0 10px 22px #0004}
+@keyframes tapb{0%,100%{transform:translate(-50%,0) scale(1)}50%{transform:translate(-50%,-8px) scale(1.06)}}
+@media (max-aspect-ratio:11/10){#title{place-items:end center;background:linear-gradient(0deg,#1c3a2a66,#1c3a2a00 60%);padding:12px}#title .card{width:min(560px,100%);padding:14px 16px}#title .card h1{font-size:40px}#title .card p{font-size:13.5px;margin:0 0 6px}}
+
+.panel[hidden]{display:none}
+.card{background:var(--cream);border-radius:28px;padding:24px;width:min(620px,100%);box-shadow:0 8px 0 var(--shadow),0 26px 60px #2d462055;border:4px solid #fff}
+.card h1,.card h2{font:clamp(44px,9vw,64px)/1.02 Fredoka,system-ui;margin:0 0 10px;color:#6cc644;text-shadow:0 4px 0 #2d4620}
+.card h2{font-size:clamp(30px,6vw,42px)}
+.card p{margin:0 0 12px}
+.go{background:var(--accent);color:#3a2808;font:700 24px/1 Fredoka,system-ui;padding:14px 30px;border-radius:18px;box-shadow:0 6px 0 #c58c12;margin-top:6px;min-height:54px;transition:transform .08s}
+.go:hover{transform:translateY(-2px) scale(1.03)}
+.go:disabled{opacity:.5;cursor:wait}
+.go:active{transform:translateY(4px);box-shadow:0 2px 0 #c58c12}
+.note{font-size:14px;opacity:.8;margin-left:10px}
+#tree .card{width:min(1120px,100%)}
+.sum{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 14px;padding:0}
+.sum li{background:var(--cream2);border-radius:12px;padding:7px 12px;font-size:15px;box-shadow:0 3px 0 var(--edge)}
+.sum b{color:#4f9a2c;font-weight:600}
+.treehead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.treehead h3{font:700 26px/1 Fredoka,system-ui;margin:0}
+.wallet{display:flex;align-items:center;gap:6px;font-weight:600;font-size:20px}
+.wallet svg{width:24px;height:24px}
+.legend{font-size:13px;opacity:.8;margin:0 0 8px}
+.treebox{position:relative;height:min(600px,62vh);min-height:420px;border-radius:24px;overflow:auto;overscroll-behavior:contain;cursor:grab;background:#7fd9bd;box-shadow:inset 0 0 0 4px #fff,inset 0 10px 22px #23406033,0 4px 0 var(--shadow);scrollbar-width:thin;scrollbar-color:#ffffffb0 transparent;-webkit-tap-highlight-color:transparent}
+.treebox.drag{cursor:grabbing}
+.treeinner{position:relative;width:1040px;min-width:100%;min-height:100%;overflow:hidden;background:linear-gradient(0deg,#7fd9bd 0,#a6e9d6 64px,#cbf2ee 150px,#bde7fa 30%,#a6d2f8 52%,#a9b8f4 72%,#c2a7ee 88%,#e6b5ea 100%)}
+.tsky{position:absolute;left:0;right:0;top:0;height:60%;pointer-events:none;background:radial-gradient(ellipse 38% 140px at 24% 0,#ffffff70,transparent),radial-gradient(ellipse 30% 120px at 80% 4%,#ffe6fa80,transparent),radial-gradient(1.6px 1.6px at 20px 30px,#fff 60%,transparent 70%),radial-gradient(2.2px 2.2px at 140px 90px,#fffbe0 60%,transparent 70%),radial-gradient(1.4px 1.4px at 90px 150px,#fff 60%,transparent 70%),radial-gradient(2px 2px at 200px 40px,#fff 60%,transparent 70%);background-size:100% 100%,100% 100%,230px 190px,230px 190px,230px 190px,230px 190px;-webkit-mask:linear-gradient(#000 25%,transparent);mask:linear-gradient(#000 25%,transparent);animation:ttwinkle 3.5s ease-in-out infinite alternate}
+@keyframes ttwinkle{to{opacity:.6}}
+.tlayer{position:absolute;left:50%;bottom:0;width:0}
+.links{position:absolute;top:0;overflow:visible;pointer-events:none}
+.links .hill2{fill:#69cdac}
+.links .hill{fill:url(#tgrass);stroke:#bff7de;stroke-width:4}
+.links .tuft{fill:#3fa98b}
+.links .flw{stroke:#fff;stroke-width:2}.links .f1{fill:#ff8fb1}.links .f3{fill:#ffe066}
+.links path.m,.links path.o,.links path.i{fill:none;stroke-linecap:round}
+.lmys .m{stroke:#ffffffc0;stroke-width:3.5;stroke-dasharray:1 9}
+.lopen .o{stroke:#2f6b4a40;stroke-width:9}
+.lopen .i{stroke:color-mix(in srgb,var(--c) 45%,#fff);stroke-width:4.5}
+.lon .o{stroke:#2e6b3f;stroke-width:11}
+.lon .i{stroke:color-mix(in srgb,var(--c) 35%,#6fd36a);stroke-width:6}
+.ltrunk .o{stroke:#6b4226;stroke-width:21}
+.ltrunk .i{stroke:#b9824a;stroke-width:13}
+.links .grow{stroke-dasharray:1;stroke-dashoffset:1;animation:tgrow .5s var(--d) cubic-bezier(.4,0,.2,1) forwards}
+@keyframes tgrow{to{stroke-dashoffset:0}}
+.links .lf{fill:#5cc35a;stroke:#2e6b3f;stroke-width:1.6}
+.links .lf.sprout{transform:scale(0);animation:tleaf .45s var(--d) cubic-bezier(.3,1.8,.5,1) forwards}
+@keyframes tleaf{to{transform:scale(1)}}
+.links .fadein{opacity:0;animation:tfade .5s var(--d) forwards}
+@keyframes tfade{to{opacity:1}}
+.treebox .node{position:absolute;--s:62px;transform:translateX(-50%);margin-top:calc(var(--s) / -2);width:116px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;background:none;text-align:center;color:#2d4620}
+.node .bud{width:var(--s);height:var(--s);border-radius:50%;display:grid;place-items:center;flex:none;font-style:normal;transition:scale .18s cubic-bezier(.3,1.7,.5,1)}
+.node:hover .bud{scale:1.1}
+.node:focus-visible{outline:none}.node:focus-visible .bud{outline:3px solid #2d4620;outline-offset:4px}
+.node .ico{width:60%;height:60%;display:block;line-height:0;font-style:normal;filter:drop-shadow(0 2px 0 #0003)}
+.node .ico svg{width:100%;height:100%}
+.node.own .bud{background:radial-gradient(circle at 33% 27%,#fffa 0,#fff0 36%),radial-gradient(circle at 50% 62%,var(--c),color-mix(in srgb,var(--c) 68%,#2d4620));border:4px solid #fff;box-shadow:0 4px 0 color-mix(in srgb,var(--c) 45%,#1d2e14),0 8px 14px #1d3a4a40}
+.node.root{--s:84px}
+.node.front{--s:74px}
+.node.front .bud{background:radial-gradient(circle at 34% 28%,#fff 0,#fff 42%,color-mix(in srgb,var(--c) 22%,#fff) 100%);border:4px solid var(--c);box-shadow:0 5px 0 color-mix(in srgb,var(--c) 50%,#1d2e14),0 10px 18px #1d3a4a40}
+.node.can .bud{animation:tbob 2.4s ease-in-out infinite,tglow 1.4s ease-in-out infinite}
+@keyframes tbob{50%{translate:0 -4px}}
+@keyframes tglow{50%{box-shadow:0 5px 0 color-mix(in srgb,var(--c) 50%,#1d2e14),0 0 0 7px color-mix(in srgb,var(--c) 45%,transparent),0 0 28px 8px color-mix(in srgb,var(--c) 55%,#fff0)}}
+.node.front.poor .bud{filter:saturate(.5) brightness(.97)}
+.node .nm{font:700 12.5px/1.1 Fredoka,system-ui;background:#fffffff2;border-radius:10px;padding:2px 8px 3px;box-shadow:0 2px 0 #1d3a4a26;max-width:116px}
+.node.own .nm{background:#ffffffc4;font-size:11.5px;padding:1px 7px 2px}
+.node .price{display:flex;align-items:center;gap:3px;font:700 13px/1 Fredoka,system-ui;padding:3px 8px 3px 4px;border-radius:12px;background:#5d6b78;color:#eef2f5;box-shadow:0 2px 0 #0003}
+.node .price svg{width:15px;height:15px}
+.node.can .price{background:linear-gradient(#ffe57a,#ffc83d);color:#5a3a08;box-shadow:0 2px 0 #c58c12}
+.node.own .price{font-size:11.5px;padding:2px 7px 2px 3px}.node.own .price svg{width:13px;height:13px}
+.node.mys{--s:40px;width:44px;cursor:help}
+.node.mys .bud{background:radial-gradient(circle at 35% 30%,#ffffffc0,#ffffff50 60%,#ffffff28);border:2.5px dashed #ffffffe0;color:#fff;font:700 22px/1 Fredoka,system-ui;text-shadow:0 2px 0 #5a6ab0aa;box-shadow:0 0 18px #ffffff70;animation:tfloat 3s var(--bob,0s) ease-in-out infinite}
+@keyframes tfloat{50%{translate:0 -5px}}
+.node.reveal{animation:treveal .6s var(--d) cubic-bezier(.3,1.7,.5,1) both}
+@keyframes treveal{0%{opacity:0;scale:.15}100%{opacity:1;scale:1}}
+.node.pop .bud{animation:tpop .65s cubic-bezier(.3,1.8,.5,1)}
+@keyframes tpop{0%{scale:.5;filter:brightness(2.2)}45%{scale:1.34}70%{scale:.92}100%{scale:1}}
+.node.nope .bud{animation:tnope .35s}
+@keyframes tnope{20%,60%{translate:-6px 0}40%,80%{translate:6px 0}}
+.tfx{position:absolute;left:0;top:0;pointer-events:none}
+.tfx i,.tfx b{position:absolute;pointer-events:none;font-style:normal}
+.tfx .ring{width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:6px solid var(--c);animation:tring .6s ease-out both}
+.tfx .r2{border-color:#fff;animation-delay:.1s}
+@keyframes tring{0%{transform:scale(1);opacity:1}100%{transform:scale(7.5);opacity:0;border-width:1px}}
+.tfx .cf{width:8px;height:13px;margin:-6px 0 0 -4px;background:var(--k);border-radius:2px;box-shadow:0 1px 0 #0002;animation:tcf var(--t) cubic-bezier(.15,.7,.35,1) forwards}
+.tfx .cf.dot{width:9px;height:9px;border-radius:50%}
+@keyframes tcf{0%{transform:translate(0,0) rotate(0) scale(.4);opacity:1}55%{transform:translate(var(--dx),var(--dy)) rotate(calc(var(--r) * .6)) scale(1);opacity:1}100%{transform:translate(calc(var(--dx) * 1.12),calc(var(--dy) + 70px)) rotate(var(--r)) scale(.8);opacity:0}}
+.tfx .spk{color:#fff7c2;font:700 20px/1 Fredoka,system-ui;text-shadow:0 0 8px #ffe066;transform:translate(-50%,-50%) scale(0);animation:tspk .7s var(--d) ease-out forwards}
+@keyframes tspk{50%{transform:translate(-50%,-50%) scale(1.3) rotate(40deg)}100%{transform:translate(-50%,-90%) scale(0) rotate(90deg)}}
+.tfx .toast{transform:translate(-50%,-50%);font:700 21px/1 Fredoka,system-ui;color:#fff;white-space:nowrap;-webkit-text-stroke:5px #2d4620;paint-order:stroke fill;text-shadow:0 3px 0 #2d4620;animation:ttoast 1.4s cubic-bezier(.2,1.6,.4,1) forwards}
+@keyframes ttoast{0%{scale:.3;opacity:0}15%{scale:1.15;opacity:1}25%{scale:1}75%{opacity:1;translate:0 -14px}100%{opacity:0;translate:0 -44px}}
+.bico{width:22px;height:22px;display:block;line-height:0}.bico svg{width:22px;height:22px}
+.nodeinfo{min-height:48px;margin:10px 0 0;font-size:15px}
+@media (prefers-reduced-motion:reduce){.links .grow{stroke-dashoffset:0}.links .lf.sprout{transform:none}.links .fadein{opacity:1}.tfx{display:none}}
+@media (max-width:600px){.treebox{height:min(520px,58vh);min-height:360px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:600px){.brand{font-size:22px}.energy{flex-basis:100%;order:5}#hint{font-size:13px;white-space:normal;width:max-content;max-width:90vw;text-align:center}#combo{right:8px}#powers{left:6px;top:auto;bottom:70px;transform:none}.pw{font-size:11px}#comboN{font-size:40px}#comboT{font-size:16px}#boss{top:118px}.pow{font-size:26px}.pow.big{font-size:38px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="sky" aria-hidden="true"></div>
+<canvas id="c" aria-label="A bright claymation meadow with graves and a vegetable garden at the front. Toy enemies march toward the garden and a giant cartoon foot stomps them."></canvas>
+<div id="hurt" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+<header class="hud">
+  <div class="brand">Bonestomp</div>
+  <span class="pill" id="pCoins" title="Coins"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="nCoins">0</span></span>
+  <span class="pill" id="wave"><i class="hico" id="wIco"></i><span id="waveT">Wave –</span></span>
+  <div class="energy" title="Foot energy: drains over time, with every stomp, when an enemy crosses the line, and when you stub your toe"><i class="hico" id="eIco"></i><span>Energy</span><div class="bar" id="eBar"><i id="eFill"></i></div></div>
+  <button id="gfx" type="button">Graphics: fancy</button>
+  <button id="mute" type="button">Sound on</button>
+</header>
+<div id="boss" hidden><b id="bossName">Bone Brute</b><div class="bar"><i id="bossFill"></i></div></div>
+<div id="banner"></div>
+<div id="powers" aria-hidden="true"></div>
+<div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
+<div id="floaters"></div>
+<p id="hint" class="off">Point at the thieves. Your foot stomps by itself. Upgrade it to stomp faster!</p>
+
+<section id="title" class="panel">
+  <div class="card">
+    <h1>Bonestomp</h1>
+    <p>Toy skeletons and stranger things climb out of the graves to <b>steal your treasure</b>. They grab the loot and run for the edge of the table. Stomp them before they get away, and the loot flies back!</p>
+    <p>Point and your giant foot stomps on its own. Buy faster shoes and skills to stomp quicker. It won't stomp on your own treasure, and enemies can't be hurt while they climb out.</p>
+    <p>Pop power-up bubbles, chain combos and watch out for random events. When your tired foot lies down, spend coins in the skill tree.</p>
+    <button class="go" id="start" type="button" disabled>Start stomping</button><span class="note" id="loadTxt">Loading the meadow…</span>
+  </div>
+  <div id="tapfoot" hidden>Tap the foot!
+  </div>
+</section>
+
+<section id="tree" class="panel" hidden>
+  <div class="card">
+    <h2>Your foot needs a rest</h2>
+    <ul class="sum" id="sum"></ul>
+    <div class="treehead"><h3>Skill tree</h3><span class="wallet"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="treeCoins">0</span></span></div>
+    <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Drag to look around; dots show ranks.</p>
+    <div class="treebox" id="nodes"></div>
+    <p class="nodeinfo" aria-live="polite">Hover or tap a node to read what it does.</p>
+    <button class="go" id="again" type="button">Stomp again</button>
+  </div>
+</section>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-coin" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.2" fill="#ffc83d" stroke="#b07a10" stroke-width="1.6"/><path d="M10 5.2l1.4 2.9 3.2.4-2.3 2.2.6 3.2-2.9-1.6-2.9 1.6.6-3.2-2.3-2.2 3.2-.4z" fill="#fff2b8"/></symbol>
+</svg>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
