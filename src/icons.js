@@ -443,7 +443,7 @@ function with3D(svg, extra = [], pre = '') {
   for (const k of [...Object.keys(svg), ...extra]) Object.defineProperty(o, k, { enumerable: true, get: () => (I3D[pre + k] ? img3d(I3D[pre + k]) : svg[k] || '') });
   return Object.freeze(o);
 }
-export const ICONS = with3D(ICONS_SVG);
+export const ICONS = with3D(ICONS_SVG, ['crush']);
 export const HUD_ICONS = with3D(HUD_ICONS_SVG, ['coin']);
 export const CASTLE_ICONS = with3D(CASTLE_ICONS_SVG, ['walls']);
 export const ENEMY_ICONS = with3D(ENEMY_ICONS_SVG, [], 'e_');   // rendered from the game's own models (tools/enemy-icons.js)

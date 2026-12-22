@@ -387,11 +387,16 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       case 'skeleton':
         if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
         // v8: the first stomps send it flying back toward its grave, shedding bones; then it falls apart
-        if (e.type === 'skeleton' && e.knocks < SKEL_HITS - 1 && e.mode !== 'flung') {
-          e.knocks++; fling(e); e.m.setDamage?.(e.knocks);
-          fx.bones(at(e, 0.6), 3, false); sfx.playBoneCollapse();
-          hooks.onHit(e, at(e, 0.8), 'fling');
-          return;
+        // v8b: damage (boots + Bone crusher) counts toward that: 1 = 4 stomps, 2 = 2, 3 = knocked flat at once, 4+ = one stomp
+        if (e.type === 'skeleton') {
+          e.knocks += dmg + (st.crush | 0);
+          if (e.knocks > SKEL_HITS) { kill(e, 'smash'); return; }
+          if (e.knocks < SKEL_HITS) {
+            fling(e); e.m.setDamage?.(Math.max(0, e.knocks));
+            fx.bones(at(e, 0.6), 3, false); sfx.playBoneCollapse();
+            hooks.onHit(e, at(e, 0.8), 'fling');
+            return;
+          }
         }
         e.knocks = SKEL_HITS; e.m.root.rotation.x = 0;
         e.mode = 'down'; e.mt = 0; e.y = 0; e.vy = 0;
@@ -479,11 +484,13 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   // ---------- v7: the castle ----------
-  // v8: a big backflip toward the grave it came from (or straight away from the castle)
+  // v8b: a short stagger back toward its grave (or away from the castle): a little hop and a lean, no wild backflip,
+  // so it stays right under the foot for the next stomp
+  const FLING_T = 0.32;
   function fling(e) {
     let dx = e.gx - e.x, dz = e.gz - e.z, d = Math.hypot(dx, dz);
     if (d < 0.6) { const H = HOARD(); dx = e.x - H.x; dz = e.z - H.z; d = Math.hypot(dx, dz) || 1; }
-    const dist = Math.min(2.8, Math.max(1.4, d * 0.7)), T = 0.62;
+    const dist = Math.min(0.95, Math.max(0.6, d * 0.3)), T = FLING_T;
     e.fvx = dx / d * dist / T; e.fvz = dz / d * dist / T; e.vy = 18 * T / 2; e.y = Math.max(e.y, 0.01);
     e.mode = 'flung'; e.mt = 0; e.panic = 0;
     e.m.root.rotation.y = Math.atan2(-dx, -dz);       // facing the foot that kicked it
@@ -1028,11 +1035,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       } else if (e.mode === 'flung') {
         e.x = cx(e.x + e.fvx * dt, 0.2); e.z = cz(e.z + e.fvz * dt, 0.2);
         e.vy -= 18 * dt; e.y += e.vy * dt;
-        m.root.rotation.x = -Math.min(1, e.mt / 0.62) * Math.PI * 2;
+        { const k = Math.min(1, e.mt / FLING_T); m.root.rotation.x = -Math.sin(k * Math.PI) * 0.55; }   // leans back, then rights itself
         m.setPanic(1); m.setWalk?.(t * 12, 0.6);
         if (e.y <= 0 && e.mt > 0.15) {
-          e.y = 0; e.vy = 0; m.root.rotation.x = 0; e.mode = 'walk'; e.mt = 0; e.slow = 1.1; e.flash = 0.4; e.panic = 0.35;
-          fx.dirt(e.x, e.z, 8); fx.dust?.(e.x, e.z, 0.4); fx.bones(at(e, 0.2), 2, false); say(e.x, 'playBoneHit');
+          e.y = 0; e.vy = 0; m.root.rotation.x = 0; e.mode = 'walk'; e.mt = 0; e.slow = 0.7; e.flash = 0.3; e.panic = 0.25;
+          fx.dirt(e.x, e.z, 5); say(e.x, 'playBoneHit');
         }
       } else if (e.mode === 'stun') {
         // mole knocked out on its back, then it digs back in

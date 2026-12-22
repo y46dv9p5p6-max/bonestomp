@@ -17,9 +17,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLB } from './glb.js';
 
-export const W = 20, D = 16;                          // v8: bigger map (was 16 x 12); integers (the crack grid has 1 x 1 cells)
+export const W = 24, D = 19;                          // v8b: bigger map (v8 20 x 16, v7 16 x 12); integers (the crack grid has 1 x 1 cells)
 export const LINE_Z = D / 2 + 1;                      // v8: legacy only, past the front edge on purpose (old "z < LINE_Z" clamps never block)
-export const PLAY = { x0: -8.6, x1: 8.6, z0: -6.7, z1: 6.7 };   // where enemies walk (inside the border trees, fence and flower strip)
+export const PLAY = { x0: -10.6, x1: 10.6, z0: -8.2, z1: 8.2 };   // where enemies walk (inside the border trees, fence and flower strip)
 export const HOARD = { x: 0, z: 0, r: 1.3 };          // v8: the castle in the middle (footprint radius r: the rocky plinth; about 3 tall with its flag). Name kept for old code
 const CASTLE_S = 1.3;                                  // v8: the Blender castle (plinth r ~1.0) is scaled up to suit the bigger field
 export const THEMES = ['lava', 'meadow'];             // v8: world.setTheme(name); the first one is the default
@@ -377,7 +377,7 @@ const GRAVE_XZ = (() => {
   const rr = mulberry32(8080), out = [];
   for (let i = 0; i < GRAVE_N; i++) {
     const a = (i + 0.5) / GRAVE_N * Math.PI * 2 + (rr() - 0.5) * 0.24;     // a = 0: straight behind the castle (-z)
-    const d = (i % 2 ? 5.55 : 4.75) + (rr() - 0.5) * 0.7;
+    const d = (i % 2 ? 6.3 : 5.3) + (rr() - 0.5) * 0.8;          // v8b: a little wider on the bigger map
     out.push([HOARD.x + Math.sin(a) * d * 1.13, HOARD.z - Math.cos(a) * d * 0.93]);
   }
   return out;
@@ -2795,43 +2795,50 @@ void main() {
     const m = new THREE.ShaderMaterial({ uniforms: seaU,
       vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: `uniform float uTime, uNight, uFast; uniform sampler2D tMolten, tCrust; varying vec3 vW;
+// v8b: cartoon lava (bright toy orange in flat colour steps, swirling yellow highlight lines, chunky blobs), not photo lava
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 float sdIsle(vec2 p) { vec2 q = abs(p) - vec2(${(HX - RC).toFixed(2)}, ${(HZ - RC).toFixed(2)}); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${RC.toFixed(2)}; }
+float cellD(vec2 p) {   // distance to the nearest blob centre (blobs bob around slowly)
+  vec2 i = floor(p), f = fract(p); float d = 9.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y)), o = vec2(h(i + g), h(i + g + 17.3));
+    o = 0.5 + 0.38 * sin(uTime * 0.35 + 6.2831 * o);
+    d = min(d, length(g + o - f));
+  }
+  return d;
+}
 void main() {
   vec2 p = vW.xz;
-  float dI = sdIsle(p);
-  // slow currents: drift away from the island and swirl a little
-  vec2 away = normalize(p + vec2(0.001)) , tang = vec2(-away.y, away.x);
-  vec2 flow = away * 0.6 + tang * 0.35 + vec2(sin(p.y * 0.11 + uTime * 0.05), cos(p.x * 0.09 - uTime * 0.04)) * 0.35;
-  float ft = uTime * 0.045, t0 = fract(ft), t1 = fract(ft + 0.5), wB = abs(1.0 - 2.0 * t0);
-  vec2 uv = p * 0.055 + vec2(sin(p.y * 0.4 + uTime * 0.7), cos(p.x * 0.35 + uTime * 0.6)) * 0.004;   // a faint heat wobble
-  vec3 molten;
-  if (uFast < 0.5) molten = mix(texture2D(tMolten, uv - flow * t0 * 0.22).rgb, texture2D(tMolten, uv * 1.07 + 0.37 - flow * t1 * 0.22).rgb, wB);
-  else molten = texture2D(tMolten, uv - vec2(0.004, 0.003) * uTime).rgb;     // fast: one sample, plain drift
-  float ml = dot(molten, vec3(0.3, 0.55, 0.15));
-  vec3 hot = molten * molten * (1.0 + 1.7 * ml * ml) + vec3(0.12, 0.025, 0.0);
-  vec3 col = hot;
-  float plate = 0.0;
-  {
-    // crust plates: big drifting cells of cooled dark rock with glowing seams, thinning out near the island
-    vec3 cr = texture2D(tCrust, p * 0.075 - flow * uTime * 0.0035).rgb;
-    float cover = n(p * 0.07 - flow * uTime * 0.008) * 0.65 + n(p * 0.19 + 3.0) * 0.35 + (cr.b - 0.5) * 0.45;
-    plate = smoothstep(0.4, 0.5, cover) * smoothstep(1.5, 5.0, dI);
-    vec3 crust = mix(vec3(0.022, 0.018, 0.02), vec3(0.11, 0.085, 0.08), cr.r * cr.r) * (1.0 - 0.4 * uNight);
-    crust += vec3(1.0, 0.3, 0.04) * smoothstep(0.45, 0.85, cr.g) * 1.3;   // glowing cracks in the crust
-    float rimC = 1.0 - smoothstep(0.0, 0.035, abs(cover - 0.45));     // plate edges glow brightest
-    col = mix(hot, crust, plate) + vec3(1.3, 0.5, 0.1) * rimC * smoothstep(1.5, 5.0, dI) * 0.8;
-  }
-  // the contact rim: white-hot lava licking the cliffs, pulsing
-  float near = 1.0 - smoothstep(0.8, 1.9, dI);
-  col += vec3(1.1, 0.42, 0.08) * near * near * (0.75 + 0.25 * sin(uTime * 2.2 + p.x * 1.3 + p.y * 0.9));
-  // smoky haze far out
+  float dI = sdIsle(p), t = uTime;
+  vec2 away = normalize(p + vec2(0.001)), tang = vec2(-away.y, away.x);
+  vec2 q = p * 0.16 - (away * 0.5 + tang * 0.3) * t * 0.06;
+  // domain-warped noise gives big lazy swirls
+  vec2 wq = q + vec2(n(q * 0.8 + t * 0.05), n(q * 0.8 - 4.1 - t * 0.04)) * 1.6;
+  float v = n(wq) * 0.62 + n(wq * 2.2 + 7.0) * 0.38;
+  if (uFast > 0.5) v = n(wq * 1.1);
+  vec3 cDeep = vec3(0.62, 0.08, 0.01), cOr = vec3(0.86, 0.22, 0.015), cHi = vec3(0.98, 0.4, 0.03), cLine = vec3(1.0, 0.68, 0.16);
+  float e = 0.025;
+  vec3 col = mix(cDeep, cOr, smoothstep(0.38 - e, 0.38 + e, v));
+  col = mix(col, cHi, smoothstep(0.6 - e, 0.6 + e, v));
+  // thin bright swirl lines on the contour v = 0.5 and 0.72
+  col = mix(col, cHi, (1.0 - smoothstep(0.0, 0.016, abs(v - 0.5))) * 0.7);
+  col = mix(col, cLine, 1.0 - smoothstep(0.0, 0.012, abs(v - 0.72)));
+  // chunky darker blobs of cooling lava with a bright rim (fewer close to the island)
+  float c = cellD(p * 0.22 + vec2(t * 0.02, -t * 0.015));
+  float blob = (1.0 - smoothstep(0.2, 0.23, c)) * step(0.55, h(floor(p * 0.22 + vec2(t * 0.02, -t * 0.015)) + 3.1)) * smoothstep(2.0, 4.0, dI);
+  col = mix(col, vec3(0.4, 0.05, 0.02), blob);
+  col = mix(col, cHi, (1.0 - smoothstep(0.0, 0.025, abs(c - 0.215))) * step(0.55, h(floor(p * 0.22 + vec2(t * 0.02, -t * 0.015)) + 3.1)) * smoothstep(2.0, 4.0, dI));
+  // the shore: a wavy yellow-white foam line and a hot glow band where lava licks the cliffs
+  float wav = 0.12 * sin(p.x * 1.7 + t * 1.6) + 0.12 * sin(p.y * 1.9 - t * 1.3);
+  float foam = 1.0 - smoothstep(0.0, 0.07, abs(dI - 0.9 - wav));
+  col = mix(col, cHi, 1.0 - smoothstep(0.2, 0.7, dI + wav * 0.4));
+  col = mix(col, cLine, foam * 0.9);
+  col *= 1.0 - 0.28 * uNight;
+  // far out: soft warm haze
   float dist = length(vW - cameraPosition);
-  vec3 haze = mix(vec3(0.32, 0.09, 0.03), vec3(0.12, 0.03, 0.015), uNight);
-  col = mix(col, haze, smoothstep(30.0, 95.0, dist) * 0.85);
+  col = mix(col, mix(vec3(0.7, 0.2, 0.06), vec3(0.3, 0.07, 0.04), uNight), smoothstep(35.0, 110.0, dist) * 0.7);
   gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }` });
     const me = new THREE.Mesh(g, m); me.position.y = SEA; me.renderOrder = -2; me.frustumCulled = false; me.visible = false;

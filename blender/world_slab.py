@@ -9,7 +9,7 @@ from mathutils import noise, Vector
 
 reset()
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'blender', 'world_slab.glb')
-HX, HY, RC = 10.0, 8.0, 0.75      # half extents (Blender x, y) and corner radius (v8: bigger map, was 8 x 6)
+HX, HY, RC = 12.0, 9.5, 0.75      # half extents (Blender x, y) and corner radius (v8b: 24 x 19; v8 20 x 16; v7 16 x 12)
 LIP = 0.2                       # radius of the rolled green rim
 N = 290                         # columns around the slab
 BOTTOM = -2.1

@@ -84,6 +84,8 @@ const TEX = {
     for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2, r = (i % 2 ? 0.22 : 0.48) * s * (i % 4 === 0 ? 1 : 0.85); g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
     g.closePath(); g.fillStyle = '#fff7c2'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#ffb92e'; g.stroke();
   }),
+  // v8b: soft light for the impact flash (replaces the old cartoon starburst)
+  glow: canvasTex(128, (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); r.addColorStop(0, 'rgba(255,236,200,.5)'); r.addColorStop(0.25, 'rgba(255,220,170,.3)'); r.addColorStop(0.55, 'rgba(255,200,140,.1)'); r.addColorStop(1, 'rgba(255,190,120,0)'); g.fillStyle = r; g.fillRect(0, 0, s, s); }),
   ring: canvasTex(128, (g, s) => { g.lineWidth = 9; g.strokeStyle = '#fff'; g.beginPath(); g.arc(s / 2, s / 2, s / 2 - 8, 0, Math.PI * 2); g.stroke(); }),
 };
 
@@ -104,6 +106,7 @@ const GEO = {
   shaft: new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), knob: new THREE.SphereGeometry(0.06, 10, 8),
   coin: new THREE.CylinderGeometry(0.2, 0.2, 0.06, 20), chip: new THREE.IcosahedronGeometry(0.07, 0), puff: new THREE.SphereGeometry(0.22, 10, 8),
   blob: new THREE.SphereGeometry(0.1, 10, 8), drop: new THREE.SphereGeometry(0.06, 8, 6),
+  splinter: new THREE.BoxGeometry(0.035, 0.035, 0.13),
 };
 GEO.coin.rotateX(Math.PI / 2);
 const MAT = {
@@ -122,6 +125,8 @@ const MAT = {
   spark: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffe27a).multiplyScalar(2.5), toneMapped: false }),
   lava: new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff5a00, emissiveIntensity: 2.2, roughness: 0.4 }),
   bolt: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfffbd0).multiplyScalar(4), toneMapped: false }),
+  splinter: new THREE.MeshStandardMaterial({ color: 0xf4ead6, roughness: 0.5 }),
+  grit: new THREE.MeshStandardMaterial({ color: 0x5a4f48, roughness: 0.9 }),
 };
 function bonePiece() {
   const g = new THREE.Group();
@@ -160,9 +165,8 @@ function updateParts(dt) {
     if (p.sprite) {   // impact star: pop big, then shrink away
       const k = p.life / p.settle;
       if (k >= 1) { scene.remove(o); parts.splice(i, 1); continue; }
-      o.scale.setScalar(p.base * (k < 0.25 ? 0.4 + 2.4 * k : 1 - (k - 0.25) * 0.9));
-      o.material.opacity = 1 - smooth(Math.max(0, (k - 0.4) / 0.6));
-      o.material.rotation += dt * 2;
+      o.scale.setScalar(p.base * (0.55 + 0.65 * (1 - (1 - k) ** 3)));     // flash: blooms out fast and fades
+      o.material.opacity = (1 - k) * (1 - k);
       continue;
     }
     if (p.ringK) {    // shockwave ring along the ground
@@ -224,11 +228,22 @@ const fx = {
     for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.coin, MAT.coin), pos.clone(), new THREE.Vector3(rnd(-1, 1), rnd(5, 7.5), rnd(-1, 1)),
       { settle: 0.55, spin: new THREE.Vector3(0, 16, 0), half: 0.2, bounce: 0.3 });
   },
+  // v8b: impact (was a cartoon starburst sprite): bone splinters and grit shooting out low and fast, a puff of dust and a quick shockwave ring on the ground
   star(pos, size = 1) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.star, transparent: true, depthTest: false }));
-    sp.scale.setScalar(size); sp.renderOrder = 10;
-    addPart(sp, pos, new THREE.Vector3(), { sprite: true, settle: 0.32, shadow: false });
-    sp.material.rotation = rnd(0, 6);
+    const n = Math.round(7 * Math.min(2, size));
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + rnd(-0.3, 0.3), v = rnd(4.5, 7.5) * Math.sqrt(size);
+      const m = new THREE.Mesh(GEO.splinter, i % 3 ? MAT.splinter : MAT.grit);
+      addPart(m, pos.clone().add(new THREE.Vector3(0, -0.2, 0)), new THREE.Vector3(Math.cos(a) * v, rnd(1.5, 3.5), Math.sin(a) * v), { settle: rnd(0.25, 0.45), grav: 14, bounce: 0.15, half: 0.02, shadow: false });
+    }
+    const y0 = Math.max(0.05, pos.y - 0.7);
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2 + rnd(-0.4, 0.4), mt = MAT.puff.clone(); mt.color.setHex(0xd8cfc4); mt.opacity = 0.4;
+      const pm = new THREE.Mesh(GEO.puff, mt); pm.scale.setScalar(0.42 * Math.min(1.6, size));
+      addPart(pm, new THREE.Vector3(pos.x + Math.cos(a) * 0.25, y0, pos.z + Math.sin(a) * 0.25), new THREE.Vector3(Math.cos(a) * 2.2, rnd(0.2, 0.6), Math.sin(a) * 2.2),
+        { settle: 0.4, grav: 0, grow: 1.5, spin: new THREE.Vector3(), shadow: false });
+    }
+    fx.ring(pos.x, pos.z, 0.55 * size, 0xfff3d8);
   },
   ring(x, z, r, color = 0xffffff) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.ring, color, transparent: true, depthWrite: false }));
@@ -434,6 +449,7 @@ function setGfx(v) {
 function mapPref() { try { const v = localStorage.getItem('bonestomp-map'); if (v) return v; } catch { /* no storage */ } return 'lava'; }
 function setMap(v) {
   world.setTheme?.(v);
+  MAT.dust.color.setHex(v === 'lava' ? 0x6e625a : 0xc9e88f); MAT.soil.color.setHex(v === 'lava' ? 0x4a3b33 : 0x8a5a36);   // v8b: ash, not grass bits, on the lava map
   $('mapBtn').textContent = v === 'lava' ? 'Map: lava' : 'Map: meadow';
   try { localStorage.setItem('bonestomp-map', v); } catch { /* no storage */ }
 }
@@ -882,7 +898,7 @@ function onHit(e, pos, kind) {
   if (kind === 'phased') { pow(['WHOOSH!'], pos, 'small'); if (run.phaseHints++ < 2) floater('Wait until it\'s solid!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
-  else if (kind === 'fling') { pow(['WHAM!', 'YEET!', 'KAPOW!', 'BOING!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
   else if (kind === 'flip') pow(['FLIP!', 'TOPPLE!'], pos);
