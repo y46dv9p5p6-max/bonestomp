@@ -60,7 +60,7 @@ export const NODES = [
   { id: 'bugspray', b: 'hunt', name: 'Butterfingers', desc: 'Thieves carrying loot run 35% slower.', cost: 380, x: -190, lv: 8.25, req: 'whack', icon: ['ENEMY_ICONS', 'skeleton'] },
   { id: 'trophy', b: 'hunt', name: 'Trophy hunter', desc: 'Bosses drop double coins and give 25 energy back.', cost: 800, x: -200, lv: 9.5, req: 'bugspray' },
   // earth: off the sandal, hugging the trunk on the right
-  { id: 'seismic', b: 'earth', name: 'Seismic soles', desc: 'The ground cracks open 30% faster per rank.', cost: [60, 160], x: 136, lv: 3.6, req: 'sandal' },
+  { id: 'seismic', b: 'earth', name: 'Seismic soles', desc: 'Stomps crack the ground 30% more often per rank.', cost: [60, 160], x: 136, lv: 3.6, req: 'sandal' },
   { id: 'treasure', b: 'earth', name: 'Treasure nose', desc: 'Cracked ground gives up more treasure, and more often.', cost: 180, x: 150, lv: 4.75, req: 'seismic' },
   { id: 'tremor', b: 'earth', name: 'Rough ground', desc: 'Enemies walking over cracked ground are 40% slower.', cost: 260, x: 134, lv: 5.9, req: 'treasure' },
   { id: 'sinkhole', b: 'earth', name: 'Deep holes', desc: 'Sinkholes are bigger and stay open twice as long.', cost: 420, x: 152, lv: 7.05, req: 'tremor' },

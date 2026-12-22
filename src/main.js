@@ -1192,6 +1192,7 @@ document.addEventListener('pointerover', e => { if (e.target.closest?.('button')
 // ---------------------------------------------------------------- stomping
 const stomp = { t: 0.5, squash: 0 };
 let restT = 0, lie = 0;
+const CRACK_CHANCE = 0.1;
 function impact(x, z) {
   run.stomps++;
   let r = st.radius;
@@ -1204,7 +1205,9 @@ function impact(x, z) {
   stompPowers(x, z, r); stompProps(x, z, r);
   if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
   callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);
-  ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 1);
+  // v6b: only some stomps crack the ground (about 1 in 10; quakes always do). Each crack counts triple,
+  // so the third crack on the same spot still bursts it open.
+  if (opts.quake || Math.random() < CRACK_CHANCE * st.crackRate) ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 3);
   fx.dust(x, z, r);
   fx.ring(x, z, r * 1.1);
   world.impact?.(x, z, r, opts.quake ? 2 : 1);

@@ -1,5 +1,5 @@
-// The ground fights back. Every stomp stresses the ground under the foot; stomp one spot again and
-// again and it cracks, then bursts open and something happens right there: a treasure chest,
+// The ground fights back. About 1 stomp in 10 cracks the ground under the foot; crack one spot
+// a few times and it bursts open and something happens right there: a treasure chest,
 // a geyser, a sinkhole that swallows enemies, a bone pit (oops), a lava fountain, a lucky clover
 // or bouncy ground. Stress fades slowly, so it pays to pick your spot.
 import { LINE_Z } from './world.js';
@@ -35,7 +35,7 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
         const d = Math.hypot(c.x - x, c.z - z);
         if (d > r + 0.5) continue;
         if (c.cool > 0) continue;
-        c.s += power * st.crackRate * (d < 0.6 ? 1 : 0.45);
+        c.s += power * (d < 0.6 ? 1 : 0.45);   // v6b: crackRate now raises the chance of a crack (main.js)
         if (c.s >= STRESS_MAX && (!broke || c.s > broke.s)) broke = c;
       }
     }
