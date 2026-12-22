@@ -1849,7 +1849,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   // ---- sky decor: clay clouds, floating islets, a hot-air balloon
   const skyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, normalMap: fp, normalScale: new THREE.Vector2(0.3, 0.3), emissive: 0xdde6f5, emissiveIntensity: 0.04 });
   const cloudDefs = [['cloud_a', -11.5, -1.5, -7, 1.5], ['cloud_b', 10.5, -1.0, -8.5, 1.4], ['cloud_c', 12.2, -2.2, -2.5, 1.3], ['cloud_a', -11.2, -3.0, 4, 1.2],
-    ['cloud_b', 4.5, -2.5, -13, 1.8], ['cloud_c', -4, -1.6, -13.5, 1.6], ['cloud_b', 7.8, -3.1, 7, 1.4], ['cloud_c', -8, -2.7, 6.5, 1.3], ['cloud_a', -1.2, -3.5, 6.8, 1.45]];
+    ['cloud_b', 4.5, -2.5, -13, 1.8], ['cloud_c', -4, -1.6, -13.5, 1.6], ['cloud_b', 7.8, -3.1, 7, 1.4], ['cloud_c', -8, -2.7, 6.5, 1.3], ['cloud_a', -4.6, -6.6, 7.6, 1.5]];
   const cloudKinds = ['cloud_a', 'cloud_b', 'cloud_c'];
   const cloudIM = cloudKinds.map(k => { const im = new THREE.InstancedMesh(boxUV(G[k].body.clone(), 1.6), skyMat, cloudDefs.filter(d => d[0] === k).length); im.frustumCulled = false; root.add(im); return im; });
   for (const im of cloudIM) for (let i = 0; i < im.count; i++) im.setColorAt(i, col.setRGB(0.8, 0.82, 0.86));   // v4: soft, not glaring white
@@ -1870,6 +1870,268 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     for (const is of islets) { is.m.position.y = is.y + Math.sin(T * 0.6 + is.ph) * 0.15; is.m.rotation.y += dt * 0.03; }
     balloon.position.set(-6.2 + Math.sin(T * 0.03) * 1.8, -0.9 + Math.sin(T * 0.5) * 0.25, -12);
     balloon.rotation.set(Math.sin(T * 0.7) * 0.04, T * 0.1, Math.sin(T * 0.6) * 0.05);
+  }
+
+  // ================================================================ v6 graphics: floating-island underside, a spring
+  // waterfall, falling leaves, dandelion fluff and mossy tombstones. All off the play field; ~5 extra draw calls.
+  // "Fast" graphics (scene.userData.gfxFast, set by post.js) hides the fluff; phones get fewer leaves.
+  const world6 = {};
+  const R6 = mulberry32(606), r6 = (a, b) => a + R6() * (b - a);
+  // ---- rocky underside: rings hanging from the slab's bottom rim, tapering to a front-biased tip
+  const underside = (() => {
+    const N = 132, K = 36, hx = HX - 0.3, hz = HZ - 0.3, rc = RC - 0.28;
+    const per = t => {                                     // point on the rounded rect perimeter, t in [0,1)
+      const a = 2 * (hx - rc), b = 2 * (hz - rc), qq = rc * Math.PI / 2, L = 2 * a + 2 * b + 4 * qq;
+      let s = (t % 1) * L;
+      const segs = [['l', -hx + rc, hz, 1, 0, a], ['c', hx - rc, hz - rc, Math.PI / 2, qq], ['l', hx, hz - rc, 0, -1, b], ['c', hx - rc, -hz + rc, 0, qq],
+        ['l', hx - rc, -hz, -1, 0, a], ['c', -hx + rc, -hz + rc, -Math.PI / 2, qq], ['l', -hx, -hz + rc, 0, 1, b], ['c', -hx + rc, hz - rc, Math.PI, qq]];
+      for (const sg of segs) {
+        if (sg[0] === 'l') { if (s <= sg[5]) return [sg[1] + sg[3] * s, sg[2] + sg[4] * s]; s -= sg[5]; } else {
+          if (s <= sg[4]) { const an = sg[3] - s / rc; return [sg[1] + Math.cos(an) * rc, sg[2] + Math.sin(an) * rc]; } s -= sg[4];
+        }
+      }
+      return [-hx + rc, hz];
+    };
+    const TIP = [1.4, 3.4], H = 6.0, pos = [], colA = [];
+    const soil = teal(deepen(new THREE.Color('#cf7748'))).multiplyScalar(0.86), soilD = soil.clone().multiplyScalar(0.7);
+    const rockA = deepen(new THREE.Color('#b08a74')), rockB = deepen(new THREE.Color('#9d8fb0')), rockC = deepen(new THREE.Color('#7e6a62')), tc = new THREE.Color();
+    for (let k = 0; k <= K; k++) {
+      const s = k / K, rho = Math.pow(Math.cos(s * Math.PI / 2), 0.62), y0 = -2.02 - H * Math.pow(s, 1.08);
+      for (let i = 0; i < N; i++) {
+        const [px, pz] = per(i / N);
+        // ledges: the radius steps in a little every ~0.55 units of height (stacked rock slabs)
+        const n = fbm(px * 0.45 + y0 * 0.35 + 3.1, pz * 0.45 - y0 * 0.4 + 9.7);
+        const fr = ((-y0 * 1.5 + n * 0.8) % 1 + 1) % 1, led = 1 - 0.06 * smooth(0, 1, fr) * smooth(0.03, 0.12, s);
+        // vertical ridges (periodic noise around the ring) and a jagged hanging bottom (some columns drop lower)
+        const ca = Math.cos(i / N * Math.PI * 2), sa = Math.sin(i / N * Math.PI * 2);
+        const rid = vnoise(ca * 7.3 + 20, sa * 7.3 + s * 1.2) * 0.65 + vnoise(ca * 15 + 40, sa * 15 + s * 2.5) * 0.35, hang = vnoise(ca * 2.4 + 60, sa * 2.4 + 7);
+        const r = rho * led * (1 + (n - 0.5) * 0.24 * Math.sin(Math.PI * Math.min(1, s * 1.6))) * (1 + 0.13 * (rid - 0.5) * smooth(0.05, 0.25, s));
+        const x = TIP[0] + (px - TIP[0]) * r, z = TIP[1] + (pz - TIP[1]) * r;
+        const y = y0 + (n - 0.5) * 0.35 * Math.min(1, s * 4) * (1 - s) - smooth(0.35, 0.95, hang) * 1.9 * s * s * (1 - s * 0.6);
+        pos.push(x, y, z);
+        // colour: soil band at the top (matches the slab), then rock (warm taupe / mauve patches), darker toward the tip
+        const n2 = vnoise(x * 0.9 + y * 0.5, z * 0.9 - y * 0.7), soilK = 1 - smooth(0.06, 0.16, s + (n2 - 0.5) * 0.08);
+        tc.copy(rockA).lerp(rockB, smooth(0.42, 0.62, n2)).lerp(rockC, smooth(0.62, 0.3, n) * 0.6);
+        tc.lerp(soilK > 0.5 ? soil : soilD, soilK);
+        tc.multiplyScalar((0.78 + 0.32 * n) * (1 - 0.35 * smooth(0.55, 1, s)) * (1.08 - 0.2 * fr) * (0.8 + 0.36 * rid * smooth(0.05, 0.2, s) + 0.2 * (1 - smooth(0.05, 0.2, s))));
+        colA.push(tc.r, tc.g, tc.b);
+      }
+    }
+    pos.push(TIP[0], -2.02 - H - 0.25, TIP[1]); colA.push(rockC.r * 0.55, rockC.g * 0.55, rockC.b * 0.55);
+    const idx = [];
+    for (let k = 0; k < K; k++) for (let i = 0; i < N; i++) {
+      const j = (i + 1) % N, a = k * N + i, b = k * N + j, c = (k + 1) * N + j, d = (k + 1) * N + i;
+      idx.push(a, d, b, b, d, c);
+    }
+    const tip = (K + 1) * N;
+    for (let i = 0; i < N; i++) idx.push(K * N + i, tip, K * N + (i + 1) % N);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(colA, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    return { geo: boxUV(g, 1.4), per, ringPoint: (s, t) => {
+      const kk = Math.round(s * K), ii = Math.round(t * N) % N, p = g.attributes.position, nrm = g.attributes.normal, vi = kk * N + ii;
+      return { p: new THREE.Vector3(p.getX(vi), p.getY(vi), p.getZ(vi)), n: new THREE.Vector3(nrm.getX(vi), nrm.getY(vi), nrm.getZ(vi)) };
+    } };
+  })();
+  // tapered clay tube along a curve (roots)
+  const taperTube = (pts, r0, colr, seg = 12, rad = 6) => {
+    const cv = new THREE.CatmullRomCurve3(pts), fr = cv.computeFrenetFrames(seg, false), P = [], Cc = [], I = [];
+    for (let i = 0; i <= seg; i++) {
+      const t = i / seg, c = cv.getPointAt(t), r = r0 * Math.pow(1 - t, 0.75) + 0.006;
+      for (let j = 0; j < rad; j++) {
+        const a = j / rad * Math.PI * 2, nx = fr.normals[i], bx = fr.binormals[i];
+        P.push(c.x + (nx.x * Math.cos(a) + bx.x * Math.sin(a)) * r, c.y + (nx.y * Math.cos(a) + bx.y * Math.sin(a)) * r, c.z + (nx.z * Math.cos(a) + bx.z * Math.sin(a)) * r);
+        const k = 0.8 + 0.25 * t; Cc.push(colr.r * k, colr.g * k, colr.b * k);
+      }
+    }
+    for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * rad + j, b = i * rad + (j + 1) % rad, c = (i + 1) * rad + (j + 1) % rad, d = (i + 1) * rad + j; I.push(a, b, d, b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setIndex(I); g.computeVertexNormals();
+    return boxUV(g, 0.6);
+  };
+  // perimeter params the camera sees: the front edge is t in [0, 0.274], the right side ~[0.29, 0.49], the left ~[0.79, 0.99]
+  const visT = () => { const u = R6(); return u < 0.6 ? r6(0.0, 0.28) : u < 0.8 ? r6(0.29, 0.45) : r6(0.83, 0.995); };
+  {
+    const parts = [underside.geo];
+    const rootCol = deepen(new THREE.Color('#8f5a3a')), rootCol2 = deepen(new THREE.Color('#a8744a'));
+    // roots dangle from the soil band, mostly on the sides the camera sees (front and the two sides)
+    for (let i = 0; i < 26; i++) {
+      const { p, n } = underside.ringPoint(r6(0.03, 0.14), visT());
+      const L = r6(0.5, 1.7), pts = [p.clone().addScaledVector(n, -0.08)];
+      let c = p.clone();
+      for (let k = 1; k <= 4; k++) { c = c.clone().add(new THREE.Vector3(n.x * 0.12 + r6(-0.12, 0.12), -L / 4, n.z * 0.12 + r6(-0.12, 0.12))); pts.push(c); }
+      parts.push(taperTube(pts, r6(0.035, 0.07), R6() < 0.5 ? rootCol : rootCol2));
+      if (R6() < 0.5) {                                              // a side rootlet
+        const b0 = pts[2].clone(), b1 = b0.clone().add(new THREE.Vector3(r6(-0.3, 0.3), -r6(0.2, 0.5), r6(-0.1, 0.25)));
+        parts.push(taperTube([b0, b0.clone().lerp(b1, 0.5).add(new THREE.Vector3(0, 0.05, 0)), b1], 0.022, rootCol, 6, 5));
+      }
+    }
+    // stones embedded in the rock
+    for (let i = 0; i < 12; i++) {
+      const { p, n } = underside.ringPoint(r6(0.2, 0.7), visT());
+      const s = r6(1.6, 3.2);
+      parts.push(boxUV(placed(G.pebble.body, p.x + n.x * 0.04, p.z + n.z * 0.04, { y: p.y, s, sy: r6(0.7, 1.1), ry: r6(0, 6), tilt: 1.2, tint: pick([[0.3, 0.26, 0.34], [0.36, 0.29, 0.25], [0.26, 0.23, 0.3]]) }), 0.3));
+    }
+    // the spring: a dark hole in the soil on the front face, framed by stones
+    const SX = -5.05, SY = -0.62, SZ = HZ - 0.02;
+    {
+      const hole = new THREE.CircleGeometry(0.2, 14); hole.scale(1.25, 1, 1);
+      const c = new Float32Array(hole.attributes.position.count * 3).fill(0.06); hole.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      hole.translate(SX, SY, SZ + 0.035); parts.push(boxUV(slim(hole), 1));
+      for (let k = 0; k < 7; k++) {
+        const a = Math.PI * (0.05 + 0.9 * k / 6) + (k > 5 ? 0.3 : 0), rr = 0.3;
+        parts.push(boxUV(placed(G.pebble.body, SX + Math.cos(a) * rr * 1.2, SZ + 0.04, { y: SY + Math.sin(a) * rr - 0.04, s: r6(0.9, 1.3), sy: 0.8, ry: r6(0, 6), tint: [0.3, 0.27, 0.34] }), 0.3));
+      }
+      parts.push(boxUV(placed(G.pebble.body, SX, SZ + 0.1, { y: SY - 0.26, s: 1.9, sy: 0.55, ry: 0.4, tint: [0.34, 0.31, 0.38] }), 0.3));   // lip stone
+    }
+    const m = new THREE.Mesh(mergeGeometries(parts), ground);
+    m.castShadow = false; m.receiveShadow = false;
+    root.add(m);
+    world6.undersideMesh = m;
+    world6.spring = [SX, SY, SZ];
+  }
+  // ---- little rocks floating under the island (bob gently)
+  const floaters = (() => {
+    const defs = [[7.4, -3.2, 6.6, 0.42], [-7.9, -2.6, 6.2, 0.34], [3.9, -4.6, 5.9, 0.28], [9.9, -2.0, 1.4, 0.38]];
+    const g = boxUV(G.islet_a.body.clone(), 0.9 * 0.4);      // tiny grassy islets drifting near the island
+    const im = new THREE.InstancedMesh(g, clay, defs.length); im.frustumCulled = false;
+    const st = defs.map(([x, y, z, s], i) => { im.setColorAt(i, col.setScalar(r6(0.92, 1.04))); return { x, y, z, s, ph: r6(0, 6.28), rx: r6(-0.12, 0.12), ry: r6(0, 6), rz: r6(-0.12, 0.12) }; });
+    root.add(im);
+    return { im, st };
+  })();
+  // ---- the waterfall: a ribbon arcing out of the spring and falling away into mist below the island
+  const fallU = { uTime: V.uTime, uNight: { value: 0 } };
+  const fall = (() => {
+    const [SX, SY, SZ] = world6.spring, SEG = 40, P = [], UV = [], I = [];
+    for (let i = 0; i <= SEG; i++) {
+      const t = i / SEG, tt = t * 1.4;
+      const z = SZ + 0.05 + 0.75 * (1 - Math.exp(-tt * 3.2)), y = SY - 0.06 - 9.5 * tt * tt * 0.55 - tt * 0.6, w = 0.2 + 0.32 * Math.pow(t, 0.7);
+      for (const sx of [-1, 1]) { P.push(SX + sx * w + Math.sin(t * 9) * 0.03, y, z + sx * 0.01); UV.push(sx * 0.5 + 0.5, t); }
+    }
+    for (let i = 0; i < SEG; i++) { const a = i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
+    const m = new THREE.ShaderMaterial({ uniforms: fallU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uTime, uNight; varying vec2 vUv;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  float x = vUv.x, t = vUv.y;
+  float streak = n(vec2(x * 9.0, t * 6.0 - uTime * 2.6)) * 0.6 + n(vec2(x * 23.0, t * 14.0 - uTime * 4.2)) * 0.4;
+  float edge = smoothstep(0.0, 0.16, x) * smoothstep(1.0, 0.84, x);
+  float foam = smoothstep(0.62, 0.85, streak) + smoothstep(0.1, 0.0, t) * 0.8 + (1.0 - edge) * 0.25;
+  vec3 deep = mix(vec3(0.33, 0.72, 0.86), vec3(0.18, 0.3, 0.6), uNight), lite = mix(vec3(0.86, 0.97, 1.0), vec3(0.55, 0.65, 0.95), uNight);
+  vec3 col = mix(deep, lite, clamp(foam + streak * 0.25, 0.0, 1.0));
+  float fade = 1.0 - smoothstep(0.42, 0.9, t);
+  float mist = smoothstep(0.35, 0.75, t) * (1.0 - smoothstep(0.75, 1.0, t)) * n(vec2(x * 5.0, t * 4.0 - uTime * 0.8));
+  float a = edge * (0.72 + 0.28 * foam) * fade + mist * 0.35 * smoothstep(0.0, 0.3, x) * smoothstep(1.0, 0.7, x);
+  col = mix(col, lite, mist);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+  #include <colorspace_fragment>
+}` });
+    const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 2; mesh.frustumCulled = false;
+    root.add(mesh); return mesh;
+  })();
+  // ---- falling leaves: now and then a leaf lets go of a tree, flutters down, lies a moment and shrinks away
+  const leafGeo = (() => {
+    const g = new THREE.BufferGeometry(), P = [0, 0, -0.09, 0.045, 0.008, -0.02, 0, 0.012, 0.07, -0.045, 0.008, -0.02];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(12).fill(1), 3)); g.computeVertexNormals();
+    return g;
+  })();
+  const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
+  const NL = PHONE ? 8 : 16;
+  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, NL);
+  leaves.frustumCulled = false; leaves.castShadow = true;
+  const leafCols = ['#6fae3a', '#86c04a', '#5d9c35', '#a9c64a', '#e0b23c', '#d97a34'].map(h => teal(new THREE.Color(h), 0.6));
+  const leafSt = Array.from({ length: NL }, (_, i) => ({ t: -r6(0, 8), x: 0, y: 0, z: 0, vy: 0, ph: 0, sp: 0, life: 0, rx: 0, rz: 0 }));
+  for (let i = 0; i < NL; i++) { leaves.setColorAt(i, leafCols[i % leafCols.length]); m4.makeScale(0, 0, 0); leaves.setMatrixAt(i, m4); }
+  root.add(leaves);
+  const leafTrees = trees.map(([, x, z, s]) => [x, z, s]);
+  function updateLeaves(dt, wind) {
+    for (let i = 0; i < NL; i++) {
+      const L = leafSt[i];
+      L.t += dt;
+      if (L.t < 0) { m4.makeScale(0, 0, 0); leaves.setMatrixAt(i, m4); continue; }
+      if (L.life === 0) {                                   // spawn under a random canopy
+        const [tx, tz, ts] = pick(leafTrees);
+        Object.assign(L, { x: tx + r6(-0.6, 0.6) * ts, y: r6(1.4, 2.1) * ts, z: tz + r6(-0.4, 0.5) * ts, ph: r6(0, 6.28), sp: r6(0.26, 0.4), life: 1, rx: r6(0, 6), rz: r6(0, 6) });
+      }
+      let s = 1.25;
+      if (L.y > 0.02) {
+        L.y -= L.sp * dt;
+        L.x += (Math.sin(T * 2.1 + L.ph) * 0.5 + 0.25 * wind) * dt; L.z += Math.cos(T * 1.7 + L.ph) * 0.25 * dt;
+        L.rx += dt * 2.2; L.rz += dt * 1.6;
+        q.setFromEuler(e.set(Math.sin(L.rx) * 0.9, L.ph + T * 0.8, Math.sin(L.rz) * 0.7));
+        L.land = 0;
+      } else {
+        L.y = 0.02; L.land = (L.land || 0) + dt;
+        q.setFromEuler(e.set(0, L.ph, 0));
+        s *= 1 - smooth(1.6, 2.4, L.land);
+        if (L.land > 2.4 || !inRoundRect(L.x, L.z, HX, HZ, RC)) { L.life = 0; L.t = -r6(1.5, 5); }
+      }
+      m4.compose(pv.set(L.x, L.y, L.z), q, sv.set(s, s, s)); leaves.setMatrixAt(i, m4);
+    }
+    leaves.instanceMatrix.needsUpdate = true;
+  }
+  // ---- dandelion fluff and pollen drifting on the breeze (day only; hidden in fast mode)
+  const NF = PHONE ? 22 : 44;
+  const fluffU = { uTime: V.uTime, uDay: { value: 1 }, uScale: ptScale, uWind: V.uWind };
+  const fluff = (() => {
+    const g = new THREE.BufferGeometry(), pos = new Float32Array(NF * 3), sd = new Float32Array(NF * 2);
+    for (let i = 0; i < NF; i++) { pos.set([r6(-10, 10), r6(0.4, 2.6), r6(-6.5, 5.5)], i * 3); sd.set([R6(), R6()], i * 2); }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(sd, 2));
+    const m = new THREE.ShaderMaterial({ uniforms: fluffU, transparent: true, depthWrite: false,
+      vertexShader: `attribute vec2 seed; uniform float uTime, uDay, uScale, uWind; varying float vA; varying float vR;
+void main() {
+  vec3 p = position;
+  p.x = mod(p.x + uTime * (0.22 + 0.18 * seed.x) * (0.6 + 0.4 * uWind) + 10.0, 20.0) - 10.0;
+  p.y += sin(uTime * (0.6 + seed.y * 0.5) + seed.x * 30.0) * 0.25;
+  p.z += sin(uTime * (0.4 + seed.x * 0.4) + seed.y * 20.0) * 0.35;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = (0.07 + 0.06 * seed.y) * uScale / -mv.z;
+  vA = uDay * smoothstep(10.0, 8.0, abs(p.x)) * (0.55 + 0.45 * sin(uTime * 0.7 + seed.y * 12.0));
+  vR = uTime * (0.3 + seed.x) + seed.y * 6.28;
+}`,
+      fragmentShader: `varying float vA; varying float vR;
+void main() {
+  vec2 c = gl_PointCoord - 0.5; float d = length(c);
+  float ang = atan(c.y, c.x) + vR;
+  float fib = smoothstep(0.5, 0.15, d) * (0.35 + 0.65 * pow(abs(cos(ang * 4.0)), 6.0));
+  float core = smoothstep(0.14, 0.04, d);
+  float a = max(fib * 0.7, core) * vA;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vec3(1.0, 0.99, 0.94), a);
+}` });
+    const pt = new THREE.Points(g, m); pt.frustumCulled = false; pt.renderOrder = 3;
+    root.add(pt); return pt;
+  })();
+  // ---- moss creeping over the tombstones: green on the tops and around the foot, by noise
+  {
+    const moss = teal(new THREE.Color('#5f9a36')), moss2 = teal(new THREE.Color('#87b04a')), tcol = new THREE.Color();
+    for (const g of stoneGeo) {
+      const p = g.attributes.position, nrm = g.attributes.normal, c = g.attributes.color;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), up = nrm.getY(i);
+        const n = vnoise(x * 7 + 3, z * 7 + y * 5), n2 = vnoise(x * 13 + y * 9, z * 11 - y * 4);
+        const top = smooth(0.05, 0.6, up) * smooth(0.36, 0.56, n);
+        const foot = (1 - smooth(0.1, 0.4 + 0.15 * n2, y)) * smooth(0.3, 0.5, n2);
+        const k = Math.min(1, top * 0.9 + foot * 0.85);
+        if (k <= 0.01) continue;
+        tcol.setRGB(c.getX(i), c.getY(i), c.getZ(i)).lerp(n2 > 0.5 ? moss2 : moss, k);
+        c.setXYZ(i, tcol.r, tcol.g, tcol.b);
+      }
+      c.needsUpdate = true;
+    }
+  }
+  function update6(dt) {
+    const fast = !!scene.userData.gfxFast;
+    floaters.st.forEach((f, i) => {
+      q.setFromEuler(e.set(f.rx, f.ry + T * 0.05, f.rz)); m4.compose(pv.set(f.x, f.y + Math.sin(T * 0.5 + f.ph) * 0.18, f.z), q, sv.set(f.s, f.s, f.s)); floaters.im.setMatrixAt(i, m4);
+    });
+    floaters.im.instanceMatrix.needsUpdate = true;
+    fluff.visible = !fast && fluffU.uDay.value > 0.02;
+    updateLeaves(dt, V.uWind.value);
   }
 
   // ---- butterflies and bees (instanced, wing flap in the vertex shader)
@@ -1969,6 +2231,7 @@ if (aWing > 0.5) { float fa = -0.35 + 1.25 * (0.5 + 0.5 * sin(uTime * aPh.x + aP
         fog: C(0x262c46), fogD: 0.6, tint: C(0x6a7290), desat: 0.3, frost: 0, wind: 2.8, glow: 1 },
     },
   };
+  const DUSK = { sun: C(0xffa46a), sky: C(0xf2a0b4), rim: C(0xff9058), fill: C(0xb08ae0) };
   const LK = Object.keys(DAY).filter(k => k in blood);
   const lit = {}; for (const k of LK) lit[k] = DAY[k] instanceof THREE.Color ? DAY[k].clone() : DAY[k];
   const lerpState = (out, a, b, t) => { for (const k of LK) { if (out[k] instanceof THREE.Color) out[k].copy(a[k]).lerp(b[k], t); else out[k] = a[k] + (b[k] - a[k]) * t; } return out; };
@@ -2023,6 +2286,9 @@ void main() {
       lerpState(lit, lit, tgt, k);
     }
     const a = night;
+    // v6: a warm sunset / sunrise tint while day turns to night (peaks halfway)
+    const dusk = Math.pow(Math.sin(Math.PI * a), 1.5) * (1 - Math.max(moodK.storm, moodK.frost, moodK.bloodmoon));
+    lit.sun.lerp(DUSK.sun, dusk * 0.55); lit.sky.lerp(DUSK.sky, dusk * 0.35); lit.rim.lerp(DUSK.rim, dusk * 0.6); lit.fill.lerp(DUSK.fill, dusk * 0.3);
     sun.color.copy(lit.sun); sun.intensity = lit.sunI;
     hemi.color.copy(lit.sky); hemi.groundColor.copy(lit.gnd); hemi.intensity = lit.hemiI;
     scene.environmentIntensity = lit.env;
@@ -2041,6 +2307,8 @@ void main() {
     glowMat.emissiveIntensity = 0.12 + 2.6 * g;
     for (const l of lampLights) l.intensity = 7 * g;
     for (const h of halos) h.material.opacity = 0.9 * g;
+    fluffU.uDay.value = critterK * (1 - moodK.storm);
+    fallU.uNight.value = a;
     const ffA = Math.max(a, moodK.bloodmoon);
     ffU.uNight.value = ffA; fireflies.visible = ffA > 0.02;
     ffU.uCol.value.setRGB(1.0, 0.92, 0.45).lerp(tmpCol.setRGB(1.0, 0.28, 0.35), moodK.bloodmoon);
@@ -2096,7 +2364,7 @@ void main() {
     renderer.getDrawingBufferSize(dbs);
     ffU.uScale.value = ptScale.value = dbs.y / (2 * Math.tan(THREE.MathUtils.degToRad(15)));
     updateCracks(dt); updateCraters(dt); updateHoles(dt); updateProps(dt); updateUpgrades(dt); hoard.update(dt);
-    updateSky(dt); updateCritters();
+    updateSky(dt); updateCritters(); update6(dt);
     dust.update(dt); sparks.update(dt); drops.update(dt); lavaBits.update(dt); coins.update(dt);
     if (warm > 0) { if (--warm === 0) root.remove(warmGroup); else for (const o of warmList) o.visible = true; }
     // grave pops: rise out of the ground, then squash and stretch
@@ -2163,5 +2431,6 @@ void main() {
     // v5: the treasure hoard { x, z, r, setAmount(k), take() -> Vector3, give(), top() -> Vector3, amount, root }
     hoard: { x: hoard.x, z: hoard.z, r: hoard.r, root: hoard.root, setAmount: hoard.setAmount, take: hoard.take, give: hoard.give, top: hoard.top, get amount() { return hoard.amount; } },
     sun, hemi, root,
+    _renderInfo: () => renderer.info,           // v6 test hook (perf checks)
   };
 }
