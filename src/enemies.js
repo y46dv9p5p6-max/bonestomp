@@ -221,7 +221,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     }
     const e = make(type, grave.x + rnd(-0.12, 0.12), grave.z, wave, 'rise');
     if (type === 'twin') {   // its buddy climbs out right next to it
-      const b = make('twin', cx(grave.x + 0.55), cz(grave.z + 0.25), wave, 'rise');
+      const b = make('twin', cx(grave.x + 1.05), cz(grave.z + 0.3), wave, 'rise');
       e.buddy = b; b.buddy = e; e.lead = true;
     }
     world.shakeGrave?.(grave);
@@ -857,7 +857,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               e.tether.position.set(e.x, ay, e.z); e.tether.quaternion.setFromUnitVectors(UP, new THREE.Vector3(dx / L, dy / L, dz / L));
               e.tether.scale.set(1 + 0.35 * Math.sin(t * 12), L, 1 + 0.35 * Math.sin(t * 12));
               // stay close to each other
-              if (L > 1.4) { e.x += dx / L * dt * 0.4; e.z += dz / L * dt * 0.4; }
+              if (L > 1.6) { e.x += dx / L * dt * 0.4; e.z += dz / L * dt * 0.4; }
+              else if (L < 1.05) { e.x -= dx / L * dt * 0.8; e.z -= dz / L * dt * 0.8; b.x += dx / L * dt * 0.8; b.z += dz / L * dt * 0.8; }   // never close enough for one stomp to get both
             } else if (e.tether) { scene.remove(e.tether); e.tether = null; }
             if (e.revive) {
               sp *= 0.25; m.setAngry?.(1);

@@ -18,6 +18,8 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
 - When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). Running out of energy never knocks the castle down: once it is on its last life, you are set back 2 waves instead. Only skeletons can make it fall.
 - Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
+- Random events every 25 to 40 seconds: lightning storms, meteor showers, blood moon, blizzards, coin rain, gifts, shrines and more. New: **lava geysers** (lure skeletons onto the glowing rings, keep your foot off them), **Bounty** (stomp the marked skeleton in time for big coins) and **Combo challenge** (reach a target combo within 15 seconds).
+- Wave modifiers change some waves, e.g. SWARM, GIANTS, and the new SPLIT SECOND, HEATWAVE, BUDDY SYSTEM and WANTED (a bounty every few seconds).
 - Castle defences: the **Archer tower** shoots the nearest skeleton (every arrow counts as a stomp), the **Catapult** lobs a boulder into the biggest crowd every 10 seconds.
 - Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
 - Two maps: the experimental **lava** map and the **meadow** (button in the top bar).

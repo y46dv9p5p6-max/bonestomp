@@ -2,7 +2,9 @@
 // boss), picked at random with weights: some help you, some make things harder, all are loud.
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.random() * a.length | 0];
-const fieldPos = () => [rnd(-5.6, 5.6), rnd(-4.2, 2.6)];
+import { PLAY, HOARD } from './world.js';
+// v8f: anywhere on the (bigger) field, but not on the castle itself
+const fieldPos = () => { for (;;) { const x = rnd(PLAY.x0 + 1, PLAY.x1 - 1), z = rnd(PLAY.z0 + 1, PLAY.z1 - 1); if (Math.hypot(x - HOARD.x, z - HOARD.z) > HOARD.r + 1.2) return [x, z]; } };
 
 export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }) {
   let next = rnd(18, 26);
@@ -69,7 +71,7 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
         a.rock = rnd(0.45, 0.9); a.n++;
         // aim at an enemy about half the time
         const tg = Math.random() < 0.55 ? pick(enemies.list.filter(e => e.mode === 'walk')) : null;
-        const [x, z] = tg ? [tg.x + rnd(-0.4, 0.4), Math.min(3, tg.z + 0.8)] : fieldPos();
+        const [x, z] = tg ? [tg.x + rnd(-0.4, 0.4), tg.z + rnd(-0.4, 0.4)] : fieldPos();
         hooks.meteor(x, z);
       },
     },
@@ -118,7 +120,7 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
         while (a.drop <= 0 && a.left > 0) {
           a.drop += 3 / (a.left + 2); a.left--;
           const [x, z] = fieldPos();
-          const e = enemies.spawnAt('boneling', x, Math.min(1.5, z), wave(), 'walk');
+          const e = enemies.spawnAt('boneling', x, z, wave(), 'walk');
           e.y = rnd(6, 9); e.vy = -2; e.panic = 0.6;
           hooks.boneFall(x, z);
         }
@@ -139,11 +141,13 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
       start() {
         sfx.playWind?.();
         const dir = Math.random() < 0.5 ? -1 : 1;
-        hooks.banner('Gust of wind!', 'Blows everyone back toward the graves', 'gold', 'wind');
+        hooks.banner('Gust of wind!', 'Blows everyone away from your castle', 'gold', 'wind');
         hooks.wind(dir);
         for (const e of enemies.list) {
           if (e.mode !== 'walk' || e.T.still || e.T.boss) continue;
-          e.z = Math.max(-5.2, e.z - rnd(1.6, 2.8)); e.x = Math.max(-6.4, Math.min(6.4, e.x + dir * rnd(0.5, 1.5)));
+          // v8f: blown away from the castle (it sits in the middle now)
+          const dx = e.x - HOARD.x, dz = e.z - HOARD.z, d = Math.hypot(dx, dz) || 1, k = rnd(1.6, 2.8);
+          e.x = Math.max(PLAY.x0, Math.min(PLAY.x1, e.x + dx / d * k + dir * rnd(0.3, 0.9))); e.z = Math.max(PLAY.z0, Math.min(PLAY.z1, e.z + dz / d * k));
           if (!e.T.flies) e.vy = 5;
           e.panic = 1.2; e.side = dir; e.flash = 0.4;
         }
@@ -155,7 +159,7 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
       start() {
         const [x, z] = fieldPos();
         sfx.playShrine?.();
-        hooks.shrine(x, Math.min(1, z));
+        hooks.shrine(x, z);
         hooks.banner('Bone shrine!', 'Stomp it three times for a blessing', 'gold', 'shrine');
         return { life: 0.1 };
       },
@@ -166,6 +170,47 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
         enemies.spawn('golden', pick(graves()), wave());
         hooks.banner('A wild Mimic!', 'A treasure chest with legs. Every stomp shakes coins loose!', 'gold', 'mimic');
         sfx.playMimicChomp?.();
+        return { life: 0.1 };
+      },
+    },
+    // v8f: the lava sea bubbles up through the field: a glowing warning ring, then a fountain of lava that launches
+    // every skeleton on it, and singes your foot if you leave it there
+    geysers: {
+      w: () => 1.4,
+      start() {
+        sfx.playGroundBreak?.();
+        hooks.banner('Lava geysers!', 'Lure skeletons onto the glowing rings, and keep your foot off them!', 'boss', 'meteor');
+        return { life: 9, gap: 0.4, n: 0 };
+      },
+      tick(a, dt) {
+        a.gap -= dt;
+        if (a.gap > 0 || a.n >= 8) return;
+        a.gap = rnd(0.7, 1.1); a.n++;
+        const tg = Math.random() < 0.5 ? pick(enemies.list.filter(e => e.mode === 'walk' && !e.T.boss)) : null;
+        const [x, z] = tg ? [tg.x + rnd(-0.5, 0.5), tg.z + rnd(-0.5, 0.5)] : fieldPos();
+        if (Math.hypot(x - HOARD.x, z - HOARD.z) < HOARD.r + 0.9) return;
+        hooks.geyser(x, z);
+      },
+    },
+    // v8f: mini objectives
+    bounty: {
+      w: () => (wave() >= 3 ? 1.5 : 0),
+      start() {
+        const c = enemies.list.filter(e => e.mode === 'walk' && !e.T.boss && !e.T.still && !e.under);
+        if (!c.length) return { life: 0.1 };
+        const e = c.reduce((a, b) => (b.hd > a.hd ? b : a));   // the one furthest from the castle
+        const reward = 20 + 4 * wave();
+        hooks.bounty(e, 14, reward);
+        hooks.banner('Bounty!', `Stomp the marked skeleton within 14 seconds for ${reward} coins`, 'gold', 'gift');
+        return { life: 0.1 };
+      },
+    },
+    combo: {
+      w: () => (wave() >= 2 ? 1.3 : 0),
+      start() {
+        const target = 6 + Math.min(8, Math.floor(wave() / 3)), reward = 15 + 3 * wave();
+        hooks.challenge(target, 15, reward);
+        hooks.banner('Combo challenge!', `Reach a ×${target} combo within 15 seconds for ${reward} coins`, 'gold', 'lucky');
         return { life: 0.1 };
       },
     },

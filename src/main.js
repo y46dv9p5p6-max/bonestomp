@@ -573,16 +573,20 @@ const MODS = {
   gold: { name: 'GOLD FEVER!', desc: 'Coins ×1.5 and a golden skeleton', min: 3 },
   chaos: { name: 'CHAOS!', desc: 'Every kind of skeleton at once', min: 5 },
   hounds: { name: 'THE PACK!', desc: 'A pack of bone hounds', min: 4 },
-  mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 15 },
+  mages: { name: 'MAGIC HOUR!', desc: 'Skull mages everywhere', min: 22 },
   volley: { name: 'ARROW STORM!', desc: 'Archers! Keep your foot moving', min: 8 },
-  kegs: { name: 'POWDER KEGS!', desc: 'Bombers everywhere: chain the blasts!', min: 11 },
-  tunnels: { name: 'TUNNELS!', desc: 'Diggers pop up right at your castle', min: 14 },
-  balloons: { name: 'BALLOON PARTY!', desc: 'The sky is full of Balloon Bones', min: 7 },
-  shields: { name: 'SHIELD WALL!', desc: 'Shieldbeards everywhere', min: 11 },
-  drums: { name: 'WAR DRUMS!', desc: 'Drummers make everyone faster', min: 16 },
-  frosty: { name: 'DEEP FREEZE!', desc: 'Frost Bones: freeze them all, then shatter!', min: 19 },
-  towers: { name: 'BONE TOWERS!', desc: 'Stacks of skeletons', min: 14 },
-  cannons: { name: 'BOMBARDMENT!', desc: 'Cannonballs everywhere: keep moving', min: 17 },
+  kegs: { name: 'POWDER KEGS!', desc: 'Bombers everywhere: chain the blasts!', min: 12 },
+  tunnels: { name: 'TUNNELS!', desc: 'Diggers pop up right at your castle', min: 17 },
+  balloons: { name: 'BALLOON PARTY!', desc: 'The sky is full of Balloon Bones', min: 8 },
+  shields: { name: 'SHIELD WALL!', desc: 'Shieldbeards everywhere', min: 13 },
+  drums: { name: 'WAR DRUMS!', desc: 'Drummers make everyone faster', min: 18 },
+  frosty: { name: 'DEEP FREEZE!', desc: 'Frost Bones: freeze them all, then shatter!', min: 21 },
+  towers: { name: 'BONE TOWERS!', desc: 'Stacks of skeletons', min: 16 },
+  cannons: { name: 'BOMBARDMENT!', desc: 'Cannonballs everywhere: keep moving', min: 19 },
+  halves: { name: 'SPLIT SECOND!', desc: 'Half-Bones everywhere: squash both halves', min: 5 },
+  heat: { name: 'HEATWAVE!', desc: 'Magma Bones everywhere: wait for them to cool', min: 10 },
+  buddies: { name: 'BUDDY SYSTEM!', desc: 'Bone Buddies everywhere: get both quickly', min: 14 },
+  bounties: { name: 'WANTED!', desc: 'A bounty on a skeleton every few seconds', min: 4 },
 };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function waveList(n, mod) {
@@ -602,6 +606,9 @@ function waveList(n, mod) {
   if (mod === 'frosty') w.frost = (w.frost || 0) + 4;
   if (mod === 'towers') w.totem = (w.totem || 0) + 3;
   if (mod === 'cannons') w.cannon = (w.cannon || 0) + 3;
+  if (mod === 'halves') w.halfbones = (w.halfbones || 0) + 5;
+  if (mod === 'heat') w.magma = (w.magma || 0) + 4;
+  if (mod === 'buddies') w.twin = (w.twin || 0) + 3;
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   const roll = () => { let r = Math.random() * total; for (const [t, k] of Object.entries(w)) { r -= k; if (r <= 0) return t; } return 'skeleton'; };
   const packSize = () => (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2);
@@ -632,7 +639,7 @@ function startWave(n) {
   const fresh = Object.keys(INTRO).find(t => types.includes(t) && !run.seen.has(t));
   if (n % 10 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
-  else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', run.mod === 'hounds' ? 'hound' : 'mage')); call('playWaveModifier'); call('playWave'); }
+  else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', { hounds: 'hound', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' }[run.mod] || 'mage')); call('playWaveModifier'); call('playWave'); }
   else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
   else if (n === 1) { banner('Wave 1', 'Protect your castle! Three hits and it falls.'); call('playWave'); }
   else { banner(`Wave ${n}`); call('playWave'); }
@@ -649,8 +656,8 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
-  clearPowers(); clearProps(); clearShots(); hoardLevel();
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+  clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
   $('title').hidden = true; $('tree').hidden = true;
@@ -697,7 +704,7 @@ function endRun(fell) {
   // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
   run.queue.length = 0;
   enemies.crumbleAll?.();
-  clearPowers(); clearProps(); clearShots(); events.reset();
+  clearPowers(); clearProps(); clearShots(); clearGeysers(); events.reset();
   save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
@@ -924,6 +931,7 @@ function onArrowHit(pos) {
   foot.stub?.(); addTrauma(0.3); hurtFlash();
 }
 function onKill(e, pos, how, tag) {
+  if (goal?.kind === 'bounty' && goal.e === e) goal.killed = true;
   chargeSuper(e.T.boss ? 0.3 : e.T.heavy ? 0.08 : 0.05);
   if (state === 'run' && !run.queue.length && !run.finisher && enemies.alive <= 1 && run.wave > 0) finisher(pos);
   else punch(0.22, pos);
@@ -990,7 +998,7 @@ function onHit(e, pos, kind) {
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
   else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
-  else if (kind === 'snap') { pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Split in two! Squash both halves', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'snap') { if (goal?.e === e) goal.killed = true; pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Split in two! Squash both halves', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
   else if (kind === 'popout') { pow(['POP!', 'OUTTA THERE!', 'GOTCHA!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Popped it out of its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
@@ -1521,6 +1529,87 @@ function castleMuzzle(tx, tz, up = 0) {
   const d = Math.hypot(tx - H.x, tz - H.z) || 1;
   return new THREE.Vector3(H.x + (tx - H.x) / d * 0.5, top.y - 0.5 + up, H.z + (tz - H.z) / d * 0.5);
 }
+// ---------------------------------------------------------------- v8f: lava geysers and mini objectives
+const GEYSER = {
+  disc: new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2),
+  ring: new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2),
+  glow: new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.45, depthWrite: false }),
+  edge: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }),
+  col: new THREE.CylinderGeometry(0.32, 0.5, 1, 14, 1, true).translate(0, 0.5, 0),
+  lava: new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.9, depthWrite: false }),
+};
+const GEYSER_R = 1.05, GEYSER_WARN = 1.5;
+const geysers = [];
+function geyser(x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0.03, z);
+  const d = new THREE.Mesh(GEYSER.disc, GEYSER.glow.clone()), r = new THREE.Mesh(GEYSER.ring, GEYSER.edge), c = new THREE.Mesh(GEYSER.col, GEYSER.lava.clone());
+  d.scale.setScalar(GEYSER_R); r.scale.setScalar(GEYSER_R); c.visible = false; d.renderOrder = r.renderOrder = 1;
+  g.add(d, r, c); scene.add(g);
+  geysers.push({ g, d, r, c, x, z, t: 0, done: false });
+  callAt(x, 'playGraveRumble');
+}
+function updateGeysers(dt) {
+  for (let i = geysers.length - 1; i >= 0; i--) {
+    const q = geysers[i]; q.t += dt;
+    if (q.t < GEYSER_WARN) {   // bubbling warning: pulses faster and faster
+      const k = q.t / GEYSER_WARN;
+      q.d.material.opacity = 0.25 + 0.35 * k + 0.15 * Math.sin(q.t * (8 + 18 * k));
+      q.r.scale.setScalar(GEYSER_R * (1.15 - 0.15 * k));
+      if (Math.random() < dt * 6) fx.ember(new THREE.Vector3(q.x + rnd(-0.6, 0.6), 0.1, q.z + rnd(-0.6, 0.6)));
+      continue;
+    }
+    if (!q.done) {   // ERUPT
+      q.done = true; q.c.visible = true; q.r.visible = false;
+      callAt(q.x, 'playMeteorImpact'); addTrauma(0.22);
+      fx.splat(new THREE.Vector3(q.x, 0.4, q.z), 1.1, 0xff7a1a); fx.ember(new THREE.Vector3(q.x, 0.4, q.z), 14); fx.ring(q.x, q.z, GEYSER_R * 1.2, 0xffa31f);
+      world.impact?.(q.x, q.z, 1.1, 1);
+      const n = enemies.stomp(q.x, q.z, GEYSER_R, st, { blast: true })?.hits | 0;
+      if (n >= 2) pow([`${n}× LAVA!`, 'ERUPTION!'], new THREE.Vector3(q.x, 2.2, q.z), 'big');
+      const fp = foot.root.position;
+      if (fp.y < 1.2 && Math.hypot(fp.x - q.x, fp.z - q.z) < GEYSER_R + 0.15 && !run.rageT) { hurt(Math.round(5 * st.hurtMult), 'boom', fp.x, fp.z); fx.ember(fp.clone(), 8); }
+    }
+    const k = (q.t - GEYSER_WARN) / 0.9;   // the lava column shoots up and sinks back
+    q.c.scale.set(1 - 0.4 * k, Math.sin(Math.min(1, k) * Math.PI) * 3.2 + 0.01, 1 - 0.4 * k);
+    q.c.material.opacity = 0.9 * (1 - k * 0.6); q.d.material.opacity = 0.6 * (1 - k);
+    if (k >= 1) { scene.remove(q.g); geysers.splice(i, 1); }
+  }
+}
+function clearGeysers() { for (const q of geysers) scene.remove(q.g); geysers.length = 0; endGoal(); }
+
+// one mini objective at a time: { kind: 'bounty'|'combo', t, T, reward, e?, target?, marker? }
+let goal = null;
+const MARK = { cone: new THREE.ConeGeometry(0.34, 0.7, 4).rotateX(Math.PI), mat: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0x8a5a00, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.25, clearcoat: 1 }) };
+function startBounty(e, T, reward) {
+  endGoal();
+  const marker = new THREE.Group(); marker.add(new THREE.Mesh(MARK.cone, MARK.mat));
+  const rg = new THREE.Mesh(GEYSER.ring, GEYSER.edge); rg.scale.setScalar(0.6); rg.position.y = -2.15; marker.add(rg);
+  scene.add(marker);
+  goal = { kind: 'bounty', e, t: T, T, reward, marker };
+  e.flash = 0.5; call('playShrine');
+}
+function startChallenge(target, T, reward) { endGoal(); goal = { kind: 'combo', target, t: T, T, reward }; }
+function endGoal() { if (goal?.marker) scene.remove(goal.marker); goal = null; const g = $('goal'); if (g) g.hidden = true; }
+function winGoal(pos) {
+  const g = goal; endGoal();
+  call('playJackpot'); pow(['BOUNTY!', 'NAILED IT!'].slice(g.kind === 'bounty' ? 0 : 1), pos, 'big');
+  reward(pos.x, pos.z, g.reward, `+${Math.round(g.reward * st.coinMult)} ${g.kind === 'bounty' ? 'bounty' : 'challenge'}!`);
+  chargeSuper(0.15);
+}
+function updateGoal(dt) {
+  const el = $('goal');
+  if (!goal) return;
+  goal.t -= dt;
+  if (goal.kind === 'bounty') {
+    const e = goal.e;
+    if (!enemies.list.includes(e)) { const p = new THREE.Vector3(e.x, 1, e.z); if (goal.killed) winGoal(p); else { endGoal(); } return; }
+    goal.marker.position.set(e.x, Math.max(0, e.y) + 2.2 + 0.12 * Math.sin(now * 6), e.z); goal.marker.rotation.y += dt * 3;
+  } else if (run.combo >= goal.target && now - run.lastKill < st.comboWindow) { winGoal(foot.root.position.clone().setY(1.4)); return; }
+  if (goal.t <= 0) { floater(goal.kind === 'bounty' ? 'The bounty got away…' : 'Challenge missed…', foot.root.position.clone().setY(1.8), 'bad'); endGoal(); return; }
+  el.hidden = false;
+  el.innerHTML = (goal.kind === 'bounty' ? `🎯 Stomp the <b>marked skeleton</b>` : `🔥 Reach a <b>×${goal.target}</b> combo (now ×${run.combo})`) +
+    ` · ${Math.ceil(goal.t)}s<span class="bar"><i style="width:${(goal.t / goal.T * 100).toFixed(1)}%"></i></span>`;
+}
+
 function updateDefences(dt) {
   if (st.archers) {
     run.arrowT -= dt;
@@ -1608,7 +1697,12 @@ function update(rdt) {
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
       call('playLevelUp');
     }
-    updateDefences(dt);
+    updateDefences(dt); updateGeysers(dt); updateGoal(dt);
+    if (run.mod === 'bounties' && !goal && (run.wantT = (run.wantT ?? 4) - dt) <= 0) {
+      run.wantT = 9;
+      const c = enemies.list.filter(e => e.mode === 'walk' && !e.T.boss && !e.T.still && !e.under);
+      if (c.length) startBounty(c[Math.random() * c.length | 0], 10, 10 + 2 * run.wave);
+    }
     if (st.gnome) {
       run.gnomeT -= dt;
       if (run.gnomeT <= 0) {
@@ -1773,7 +1867,7 @@ async function start(data) {
     shrine: (x, z) => addProp('shrine', x, z, 3, blessing),
     wind: dir => { fx.wind(dir); addTrauma(0.2); },
     lucky: s => { run.luckyT = s; },
-    meteor,
+    meteor, geyser, bounty: startBounty, challenge: startChallenge,
     shake: addTrauma,
     coinDrop: (x, z) => fx.rainCoin(x, z),
     lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },

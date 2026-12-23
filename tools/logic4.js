@@ -43,9 +43,9 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       g.heat = 3.0; step(1); S(g.x, g.z); step(10);
       log.push(['magma: hot stomp burns the foot, cooled stomp smashes it', burned && gone(g)]); }
     { E.clear(); E.spawn('twin', { x: 4, z: 3 }, 13); step(60); let tw = E.list.filter(e => e.type === 'twin'); const two = tw.length === 2;
-      S(tw[0].x, tw[0].z, 0.3); step(70); const back = E.list.filter(e => e.type === 'twin').length === 2;
-      tw = E.list.filter(e => e.type === 'twin'); S(tw[0].x, tw[0].z, 0.3); step(3); S(tw[1].x, tw[1].z, 0.3); step(70);
-      log.push(['bone buddies: come in pairs, one alone comes back, both quickly stay down', two && back && E.list.filter(e => e.type === 'twin').length === 0]); }
+      S(tw[0].x, tw[0].z, 0.05); step(70); const back = E.list.filter(e => e.type === 'twin').length === 2;
+      tw = E.list.filter(e => e.type === 'twin'); const apart = tw.length === 2 && Math.hypot(tw[0].x - tw[1].x, tw[0].z - tw[1].z) > 0.9; S(tw[0].x, tw[0].z, 0.05); step(3); S(tw[1].x, tw[1].z, 0.05); step(70);
+      log.push(['bone buddies: come in pairs, one alone comes back, both quickly stay down', two && back && apart && E.list.filter(e => e.type === 'twin').length === 0]); }
     // big bones: 4 hits at damage 1, then splits into 2 bonelings
     E.clear(); let bg = mk('big', 0, -2); const before = E.list.length;
     for (let i = 0; i < 4; i++) { bg.z = -2; bg.x = 0; S(0, -2, 0.6); }
