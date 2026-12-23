@@ -1488,7 +1488,8 @@ function impact(x, z) {
   callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);
   // v6b: only some stomps crack the ground (about 1 in 10; quakes always do). Each crack counts triple,
   // so the third crack on the same spot still bursts it open.
-  if (opts.quake || Math.random() < CRACK_CHANCE * st.crackRate) ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 3);
+  // v8g: once a spot has cracked, every stomp on it widens the crack: 100%, no new chance roll
+  if (opts.quake || ground.crackedAt?.(x, z) || Math.random() < CRACK_CHANCE * st.crackRate) ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 3);
   fx.dust(x, z, r);
   fx.ring(x, z, r * 1.1);
   world.impact?.(x, z, r, opts.quake ? 2 : 1);

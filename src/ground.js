@@ -43,6 +43,11 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
     refresh();
   }
 
+  // v8g: is there already a crack under this spot? Then every stomp on it widens it (no second roll of the dice)
+  function crackedAt(x, z, r = 0.7) {
+    for (const c of cells.values()) if (c.s > 0 && c.cool <= 0 && Math.hypot(c.x - x, c.z - z) < r) return true;
+    return false;
+  }
   // update crack visuals when a cell crosses a level
   function refresh() {
     for (const c of cells.values()) {
@@ -180,5 +185,5 @@ export function createGround({ world, enemies, sfx, fx, hooks, stats, wave }) {
     props.length = 0;
   }
 
-  return { stomp, update, slowAt, reset, holes, burst: (x, z) => burst(cell(Math.max(0, Math.min(W - 1, Math.floor(x + W / 2))), Math.max(0, Math.min(D - 1, Math.floor(z + D / 2))))) };
+  return { crackedAt,  stomp, update, slowAt, reset, holes, burst: (x, z) => burst(cell(Math.max(0, Math.min(W - 1, Math.floor(x + W / 2))), Math.max(0, Math.min(D - 1, Math.floor(z + D / 2))))) };
 }
