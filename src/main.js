@@ -1311,7 +1311,11 @@ function bigFreeze() {
 function winterStep() {
   const W = world.winterInfo?.();
   if (!W || !W.on || !W.moving) return;
-  for (const e of enemies.list) if (!e.frozen && W.frozenAt(e.x)) enemies.freeze(e, run.winterDur || 5);
+  let n = 0;
+  for (const e of enemies.list) if (!e.frozen && W.frozenAt(e.x)) {
+    enemies.freeze(e, run.winterDur || 5);
+    if (e.frozen) { fx.ring(e.x, e.z, 0.9, 0xcfefff); if (n++ < 2) callAt(e.x, 'playFreezeNearby'); }
+  }
 }
 function bombBlast(x, z) {
   fx.explosion(x, z, 3.2);
