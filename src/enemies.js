@@ -98,6 +98,11 @@ export const TYPES = {
   frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'frost' }, bones: true },
   // v8g: three new skeletons
   spook: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.34, rise: 1.1, h: 1.4, cross: 1, model: 'skeleton', bones: true },
+  umbrella: { hp: 1, speed: [0.5, 0.58], coins: 6, size: 0.38, rise: 1.0, h: 1.5, cross: 1, model: 'skeleton', bones: true },     // v8h
+  rocket: { hp: 1, speed: [0.42, 0.5], coins: 7, size: 0.38, rise: 1.0, h: 1.45, cross: 1, model: 'skeleton', bones: true },       // v8h
+  shadow: { hp: 1, speed: [0.55, 0.62], coins: 8, size: 0.36, rise: 1.0, h: 1.35, cross: 1, model: 'skeleton', bones: true },      // v8h
+  shrinker: { hp: 1, speed: [0.42, 0.5], coins: 8, size: 0.36, rise: 1.0, h: 1.5, cross: 1, model: 'skeleton', bones: true },      // v8h
+  lodestone: { hp: 1, speed: [0.45, 0.52], coins: 8, size: 0.38, rise: 1.0, h: 1.45, cross: 1, model: 'skeleton', bones: true },   // v8h
   grappler: { hp: 1, speed: [0.7, 0.8], coins: 7, size: 0.36, rise: 1.0, h: 1.4, cross: 1, model: 'skeleton', bones: true },   // v8h: hooks onto the shoe
   stilts: { hp: 1, speed: [0.9, 1.05], coins: 6, size: 0.4, rise: 1.0, h: 2.1, cross: 1, model: 'skeleton', bones: true },
   trick: { hp: 1, speed: [0.58, 0.68], coins: 9, size: 0.36, rise: 1.0, h: 1.5, cross: 1, model: 'skeleton', bones: true },
@@ -231,6 +236,44 @@ export function dress(type, m) {
     }
     m.joints.fig.position.y = STILT_H;
   }
+  const P = (g, mt, par, p, r, sc) => { const o = new THREE.Mesh(g, mt); o.position.set(...p); if (r) o.rotation.set(...r); if (sc) o.scale.set(...sc); o.castShadow = true; o.userData.keep = 1; par.add(o); return o; };
+  const STD = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...o });
+  if (type === 'umbrella' && m.joints?.body) {   // v8h: a striped umbrella held up high: it folds shut now and then
+    const u = new THREE.Group(); u.position.set(0.1, 1.05, 0.05); m.joints.body.add(u); X.umb = u;
+    P(new THREE.CylinderGeometry(0.018, 0.018, 0.75, 6), STD(0x5a3a22), u, [0, 0.2, 0]);
+    const can = new THREE.Group(); can.position.y = 0.58; u.add(can); X.canopy = can;
+    for (let i = 0; i < 8; i++) P(new THREE.ConeGeometry(0.55, 0.26, 3, 1, true, i / 8 * Math.PI * 2, Math.PI / 4), STD(i % 2 ? 0xffffff : 0xe8384a, { side: THREE.DoubleSide }), can, [0, 0, 0]);
+    P(new THREE.SphereGeometry(0.035, 8, 6), STD(0x5a3a22), can, [0, 0.15, 0]);
+  }
+  if (type === 'rocket' && m.joints?.body) {     // v8h: a home-made rocket pack strapped to its back
+    const r = new THREE.Group(); r.position.set(0, 0.86, -0.22); r.scale.setScalar(1.45); r.rotation.z = 0.25; m.joints.body.add(r); X.pack = r;
+    for (const sx of [-0.09, 0.09]) {
+      P(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 12), STD(0xd8dde4, { metalness: 0.5 }), r, [sx, 0, 0]);
+      P(new THREE.ConeGeometry(0.075, 0.16, 12), STD(0xe8384a), r, [sx, 0.29, 0]);
+      P(new THREE.CylinderGeometry(0.06, 0.08, 0.06, 10), STD(0x3a3a44), r, [sx, -0.24, 0]);
+    }
+    const fl = P(new THREE.ConeGeometry(0.07, 0.35, 10), new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.9 }), r, [0, -0.44, 0], [Math.PI, 0, 0]); fl.visible = false; X.flame = fl; fl.castShadow = false;
+  }
+  if (type === 'shadow') {                        // v8h: nearly see-through, but its shadow shows where it is
+    skinAll(m, SHADOW_MAT); m.root.traverse(o => { if (o.isMesh) o.castShadow = false; });
+    const b = new THREE.Mesh(SHADOW_BLOB.geo, SHADOW_BLOB.mat); b.position.y = 0.03; b.renderOrder = 2; b.userData.keep = 1; m.root.add(b); X.blob = b;
+  }
+  if (type === 'shrinker' && m.joints?.body) {   // v8h: a ray gun with a purple crystal
+    const w = m.joints.AR?.wrist || m.joints.body, g = new THREE.Group(); g.position.set(0, -0.1, 0.06); g.rotation.x = -Math.PI / 2; w.add(g);
+    P(new THREE.CylinderGeometry(0.035, 0.05, 0.28, 10), STD(0x8a92a0, { metalness: 0.7 }), g, [0, 0.1, 0]);
+    for (let i = 0; i < 3; i++) P(new THREE.TorusGeometry(0.055, 0.012, 6, 14), STD(0xffd23f, { metalness: 0.6 }), g, [0, 0.02 + i * 0.07, 0], [Math.PI / 2, 0, 0]);
+    X.gem = P(new THREE.OctahedronGeometry(0.06, 0), new THREE.MeshStandardMaterial({ color: 0xc070ff, emissive: 0x8a2ae0, emissiveIntensity: 0.8 }), g, [0, 0.28, 0]);
+    P(new THREE.CylinderGeometry(0.24, 0.24, 0.035, 18), STD(0x6a2aa8), m.joints.head || m.joints.body, [0, 0.42, 0]);   // a wizard-ish hat
+    P(new THREE.ConeGeometry(0.16, 0.42, 16), STD(0x8a3cff), m.joints.head || m.joints.body, [0, 0.64, 0], [0.15, 0, 0]);
+    P(new THREE.OctahedronGeometry(0.045, 0), STD(0xffd23f), m.joints.head || m.joints.body, [0, 0.64, 0.12]);
+  }
+  if (type === 'lodestone' && m.joints?.body) {  // v8h: a big horseshoe magnet held overhead
+    const g = new THREE.Group(); g.position.set(0, 1.25, 0.05); m.joints.body.add(g); X.mag = g;
+    const red = STD(0xe8384a), blue = STD(0x3a7bff), tip = STD(0xd8dde4, { metalness: 0.7 });
+    X.magArc = P(new THREE.TorusGeometry(0.2, 0.07, 10, 20, Math.PI), red, g, [0, 0.1, 0]);
+    for (const sx of [-1, 1]) { P(new THREE.CylinderGeometry(0.07, 0.07, 0.2, 12), sx < 0 ? red : blue, g, [sx * 0.2, 0.0, 0]); P(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 12), tip, g, [sx * 0.2, -0.13, 0]); }
+    X.magMats = { red, blue };
+  }
   if (type === 'warden' && m.joints?.body) {   // v8h: a tall tower shield with an iron rim and a skull boss, carried in front
     const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7 }), iron = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, roughness: 0.3, metalness: 0.8 }), red = new THREE.MeshStandardMaterial({ color: 0xc8322a, roughness: 0.5 });
     const sh = new THREE.Group(); sh.position.set(0, 0.62, 0.32); m.joints.body.add(sh); X.shield = sh;
@@ -331,6 +374,8 @@ const MAGMA_HOT = 2.3, MAGMA_CYCLE = 4.2;   // hot for 2.3 s, then cool for 1.9 
 function magmaSkin(e, k) { if (e.skin === k) return; e.skin = k; e.m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = MAGMA[k]; }); }
 // v8h: faceted, glassy gem plastic for the gem skeletons
 const CRYSTAL = {};
+const SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x140a1e, transparent: true, opacity: 0.16, depthWrite: false });
+const SHADOW_BLOB = { geo: new THREE.CircleGeometry(0.38, 20).rotateX(-Math.PI / 2), mat: new THREE.MeshBasicMaterial({ color: 0x0a0410, transparent: true, opacity: 0.55, depthWrite: false }) };
 const TYRANT = {
   bone: new THREE.MeshPhysicalMaterial({ color: 0xa89a8e, roughness: 0.4, clearcoat: 0.5, emissive: 0x6a1408, emissiveIntensity: 0.22 }),
   iron: new THREE.MeshStandardMaterial({ color: 0x8a92a0, roughness: 0.3, metalness: 0.75 }),
@@ -437,7 +482,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
     if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
     if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
-    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || type === 'tyrant' || type === 'warden' || type === 'ringer' || T.gem) e.dress = dress(type, m);
+    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || type === 'tyrant' || type === 'warden' || type === 'ringer' || ['umbrella', 'rocket', 'shadow', 'shrinker', 'lodestone'].includes(type) || T.gem) e.dress = dress(type, m);
+    if (type === 'umbrella') { e.umbT = rnd(0, 2); e.umbOpen = true; }
+    if (type === 'rocket') { e.rk = 'walk'; e.rkT = rnd(3, 5); }
+    if (type === 'shrinker') e.shootT = rnd(3, 5);
+    if (type === 'lodestone') { e.polT = rnd(0, 3); e.pol = 1; }
     if (type === 'warden') { m.root.scale.setScalar(1.6); e.wa = m.root.rotation.y; }
     if (type === 'ringer') { m.root.scale.setScalar(1.55); e.bellT = 4; }
     if (type === 'tyrant') { m.root.scale.setScalar(2.3); e.hp += 3 * Math.max(0, Math.floor(wave / 15) - 1); e.maxHp = e.hp; e.tp = 'walk'; e.atkT = 4; e.tt = 0; e.speed = 0.17; }   // slow and steady, whatever the wave
@@ -560,6 +609,9 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     KNOCK = st.knock || 1;
     for (const e of [...list]) {
       if (!hittable(e)) continue;
+      if (e.type === 'umbrella' && e.umbOpen && e.mode === 'walk' && !opts.quake && !opts.blast && Math.hypot(e.x - x, e.z - z) < r + e.T.size) {   // v8h: boing off the umbrella
+        res.clinks++; e.flash = 0.3; e.vy = 2; hooks.onHit(e, at(e, 1.8), 'umbrella'); continue;
+      }
       if (e.type === 'warden' && e.mode === 'walk' && Math.hypot(e.x - x, e.z - z) < r + e.T.size * 1.6) {   // v8h: the shield blocks everything from the front
         const toS = Math.atan2(x - e.x, z - e.z), fa = e.m.root.rotation.y, diff = Math.abs(Math.atan2(Math.sin(toS - fa), Math.cos(toS - fa)));
         if (diff < 1.45 && !opts.quake) { res.clinks++; e.flash = 0.3; hooks.onHit(e, at(e, 1.6), 'shieldblock'); continue; }
@@ -700,7 +752,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
         if (e.armor) { e.armor = 0; e.m.setArmor?.(0); hooks.onArmor?.(e, 'helmet', at(e, 1.4)); }
       // falls through: an unarmoured knight is a skeleton
-      case 'archer': case 'digger': case 'grappler':
+      case 'archer': case 'digger': case 'grappler': case 'umbrella': case 'rocket': case 'shadow': case 'shrinker': case 'lodestone':
       case 'viking': case 'barrel': case 'ninja': case 'totem': case 'priest': case 'drummer': case 'cannon': case 'pogo':
       case 'skeleton': {
         const fresh = e.mode !== 'down' && !e.knocks && !opts.blast;   // v8h: one stomp from full health: the juicy pancake kill
@@ -1293,6 +1345,40 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             } else sp *= 0.15;
             break;
           }
+          case 'umbrella': {   // v8h: umbrella open (stomps bounce off) ~2.6s, then folds shut ~1.4s
+            e.umbT -= dt; const c = e.dress?.canopy;
+            if (e.umbT <= 0) { e.umbOpen = !e.umbOpen; e.umbT = e.umbOpen ? rnd(2.3, 3) : rnd(1.3, 1.6); }
+            if (c) { const want = e.umbOpen ? 1 : 0.18; c.scale.x += (want - c.scale.x) * Math.min(1, dt * 10); c.scale.z = c.scale.x; c.scale.y = 0.6 + 0.4 * c.scale.x; }
+            break;
+          }
+          case 'rocket': {   // v8h: lights its rocket pack (shakes and smokes), then blasts straight at the castle
+            const X2 = e.dress || {};
+            if (e.rk === 'walk') { e.rkT -= dt; if (e.rkT <= 0 && e.hd < 8) { e.rk = 'light'; e.rkT = 1.0; say(e.x, 'playFuse'); } }
+            else if (e.rk === 'light') { sp = 0; e.rkT -= dt; m.root.position.x += Math.sin(t * 60) * 0.02; if (Math.random() < dt * 20) fx.puff?.(at(e, 0.5), 1); if (X2.flame) { X2.flame.visible = Math.random() < 0.5; } if (e.rkT <= 0) { e.rk = 'fly'; e.rkT = 1.7; say(e.x, 'playWhoosh'); } }
+            else if (e.rk === 'fly') { const H2 = HOARD(); dx = H2.x - e.x; dz = H2.z - e.z; len = Math.hypot(dx, dz) || 1; sp = 3.4; e.rkT -= dt; if (X2.flame) { X2.flame.visible = true; X2.flame.scale.setScalar(0.9 + Math.random() * 0.4); } if (Math.random() < dt * 30) fx.puff?.(at(e, 0.4), 1); if (e.rkT <= 0) { e.rk = 'spent'; e.speed *= 0.8; if (X2.flame) X2.flame.visible = false; fx.puff?.(at(e, 0.6), 5); } }
+            break;
+          }
+          case 'shadow': {   // v8h: flickers into view now and then
+            const vis = Math.sin(t * 1.7 + e.wob) > 0.93; SHADOW_MAT.opacity = 0.16; if (e.dress?.blob) e.dress.blob.scale.setScalar(1 + 0.08 * Math.sin(t * 5));
+            m.root.traverse(o => { if (o.isMesh && o.material === SHADOW_MAT) o.visible = true; });
+            if (vis !== e.shVis) { e.shVis = vis; e.m.setFlash?.(vis ? 0.6 : 0); }
+            break;
+          }
+          case 'shrinker': {   // v8h: aims its ray gun at the foot (0.9s), then zaps where the foot WAS: move away and it misses
+            e.shootT -= dt; const fp = hooks.footPos?.();
+            if (e.shootT < 0.9 && fp && e.panic <= 0) {
+              if (!e.aimAt) { e.aimAt = { x: fp.x, z: fp.z }; hooks.onShrinkAim?.(e, e.aimAt); }
+              sp = 0; e.draw = 1; e.faceX = e.aimAt.x; e.faceZ = e.aimAt.z; if (e.dress?.gem) e.dress.gem.scale.setScalar(1 + 0.6 * (1 - Math.max(0, e.shootT) / 0.9));
+              if (e.shootT <= 0) { hooks.onShrinkZap?.(e, e.aimAt); e.aimAt = null; e.draw = 0; e.shootT = rnd(5, 7); if (e.dress?.gem) e.dress.gem.scale.setScalar(1); }
+            } else if (e.aimAt) { e.aimAt = null; e.draw = 0; }
+            break;
+          }
+          case 'lodestone': {   // v8h: its magnet flips: blue pushes the foot away, red pulls it in (that's your chance)
+            e.polT -= dt; if (e.polT <= 0) { e.pol = -e.pol; e.polT = e.pol > 0 ? rnd(2.2, 2.8) : rnd(2.8, 3.4); say(e.x, 'playZap'); }
+            const X3 = e.dress; if (X3?.magArc) X3.magArc.material = e.pol > 0 ? X3.magMats.red : X3.magMats.blue;
+            if (X3?.mag) X3.mag.rotation.y += dt * (e.pol > 0 ? 3 : -3);
+            break;
+          }
           case 'warden': {   // v8h: walks on, but slowly turns its shield to face the foot: get round behind it
             const fp = hooks.footPos?.();
             if (fp) { const want = Math.atan2(fp.x - e.x, fp.z - e.z); let d = Math.atan2(Math.sin(want - e.wa), Math.cos(want - e.wa)); e.wa += clamp(d, -1.15 * dt, 1.15 * dt); }
@@ -1685,6 +1771,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     spawn, spawnAt, conga, setXray, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
+    magnets() { return list.filter(e => e.type === 'lodestone' && e.mode === 'walk' && alive(e)); },   // v8h
     knockDown(e) { if (alive(e) && e.mode === 'walk') { e.hook = false; fling(e); e.flash = 0.6; } },   // v8h: thrown off the shoe
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },
     get alive() { return list.filter(alive).length; },

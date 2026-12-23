@@ -622,6 +622,11 @@ const INTRO = {
   balloon: ['Balloon Bones!', 'They float in on three balloons. Every stomp pops one!'],
   viking: ['Shieldbeards!', 'Their big shield blocks two stomps. Break it, then squash them.'],
   priest: ['Bone Priests!', 'They stay back and raise bonelings from the ground. Get them first!'],
+  umbrella: ['Umbrella Bones!', 'While the umbrella is open your stomps just bounce off. Wait until it folds shut, then stomp!'],
+  rocket: ['Rocket Bones!', 'It lights the rocket pack on its back, shakes and smokes, then blasts straight at your castle. Stomp it while it is lighting up!'],
+  shadow: ['Shadow Bones!', 'Almost invisible: watch for the dark shadow on the ground and stomp that.'],
+  shrinker: ['Shrinkers!', 'They aim a ray gun at your foot (a purple circle) and zap: move away in time or your foot shrinks for a while.'],
+  lodestone: ['Lodestones!', 'Their magnet flips: blue pushes your foot away, red pulls it in. Stomp them while the magnet is red.'],
   grappler: ['Grapplers!', 'They throw a hook onto your shoe: it slows your foot and drains energy. Shake the mouse hard to throw them off, or stomp them first.'],
   spook: ['Ghost Bones!', 'They fade in and out. While they are see-through your foot goes right through: stomp when they turn solid.'],
   stilts: ['Stilt Bones!', 'Tall and fast on stilts. The first stomp knocks the stilts away and it crashes down.'],
@@ -649,12 +654,12 @@ const INTRO = {
 // v8f: three new kinds slotted in (halfbones 4, magma 9, warden 13); the rest moved back a little
 // v8h: wave 1 only plain skeletons; then a new kind every 2nd wave (2-10), later every 3rd (13-25), every 4th (29-45)
 // and every 5th wave after that
-const UNLOCK_ORDER = ['boneling', 'barrel', 'halfbones', 'knight', 'archer', 'stilts', 'balloon', 'hound', 'magma', 'spook', 'grappler', 'pogo', 'bomber',
-  'viking', 'trick', 'twin', 'ninja', 'big', 'totem', 'digger', 'drummer', 'cannon', 'priest', 'frost', 'mage', 'rider'];
+const UNLOCK_ORDER = ['boneling', 'barrel', 'halfbones', 'knight', 'archer', 'stilts', 'balloon', 'hound', 'magma', 'spook', 'grappler', 'umbrella', 'pogo', 'bomber', 'rocket',
+  'viking', 'trick', 'twin', 'shadow', 'ninja', 'big', 'shrinker', 'totem', 'digger', 'drummer', 'lodestone', 'cannon', 'priest', 'frost', 'mage', 'rider'];
 const UNLOCK = { skeleton: 1 };
 // v8h: every 2 waves at first, then every 3, and from wave 25 on a new one every 2-3 waves so late runs stay fresh
 { let w = 0; UNLOCK_ORDER.forEach((t, i) => { w += i < 5 ? 2 : i < 10 ? 3 : i % 2 ? 2 : 3; UNLOCK[t] = w; }); }
-const WEIGHT = { grappler: 1, spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
+const WEIGHT = { umbrella: 1.1, rocket: 1, shadow: 1, shrinker: 0.8, lodestone: 0.8, grappler: 1, spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
   ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
@@ -1231,6 +1236,7 @@ function onHit(e, pos, kind) {
   else if (kind === 'pop') { pow(['TA-DA!', 'SURPRISE!'], pos, 'small'); return; }
   else if (kind === 'knockoff') { pow(['KNOCKED OFF!', 'YEEHAW!'], pos, 'big'); hitstop(0.08); addTrauma(0.25); punch(0.5, pos); }
 
+  else if (kind === 'umbrella') { if (now - (tyr.umbT || -9) > 0.6) { tyr.umbT = now; pow(['BOING!', 'BOUNCE!'], pos, 'small'); call('playPogoBoing'); if ((tyr.uHints = (tyr.uHints || 0) + 1) <= 2) floater('Wait till it folds shut!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
   else if (kind === 'shieldblock') { if (now - (tyr.shieldT || -9) > 0.7) { tyr.shieldT = now; pow(['CLANG!', 'BLOCKED!'], pos, 'small'); call('playArmorClang', 1); if ((tyr.wHints = (tyr.wHints || 0) + 1) <= 3) floater('Get behind the shield!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
   else if (kind === 'tyrantblock') { if (now - (tyr.blockT || -9) > 0.8) { tyr.blockT = now; pow(['CLANG!', 'TOO TOUGH!'], pos, 'small'); call('playArmorClang', 1); if (tyr.fistHints < 3 && e.tp !== 'down') floater('Wait for it to slam, then stomp its fist!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
   else if (kind === 'tyrant') { pow(['CRUNCH!', 'KRAK!', 'WHAM!'], pos, 'big'); hitstop(0.1); addTrauma(0.35); punch(0.7, pos); fx.ring(e.fistX, e.fistZ, 1.2, 0xffd23f); }
@@ -1348,6 +1354,14 @@ function boneSpear() {
   const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.3, 10), mat); g.add(sh);
   for (const y of [-0.65, 0.65]) for (const x of [-0.08, 0.08]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat); b.position.set(x, y, 0); g.add(b); }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+function onShrinkAim(e, a) { addMark(a.x, a.z, 0.95, 0.9, 0xb04bff, 'shrink'); }
+function onShrinkZap(e, a) {
+  for (const k of [...tyr.marks]) if (k.kind === 'shrink' && Math.hypot(k.x - a.x, k.z - a.z) < 0.1) dropMark(k);
+  fx.arc(e.x, e.z, a.x, a.z); call('playZap');
+  const fp = foot.root.position;
+  if (Math.hypot(fp.x - a.x, fp.z - a.z) < 1.05) { run.shrinkT = 5; pow(['SHRUNK!', 'TINY!'], fp.clone().setY(1.8), 'big hurt'); if ((tyr.sHints = (tyr.sHints || 0) + 1) <= 2) floater('Move away from the purple circle!', fp.clone().setY(2.4), 'bad'); }
+  else pow(['MISSED!'], new THREE.Vector3(a.x, 0.8, a.z), 'small');
 }
 function onBell(e, kind) {   // v8h: the Bell Ringer
   if (kind === 'warn') { addMark(e.x, e.z, BELL_R, 1.1, 0xffc23a, 'bell'); return; }
@@ -1666,7 +1680,7 @@ function collect(o) {
 }
 function removeOrb(o, dispose = true) { if (dispose) o.b.dispose(); const i = orbs.indexOf(o); if (i >= 0) orbs.splice(i, 1); }
 function clearPowers() { for (const o of [...orbs]) removeOrb(o); for (const o of popping) o.b.dispose(); popping.length = 0; }
-const TIMERS = ['zapT', 'magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
+const TIMERS = ['shrinkT', 'zapT', 'magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
 function updatePowers(dt) {
   winterStep();
   const fp = foot.root.position;
@@ -1770,7 +1784,7 @@ function meteor(x, z) {
 
 // ---------------------------------------------------------------- input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
-let aimX = 0, aimZ = 0, pointerOn = false, footSlow = 1;
+let aimX = 0, aimZ = 0, pointerOn = false, footSlow = 1, footShrink = 1;
 let wasOverHoard = false, noStompT = -9;
 
 // ---------------------------------------------------------------- title screen: poke the foot to start
@@ -1911,7 +1925,7 @@ function chainZap(x, z, r) {
 }
 function impact(x, z) {
   run.stomps++;
-  let r = st.radius;
+  let r = st.radius * (run.shrinkT > 0 ? 0.6 : 1);   // v8h: shrunk by a Shrinker
   const opts = {};
   if (st.quake && run.stomps % 8 === 0) { opts.quake = true; r *= 2.6; }
   else if (run.superArmed) { run.superArmed = false; superStomp(x, z); return; }
@@ -2436,10 +2450,18 @@ function update(rdt) {
   else { const q = (p - 0.78) / 0.22; lift = (L + 0.12) * (1 - q * q * q); }
   if (state === 'title' || state === 'loading') lift = titleLift(L, p);
 
-  const scale = st.radius / 0.6 * 0.95;
+  footShrink += ((run?.shrinkT > 0 ? 0.62 : 1) - footShrink) * Math.min(1, dt * 6);
+  const scale = st.radius / 0.6 * 0.95 * footShrink;
   foot.root.scale.setScalar(scale);
   const k = Math.min(1, dt * 14 * footSlow);
-  const tx = state === 'title' || state === 'loading' ? titleSpot().x : aimX, tz = state === 'title' || state === 'loading' ? titleSpot().z : aimZ;
+  let tx = state === 'title' || state === 'loading' ? titleSpot().x : aimX, tz = state === 'title' || state === 'loading' ? titleSpot().z : aimZ;
+  if (state === 'run') for (const mg of enemies.magnets?.() || []) {   // v8h: Lodestones push the foot away (blue) or pull it in (red)
+    const fx0 = foot.root.position.x, fz0 = foot.root.position.z, dx = mg.x - fx0, dz = mg.z - fz0, d = Math.hypot(dx, dz) || 1, R = 3.2;
+    if (d > R) continue;
+    const k = 1 - d / R;
+    if (mg.pol > 0) { tx += (mg.x - tx) * 0.5 * k; tz += (mg.z - tz) * 0.5 * k; }
+    else { tx = fx0 - dx / d * 1.6 * k + (tx - fx0) * (1 - k); tz = fz0 - dz / d * 1.6 * k + (tz - fz0) * (1 - k); }
+  }
   foot.root.position.x += (tx - foot.root.position.x) * k;
   foot.root.position.z += (tz - foot.root.position.z) * k;
   if (state === 'rest' || state === 'tree' || state === 'break') {
@@ -2511,7 +2533,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTyrant, onBell, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTyrant, onBell, onShrinkAim, onShrinkZap, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });

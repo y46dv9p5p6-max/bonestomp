@@ -66,6 +66,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       E.clear(); const rg = E.spawnAt('ringer', 2, 3, 20, 'walk'); rg.y = 0; rg.speed = 0; rg.bellT = 0.2; const sk = mk('skeleton', 3, 3.5); sk.speed = 1;
       G.aimAt(2.5, 3.2); for (let i = 0; i < 25; i++) G.tick(1, 0.03); const stun = G._tyr().stun > 0, fast = sk.drumBuff > 0;
       log.push([`warden: front blocked ${front.clinks === 1 && front.hits === 0}, back hits ${back.hits}; ringer gong stuns ${stun}, speeds up ${fast}`, front.clinks === 1 && back.hits === 1 && w.hp < hp0 && stun && fast]); E.clear(); }
+    // v8h: umbrella (bounces stomps while open), rocket (blasts at the castle), shrinker (zaps the foot small), lodestone (pulls the foot while red)
+    { E.clear(); const u = mk('umbrella', 2, 2); u.umbOpen = true; u.umbT = 9; const r1 = S(u.x, u.z, 0.4); u.umbOpen = false; u.umbT = 9; const r2 = S(u.x, u.z, 0.4);
+      E.clear(); const H = G.world.home, rk = mk('rocket', H.x + 5, H.z); rk.speed = 0.5; rk.rk = 'light'; rk.rkT = 0.01; const d0 = Math.hypot(rk.x - H.x, rk.z - H.z); for (let i = 0; i < 12; i++) E.update(0.05, i * 0.05); const d1 = Math.hypot(rk.x - H.x, rk.z - H.z);
+      E.clear(); G.aimAt(2, 3); for (let i = 0; i < 20; i++) G.tick(1, 0.03); const fp = G.foot().root.position, sh = mk('shrinker', fp.x + 2.5, fp.z); sh.shootT = 0.5; for (let i = 0; i < 20; i++) G.tick(1, 0.03); const shrunk = G.run.shrinkT > 0;
+      E.clear(); G.run.shrinkT = 0; G.aimAt(-2, 3); for (let i = 0; i < 20; i++) G.tick(1, 0.03); const lx = G.foot().root.position.x, lo = mk('lodestone', lx + 2, 3); lo.pol = 1; lo.polT = 9; for (let i = 0; i < 20; i++) G.tick(1, 0.03); const pulled = G.foot().root.position.x - lx;
+      log.push([`umbrella bounce ${r1.clinks}/${r1.hits} then hit ${r2.hits}; rocket ${d0.toFixed(1)}->${d1.toFixed(1)}; shrunk ${shrunk}; magnet pull ${pulled.toFixed(2)}`, r1.clinks === 1 && r2.hits === 1 && d0 - d1 > 1.2 && shrunk && pulled > 0.3]); E.clear(); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);
