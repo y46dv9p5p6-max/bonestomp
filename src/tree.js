@@ -36,6 +36,7 @@ export const NODES = [
   { id: 'broth', b: 'stamina', name: 'Bone broth', desc: 'Every stomped enemy gives back 0.6 energy per rank.', cost: [120, 260, 520], x: -470, lv: 4.35, req: 'nap' },
   { id: 'second', b: 'stamina', name: 'Second wind', desc: 'Once per run, get back up with 40% energy.', cost: 320, x: -484, lv: 5.55, req: 'broth' },
   { id: 'icepack', b: 'stamina', name: 'Ice pack', desc: 'Once per wave, when energy drops below 25%, get 20 back.', cost: 700, x: -440, lv: 6.6, req: 'iron' },
+  { id: 'mitts', b: 'stamina', name: 'Oven mitts', desc: 'Stomping a glowing Magma Bones no longer burns your foot: it smashes it.', cost: 420, x: -486, lv: 7.7, req: 'icepack', icon: ['ENEMY_ICONS', 'magma'] },
   // power: low on the right
   { id: 'quick', b: 'power', name: 'Quick feet', desc: '+8% stomp speed per rank.', cost: [12, 32, 75], x: 150, lv: 0.95, req: 'bare' },
   { id: 'crush', b: 'power', name: 'Bone crusher', desc: 'Your stomps hit skeletons harder. Rank 1: 2 stomps instead of 3. Rank 2: one stomp. Rank 3: even big elite skeletons go in one.', cost: [60, 220, 520], x: 376, lv: 1.12, req: 'quick' },
@@ -53,6 +54,7 @@ export const NODES = [
   { id: 'owl', b: 'greed', name: 'Night owl', desc: 'Coins at night count triple instead of double.', cost: 320, x: -268, lv: 5.8, req: 'combo' },
   { id: 'interest', b: 'greed', name: 'Piggy bank', desc: 'Start each run with a bonus of 10% of your coins (up to 250).', cost: 550, x: -300, lv: 7.0, req: 'owl' },
   { id: 'goldrush', b: 'greed', name: 'Gold rush', desc: 'Golden skeletons (3 stomps each) show up twice as often and pay double.', cost: 900, x: -360, lv: 8.2, req: 'interest' },
+  { id: 'hunter', b: 'greed', name: 'Bounty hunter', desc: 'Bounties and combo challenges pay double and give you 5 more seconds.', cost: 1100, x: -380, lv: 9.45, req: 'goldrush', icon: ['EVENT_ICONS', 'gift'] },
   // hunter: off the sandal, hugging the trunk on the left
   { id: 'goggles', b: 'hunt', name: 'Hound collar', desc: 'Bone hounds run 30% slower.', cost: 90, x: -136, lv: 3.6, req: 'sandal', icon: ['ENEMY_ICONS', 'hound'] },
   { id: 'orbs', b: 'hunt', name: 'Lucky charms', desc: 'Power-up bubbles drop twice as often and last 40% longer.', cost: 120, x: -150, lv: 4.75, req: 'goggles', icon: ['POWER_ICONS', 'mega'] },
@@ -134,6 +136,7 @@ export function stats(owned) {
     icepack: has('icepack'),
     aftershock: has('aftershock'),
     goldrush: has('goldrush'),
+    mitts: has('mitts'), hunter: has('hunter'),
     goggles: has('goggles'),
     batnet: has('batnet'),
     whack: has('whack'),

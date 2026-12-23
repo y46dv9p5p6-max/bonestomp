@@ -1647,10 +1647,11 @@ function startBounty(e, T, reward) {
   const marker = new THREE.Group(); marker.add(new THREE.Mesh(MARK.cone, MARK.mat));
   const rg = new THREE.Mesh(GEYSER.ring, GEYSER.edge); rg.scale.setScalar(0.6); rg.position.y = -2.15; marker.add(rg);
   scene.add(marker);
+  if (st.hunter) { T += 5; reward *= 2; }
   goal = { kind: 'bounty', e, t: T, T, reward, marker };
   e.flash = 0.5; call('playShrine');
 }
-function startChallenge(target, T, reward) { endGoal(); goal = { kind: 'combo', target, t: T, T, reward }; }
+function startChallenge(target, T, reward) { endGoal(); if (st.hunter) { T += 5; reward *= 2; } goal = { kind: 'combo', target, t: T, T, reward }; }
 function endGoal() { if (goal?.marker) scene.remove(goal.marker); goal = null; const g = $('goal'); if (g) g.hidden = true; }
 function winGoal(pos) {
   const g = goal; endGoal();

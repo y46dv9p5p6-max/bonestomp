@@ -336,7 +336,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
         // Magma Bones glowing hot: the foot gets burned and the skeleton shrugs it off (water boots ignore the heat)
-        if (e.type === 'magma' && e.heat % MAGMA_CYCLE < MAGMA_HOT) { res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
+        if (e.type === 'magma' && e.heat % MAGMA_CYCLE < MAGMA_HOT && !st.mitts) { res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
         if (e.T.digger && e.under) { res.clinks++; hooks.onHit(e, at(e, 0.3), 'dirt'); continue; }
         // Grabby Hand still under the dirt

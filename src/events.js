@@ -199,18 +199,18 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
         const c = enemies.list.filter(e => e.mode === 'walk' && !e.T.boss && !e.T.still && !e.under);
         if (!c.length) return { life: 0.1 };
         const e = c.reduce((a, b) => (b.hd > a.hd ? b : a));   // the one furthest from the castle
-        const reward = 20 + 4 * wave();
-        hooks.bounty(e, 14, reward);
-        hooks.banner('Bounty!', `Stomp the marked skeleton within 14 seconds for ${reward} coins`, 'gold', 'gift');
+        const h = stats().hunter, reward = (20 + 4 * wave()) * (h ? 2 : 1);
+        hooks.bounty(e, 14, 20 + 4 * wave());
+        hooks.banner('Bounty!', `Stomp the marked skeleton within ${h ? 19 : 14} seconds for ${reward} coins`, 'gold', 'gift');
         return { life: 0.1 };
       },
     },
     combo: {
       w: () => (wave() >= 2 ? 1.3 : 0),
       start() {
-        const target = 6 + Math.min(8, Math.floor(wave() / 3)), reward = 15 + 3 * wave();
+        const h = stats().hunter, target = 6 + Math.min(8, Math.floor(wave() / 3)), reward = 15 + 3 * wave();
         hooks.challenge(target, 15, reward);
-        hooks.banner('Combo challenge!', `Reach a ×${target} combo within 15 seconds for ${reward} coins`, 'gold', 'lucky');
+        hooks.banner('Combo challenge!', `Reach a ×${target} combo within ${h ? 20 : 15} seconds for ${reward * (h ? 2 : 1)} coins`, 'gold', 'lucky');
         return { life: 0.1 };
       },
     },
