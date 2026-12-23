@@ -456,6 +456,9 @@ function applyQuality() {
   const cap = Math.min(devicePixelRatio, gfxMode === 'fancy' ? 2 : 1.5);
   renderer.setPixelRatio(Math.min(cap, AQ.prs[AQ.lvl]));
   post.enabled = gfxMode === 'fancy' && AQ.lvl < 4;
+  enemies?.setShadowDetail?.(gfxMode === 'fancy' && AQ.lvl < 3);
+  world?.setDetail?.([1, 1, 0.8, 0.65, 0.5, 0.4, 0.3][AQ.lvl] * (gfxMode === 'fancy' ? 1 : 0.7));
+  AQ.shadowSkip = AQ.lvl >= 2;   // the shadow map is redrawn every other frame
   resize();
 }
 function autoQuality(raw) {
@@ -1950,8 +1953,9 @@ async function start(data) {
   $('loadTxt').textContent = save.camp ? `👉 Click the giant foot to carry on at wave ${save.camp.wave}!` : '👉 Click the giant foot to start!';
   state = 'title';
   const clock = new THREE.Clock();
-  renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); post.render(); });
-  window.__game = { foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  let frameN = 0;
+  renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); renderer.shadowMap.autoUpdate = !AQ.shadowSkip || (frameN++ & 1) === 0; post.render(); });
+  window.__game = { renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;

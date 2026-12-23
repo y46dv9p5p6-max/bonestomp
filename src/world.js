@@ -796,6 +796,7 @@ vEm = aEm * (0.7 + 0.3 * sin(uTime * 3.1 + position.x * 5.0 + position.y * 7.0))
     im.frustumCulled = false;
     im.userData.lavaColor = lavaCols;
     if (k === 0) im.userData.lavaGeo = ashTuft;
+    im.userData.full = list.length;   // v8f: setDetail() draws fewer of them on slow devices (spots are random, so it thins evenly)
     root.add(im); vegMeshes.push(im); tuftMeshes.push(im);
   });
   // flowers: little clumps
@@ -3114,6 +3115,8 @@ void main() {
     // v3: ground damage, events and garden upgrades
     crack, crater, hole, spawnProp, resetGround,
     setUpgrades, sprinklerBurst,
+    // v8f performance: 1 = every ground tuft, 0.5 = half of them
+    setDetail(k) { for (const im of tuftMeshes) im.count = Math.max(1, Math.round(im.userData.full * Math.max(0.2, Math.min(1, k)))); },
     gnome: () => gnomeH,
     // v7: the castle with 3 lives { x, z, r, root, level, setDamage(0..3, animate = true), hit(power = 1, fromX, fromZ), collapse(), reset(), top() -> Vector3 }
     home: { x: home.x, z: home.z, r: home.r, root: home.root, get level() { return home.level; }, setDamage: home.setDamage, hit: home.hit, collapse: home.collapse, reset: home.reset, top: home.top },

@@ -155,6 +155,13 @@ function lootMesh(n) {
 const ICE_GEO = new THREE.IcosahedronGeometry(1, 1);
 const ICE_MAT = new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.55, emissive: 0x2a6a8a, emissiveIntensity: 0.25, flatShading: true, depthWrite: false });
 
+// v8f performance: with full detail every part casts a shadow; on reduced detail only the skull and the ribcage do
+// (each shadow-casting part is one more draw call per frame in the shadow pass)
+let SHADOW_FULL = true;
+function shadowify(m) {
+  const body = m.joints?.body;
+  m.root.traverse(o => { if (o.isMesh) o.castShadow = SHADOW_FULL || o.name === 'skull' || o.parent === body || !body; });
+}
 export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => false, stats = () => ({}), holes = () => [], slowAt = () => 1, mods = () => ({}) }) {
   const list = [];
   const pan = (x, fn) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1), fn) : fn());
@@ -164,7 +171,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     const T = TYPES[type], m = build(T.model || type, T.opts);
     if (T.golden) gild(m.root);
     scene.add(m.root);
-    m.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    shadowify(m);
     let hp = T.hp;
     if (type === 'brute') hp += 2 * Math.floor((wave - 1) / 5);
     if (type === 'king') hp += 3 * Math.floor(Math.max(0, wave - 10) / 10);
@@ -1182,7 +1189,9 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     }
   }
 
+  function setShadowDetail(full) { if (SHADOW_FULL === full) return; SHADOW_FULL = full; for (const e of list) shadowify(e.m); }
   return {
+    setShadowDetail,
     spawn, spawnAt, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
