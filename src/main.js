@@ -2088,6 +2088,7 @@ async function start(data) {
   // v8f: the foot is the only way in; this line just says so (it is not a button)
   const verb = TOUCH ? 'Tap' : 'Click';
   $('loadTxt').textContent = save.camp ? `👉 ${verb} the giant foot to carry on at wave ${save.camp.wave}!` : `👉 ${verb} the giant foot to start!`;
+  if (save.runs) { const got = TROPHIES.filter(t => save.trophies[t.id]).length; const n = document.createElement('small'); n.className = 'bestline'; n.textContent = `Best wave: ${save.bestWave} · Trophies: ${got}/${TROPHIES.length}`; $('loadTxt').append(n); }
   if (TOUCH) $('tapfoot').lastChild.textContent = 'Tap me!';
   state = 'title';
   const clock = new THREE.Clock();
