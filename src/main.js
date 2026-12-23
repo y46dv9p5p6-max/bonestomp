@@ -770,7 +770,33 @@ function pickGem() { let r = Math.random() * 100; for (const [g, w] of GEMS) if 
 const graveCount = n => Math.min(world.graves.length, 3 + n);
 // v8f: modifiers without their own icon show the enemy they're about
 const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
+// ---------- v8h: Boss Rush: one boss fight after another (with a few minions), a card pick after every round ----------
+// Round r is played at wave RUSH_START + r - 1. Rounds 1-6 bring each boss once (the Tyrant last), then two at a time.
+// The castle falling here costs you nothing: your coins and skill tree stay.
+const RUSH_START = 12, RUSH_UNLOCK = 12;
+const RUSH_BOSSES = ['brute', 'warden', 'king', 'ringer', 'titan', 'tyrant'];
+function rushList(r, n) {
+  const minis = ['brute', 'warden', 'king', 'ringer', 'titan'];
+  const bosses = r <= 6 ? [RUSH_BOSSES[r - 1]] : r % 6 === 0 ? ['tyrant', pick(minis)] : [pick(minis), pick(minis)];
+  const BOSSY = new Set([...RUSH_BOSSES, 'golden']);
+  const fodder = waveList(n, null).filter(t => !BOSSY.has(qType(t)) && !GEM_TYPES.includes(qType(t))).slice(0, Math.min(14, 3 + 2 * r));
+  const q = [...fodder.slice(0, 2), ...bosses, ...fodder.slice(2)];
+  return q;
+}
+function startRushWave(n) {
+  const r = run.rush.round = n - RUSH_START + 1;
+  run.mod = null; run.finisher = false;
+  run.wave = n; run.queue = rushList(r, n); run.spawnT = 1.4; run.fenceLeft = st.fence; run.iceUsed = false;
+  if (r > 1 && r % 5 === 1) flipMap();
+  world.setGraves(graveCount(n));
+  const types = run.queue.map(qType), bosses = types.filter(t => RUSH_BOSSES.includes(t));
+  world.setMood?.('bloodmoon', bosses.includes('tyrant') ? 1 : 0);
+  banner(`Boss Rush · round ${r}`, bosses.map(b => BOSS_NAME[b] || b).join(' + ') + (r === 1 ? ' · Your castle can fall here without costing you anything.' : ''), 'boss', icon('ENEMY_ICONS', bosses[0]));
+  call('playBossWarning'); addTrauma(0.4);
+  for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
+}
 function startWave(n) {
+  if (run.rush) return startRushWave(n);
   for (const w of [5, 10, 20, 30]) if (n >= w) trophy('w' + w);
   const boss = n % 8 === 0 || isMega(n) || !!miniBoss(n);
   const ME = { ...MOD_ENEMY, giants: 'big', armored: 'knight', swarm: 'boneling' };   // v8g: a mod only once its enemy has been met
@@ -797,7 +823,7 @@ function startWave(n) {
 
   for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
 }
-function startRun() {
+function startRun(rush = false) {
   if (world?.theme?.() && world.theme() !== mapPref()) setMap(mapPref(), false);   // v8h: a new run starts on your own map (the island may have flipped)
   flip.t = -1; if (world?.root) { world.root.rotation.x = 0; world.root.position.y = 0; }
   for (const g of world.allGraves?.(99) || []) world.sealGrave(g, false);   // v8h: old seals crumble
@@ -812,21 +838,22 @@ function startRun() {
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
     crossed: 0, lost: 0, trickHints: 0, sealHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, hp: st.castleHp, maxHp: st.castleHp, lives: 1, maxLives: 1, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
+  run.rush = rush ? { round: 1 } : null;   // v8h: Boss Rush
   state = 'run';
 
   $('title').hidden = true; $('tree').hidden = true;
   restT = 0; lie = 0; dayT = 0; wasNight = false;
   // v8c: carry on where the foot gave out, with the castle as damaged as it was (bought Stone walls still add lives)
-  const camp = save.camp;
+  const camp = rush ? null : save.camp;
   if (camp) {
     const lost = camp.hpLost ?? (camp.lost || 0) * run.maxHp / 3;      // older saves counted lives
     run.hp = Math.max(1, Math.round(run.maxHp - lost));
     setCastleLook(false); updateCastleHud();
   }
   updateCastleHud();
-  startWave(camp ? camp.wave : 1);
+  startWave(rush ? RUSH_START : camp ? camp.wave : 1);
   if (camp) setTimeout(() => { if (state === 'run') floater(run.hp < run.maxHp ? `Back at wave ${camp.wave} · castle ${Math.ceil(run.hp)}/${run.maxHp} HP` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
-  if (st.interest && save.coins > 0) {
+  if (st.interest && save.coins > 0 && !rush) {
     const b = Math.min(250, Math.floor(save.coins * 0.1));
     if (b > 0) { save.coins += b; persist(); setTimeout(() => { banner('Piggy bank', `+${b} coins interest`); call('playBuy'); }, 1800); }
   }
@@ -839,6 +866,7 @@ function exhausted() {
   }
   // v8g: running out of energy never hurts the castle: only skeletons that reach it do. Your foot rests, you upgrade,
   // and you carry on at the same wave with the castle exactly as damaged as it was.
+  if (run.rush) { banner('Boss Rush over!', `Your foot gave out in round ${run.rush.round}. Best: round ${save.rushBest || 0}.`, 'boss'); endRun(false); return; }
   save.camp = { wave: run.wave, hpLost: run.maxHp - run.hp };
   banner('Your foot is worn out!', `Time for a rest. Upgrade, then carry on at wave ${run.wave}.`, 'boss');
   endRun(false);
@@ -850,7 +878,7 @@ function endRun(fell) {
   run.queue.length = 0;
   enemies.crumbleAll?.();
   clearPowers(); clearProps(); clearShots(); clearGeysers(); events.reset(); world.winter?.(false);
-  save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
+  save.runs++; if (!run.rush) save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
   if (!fell) sfx.playExhausted();
@@ -858,13 +886,14 @@ function endRun(fell) {
 }
 function showTree() {
   state = 'tree';
-  $('treeTitle').textContent = run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
+  $('treeTitle').textContent = run.rush ? `Boss Rush: round ${run.rush.round}` : run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
+  { const rb = $('rushBtn'), ok = (save.bestWave || 0) >= RUSH_UNLOCK; if (rb) { rb.hidden = !!run.brk; rb.disabled = !ok; rb.innerHTML = ok ? `☠ Boss Rush<small>${save.rushBest ? `best: round ${save.rushBest}` : 'boss after boss'}</small>` : `☠ Boss Rush<small>reach wave ${RUSH_UNLOCK} to unlock</small>`; } }
   $('again').textContent = run.brk ? `Keep stomping · wave ${run.wave + 1}` : save.camp ? `Carry on at wave ${save.camp.wave}` : 'Start over at wave 1';
 
   { const got = TROPHIES.filter(t => save.trophies[t.id]).length;
     $('trophies').innerHTML = `<b>Trophies ${got}/${TROPHIES.length}</b>` + TROPHIES.map(t => `<span class="tr${save.trophies[t.id] ? ' got' : ''}" title="${t.name}: ${t.desc} (+${t.coins} coins)${save.trophies[t.id] ? ' ✓' : ''}">${t.ico}</span>`).join(''); }
   $('sum').innerHTML = '';
-  [[`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
+  [run.rush ? [`Round ${run.rush.round}`, 'of Boss Rush'] : [`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
     const li = document.createElement('li'); const s = document.createElement('b'); s.textContent = a; li.append(s, ' ' + b); $('sum').append(li);
   });
   drawTree();
@@ -1618,8 +1647,9 @@ function castleFell() {
   world.home?.collapse?.();
   call('playCastleCollapse'); call('stopMusic');
   slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
-  banner('Your castle fell!', `You reached wave ${run.wave}. Everything is gone: start over with no coins and no upgrades.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
-  wipeOut();
+  if (run.rush) banner('Boss Rush over!', `The castle fell in round ${run.rush.round}. Nothing is lost: your coins and skills stay.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  else { banner('Your castle fell!', `You reached wave ${run.wave}. Everything is gone: start over with no coins and no upgrades.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  wipeOut(); }
   updateCastleHud();
   endRun(true);
 }
@@ -1965,6 +1995,7 @@ canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') point
 canvas.addEventListener('pointercancel', () => { pointerOn = false; });
 $('start').addEventListener('click', () => { sfx.initAudio(); sfx.playClick(); startRun(); });
 $('again').addEventListener('click', () => { sfx.playClick(); if (state === 'break') endBreak(); else startRun(); });
+$('rushBtn')?.addEventListener('click', () => { sfx.playClick(); if (state !== 'break') startRun(true); });
 $('gfx').addEventListener('click', () => { sfx.playClick(); setGfx(post.enabled ? 'fast' : 'fancy'); });
 // v8g: a wall of puffy cartoon clouds wipes across the screen; the map swaps while everything is covered
 let wiping = false;
@@ -2460,7 +2491,8 @@ function update(rdt) {
       banner(`Wave ${run.wave} cleared!`, `+${bonus} coins, +${st.waveHeal} energy`);
       sfx.playCleared();
       flyCoins(new THREE.Vector3(0, 1, 0), bonus);
-      if (run.wave % 5 === 0) setTimeout(() => { if (state === 'run' && !run.cardsOpen) startBreak(); }, 1500);
+      if (run.rush) { const rb = 10 * run.rush.round; save.coins += rb; run.coins += rb; save.rushBest = Math.max(save.rushBest || 0, run.rush.round); persist(); floater(`Round ${run.rush.round} beaten! +${rb}`, new THREE.Vector3(0, 3.4, 0), 'gain'); setTimeout(() => { if (state === 'run') offerCards(); }, 1300); }
+      else if (run.wave % 5 === 0) setTimeout(() => { if (state === 'run' && !run.cardsOpen) startBreak(); }, 1500);
       else if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300);
 
     }
@@ -2510,7 +2542,7 @@ function update(rdt) {
       else { banner('Sunrise'); sfx.playDawn(); }
       wasNight = isNight;
     }
-    $('waveT').textContent = `Wave ${run.wave} · ${isNight ? 'Night' : 'Day'}`;
+    $('waveT').textContent = run.rush ? `Boss Rush · round ${run.rush.round}` : `Wave ${run.wave} · ${isNight ? 'Night' : 'Day'}`;
     call('setMusicIntensity', clamp(enemies.alive / 12 + run.wave / 20, 0, 1));
     if (run.energy <= 0) exhausted();
   }

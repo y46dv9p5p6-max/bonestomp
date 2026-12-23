@@ -198,6 +198,11 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 .go:hover{transform:translateY(-2px) scale(1.03)}
 .go:disabled{opacity:.5;cursor:wait}
 .go:active{transform:translateY(4px);box-shadow:0 2px 0 #c58c12}
+.gorow{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;align-items:flex-start}
+.go.rush{background:#7a3cff;color:#fff;box-shadow:0 6px 0 #4a1fa8;display:flex;flex-direction:column;align-items:center;gap:4px}
+.go.rush small{font:600 13px/1 Fredoka,system-ui;opacity:.85}
+.go.rush:disabled{opacity:.45;cursor:not-allowed}
+.go.rush:active{box-shadow:0 2px 0 #4a1fa8}
 .note{font-size:14px;opacity:.8;margin-left:10px}
 #tree .card{width:min(1120px,100%)}
 .sum{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 14px;padding:0}
@@ -347,7 +352,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
     <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Most upgrades can be bought up to 3 times: the bar under each one shows how far it is. Drag to look around.</p>
     <div class="treebox" id="nodes"></div>
     <p class="nodeinfo" aria-live="polite">Hover or tap a node to read what it does.</p>
-    <button class="go" id="again" type="button">Stomp again</button>
+    <div class="gorow"><button class="go" id="again" type="button">Stomp again</button><button class="go rush" id="rushBtn" type="button" hidden>☠ Boss Rush</button></div>
   </div>
 </section>
 
