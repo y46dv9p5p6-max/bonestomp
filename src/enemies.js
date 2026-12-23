@@ -121,6 +121,37 @@ const MAGMA = {
   warm: new THREE.MeshPhysicalMaterial({ color: 0xa8502a, roughness: 0.5, emissive: 0xff3a00, emissiveIntensity: 0.45 }),
   cool: new THREE.MeshPhysicalMaterial({ color: 0x77706a, roughness: 0.85, emissive: 0x3a1200, emissiveIntensity: 0.3, flatShading: true }),
 };
+// v8f: plain skeletons sometimes wear a toy accessory (knocked off by the first stomp)
+const HAT = (() => {
+  const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...o });
+  const mat = { red: M(0xe8433a), blue: M(0x3d8bff), yellow: M(0xffd23f), pink: M(0xff7ab8), white: M(0xfff6e6), black: M(0x262230, { roughness: 0.35 }), metal: M(0x9aa0aa, { metalness: 0.7, roughness: 0.3, side: THREE.DoubleSide }), green: M(0x4cbf4a) };
+  const make = {
+    party() { const g = new THREE.Group(), c = [mat.blue, mat.pink, mat.yellow][Math.random() * 3 | 0];
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 14), c); cone.position.y = 0.15;
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.05, 14), mat.white); band.position.y = 0.1;
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat.white); pom.position.y = 0.31;
+      g.add(cone, band, pom); g.position.set(0.05, 0.4, 0); g.rotation.z = -0.25; return g; },
+    pot() { const g = new THREE.Group();
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.14, 18, 1, true), mat.metal); pot.position.y = 0.06;
+      const top = new THREE.Mesh(new THREE.CircleGeometry(0.19, 18).rotateX(-Math.PI / 2), mat.metal); top.position.y = 0.13;
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.03), mat.black); handle.position.set(0.24, 0.08, 0);
+      g.add(pot, top, handle); g.position.set(0, 0.38, -0.01); g.rotation.z = 0.12; return g; },
+    tophat() { const g = new THREE.Group();
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.22, 16), mat.black); crown.position.y = 0.12;
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 20), mat.black); brim.position.y = 0.01;
+      const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.04, 16), mat.red); ribbon.position.y = 0.04;
+      g.add(crown, brim, ribbon); g.position.set(-0.02, 0.43, 0); g.rotation.z = 0.18; return g; },
+    flower() { const g = new THREE.Group(), pet = Math.random() < 0.5 ? mat.pink : mat.white;
+      g.add(new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), mat.yellow));
+      for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, q = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), pet); q.position.set(Math.cos(a) * 0.05, Math.sin(a) * 0.05, -0.01); q.scale.set(1, 1, 0.5); g.add(q); }
+      g.position.set(0.17, 0.36, 0.06); g.rotation.y = 0.9; return g; },
+    bucket() { const g = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.2, 16), [mat.red, mat.blue, mat.green][Math.random() * 3 | 0]); b.position.y = 0.1;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.015, 6, 20).rotateX(Math.PI / 2), mat.white);
+      g.add(b, rim); g.position.set(0, 0.36, 0); g.rotation.z = -0.15; return g; },
+  };
+  return { kinds: Object.keys(make), make };
+})();
 const TETHER_GEO = new THREE.CylinderGeometry(0.05, 0.05, 1, 8, 1, true).translate(0, 0.5, 0);
 const TETHER_MAT = new THREE.MeshBasicMaterial({ color: 0xc07bff, transparent: true, opacity: 0.75, depthWrite: false });
 const TWIN_MAT = new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.45, clearcoat: 0.5, emissive: 0x6a2aa8, emissiveIntensity: 0.28 });
@@ -210,6 +241,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'skeleton') {
       if (wave >= 3 && Math.random() < 0.1) { e.elite = true; e.knocks = -1; e.speed *= 0.88; m.root.scale.setScalar(1.25); m.setAngry?.(1); }
       else m.root.scale.setScalar(rnd(0.9, 1.1));
+      if (!e.elite && Math.random() < 0.3 && m.joints?.head) { const k = HAT.kinds[Math.random() * HAT.kinds.length | 0]; e.hat = HAT.make[k](); if (k !== 'flower') e.hat.scale.setScalar(1.3); e.hat.traverse(o => { if (o.isMesh) o.castShadow = true; }); m.joints.head.add(e.hat); }
     }
     if (mode === 'rise') {
       e.climb = CLIMB.has(type) && !!m.setRise;
@@ -433,6 +465,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         // damage (boots + Bone crusher) counts toward that: 1 = 3 stomps, 2 = flat at once (2 stomps), 3+ = one stomp
         if (e.type === 'skeleton') {
           e.knocks += dmg + (st.crush | 0);
+          dropHat(e);
           if (e.knocks > SKEL_HITS) { kill(e, 'smash'); return; }
           if (e.knocks < SKEL_HITS) {
             fling(e); e.m.setDamage?.(Math.max(0, e.knocks));
@@ -704,8 +737,10 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     return n;
   }
 
+  // the accessory flies off
+  function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
   function kill(e, how, tag) {
-    dropLoot(e);
+    dropLoot(e); dropHat(e);
     if (e.type === 'twin' && e.buddy && list.includes(e.buddy) && alive(e.buddy)) {
       const b = e.buddy;
       if (b.revive) { b.revive = null; hooks.onHit(b, at(b, 0.9), 'pair'); }   // got the second one in time
