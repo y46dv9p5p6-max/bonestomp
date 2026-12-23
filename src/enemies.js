@@ -106,6 +106,8 @@ export const TYPES = {
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   // v8f boss: the Magma Titan, a giant Magma Bones. Only hurts when cooled; when it heats up, lava geysers burst around your foot
   titan: { hp: 12, speed: [0.26, 0.3], coins: 100, size: 0.8, rise: 2.0, h: 2.2, cross: 4, boss: true, bones: true, model: 'skeleton', opts: { variant: 'big' }, pieces: ['', '', '', ''] },
+  // v8h: MEGA boss every 15 waves: only hurt by stomping its fist while it lies on the ground after a slam
+  tyrant: { hp: 14, speed: [0.2, 0.23], coins: 260, size: 1.0, rise: 2.4, h: 4.3, cross: 6, boss: true, mega: true, bones: true, model: 'skeleton', opts: { variant: 'big' }, pieces: ['', '', '', ''] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
 };
 // v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
@@ -126,6 +128,7 @@ const BOSS_VARIANTS = {   // v8h
   gilded: { name: 'Gilded', desc: 'Covered in gold: pays triple coins!', coins: 3, speed: 1.1, tint: 0xffc61a, mix: 0.7, metal: 0.55, glow: 0x8a5a00, glowK: 0.25 },
   haunted: { name: 'Haunted', desc: 'Calls little bonelings out of the ground.', tint: 0xa070ff, mix: 0.4, glow: 0x5a1aa8, glowK: 0.4 },
 };
+const TYR_R = 1.35;   // v8h: Tyrant slam radius
 let KNOCK = 1;   // v8h: Big kick multiplier, taken from the stats on every stomp
 const GOLD_STAG = 0.42, GOLD_DASH = 1.3;   // v8h: golden skeleton: stagger time, then eased dash time
 const SKEL_HITS = 2;       // v8c: stomp 1 knocks a plain skeleton back, stomp 2 knocks it flat, stomp 3 smashes it (damage upgrades skip steps)
@@ -225,6 +228,25 @@ export function dress(type, m) {
     }
     m.joints.fig.position.y = STILT_H;
   }
+  if (type === 'tyrant') {   // v8h: obsidian bones glowing red from inside, curling horns, a spiked iron crown, spiked pauldrons
+    skinAll(m, TYRANT.bone);
+    const mk = (g, mat, par, p, r, sc) => { const o = new THREE.Mesh(g, mat); o.position.set(...p); if (r) o.rotation.set(...r); if (sc) o.scale.set(...sc); o.userData.keep = 1; o.castShadow = true; par.add(o); return o; };
+    if (m.joints?.head) {
+      const H = new THREE.Group(); H.position.set(0, 0.2, -0.03); H.scale.setScalar(0.68); m.joints.head.add(H); X.crown = H;
+      m.root.traverse(o => { if (o.isMesh && /eye|socket|pupil/i.test(o.name)) o.material = TYRANT.glow; });   // glowing red eyes
+      mk(new THREE.CylinderGeometry(0.3, 0.33, 0.12, 20, 1, true), TYRANT.iron, H, [0, 0.0, 0]);
+      for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2; mk(new THREE.ConeGeometry(0.05, 0.2 + (i === 0 ? 0.1 : 0), 6), i === 0 ? TYRANT.glow : TYRANT.iron, H, [Math.sin(a) * 0.3, 0.13, Math.cos(a) * 0.3]); }
+      for (const sd of [-1, 1]) {   // curling horns, three segments each
+        let px = sd * 0.34, py = -0.02, rz = -sd * 1.1;
+        for (let k = 0; k < 4; k++) { mk(new THREE.CylinderGeometry(0.075 - k * 0.018, 0.09 - k * 0.018, 0.18, 8), TYRANT.horn, H, [px, py, -0.02], [0, 0, rz]); px += sd * 0.11 * Math.cos(k * 0.5); py += 0.1 + k * 0.025; rz += sd * 0.42; }
+        mk(new THREE.ConeGeometry(0.02, 0.12, 6), TYRANT.horn, H, [px, py + 0.02, -0.02], [0, 0, rz]);
+      }
+    }
+    if (m.joints?.body) for (const sd of [-1, 1]) {
+      const pd = mk(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), TYRANT.iron, m.joints.body, [sd * 0.5, 1.4, -0.04], [0, 0, -sd * 0.45], [1.2, 0.8, 1.1]);
+      for (let i = 0; i < 3; i++) mk(new THREE.ConeGeometry(0.045, 0.2, 6), TYRANT.glow, pd, [(i - 1) * 0.1, 0.2, 0], [0, 0, (i - 1) * -0.3]);
+    }
+  }
   if (type === 'grappler' && m.joints?.body) {   // v8h: a coil of rope over the shoulder and a big iron hook in hand
     const rope = new THREE.MeshStandardMaterial({ color: 0xb08a55, roughness: 0.8 }), iron = new THREE.MeshStandardMaterial({ color: 0x5a6270, roughness: 0.3, metalness: 0.8 });
     const coil = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 22), rope); coil.position.set(0, 0.82, 0.02); coil.rotation.set(0.2, 0, 0.9); coil.userData.keep = 1; m.joints.body.add(coil);
@@ -287,6 +309,12 @@ const MAGMA_HOT = 2.3, MAGMA_CYCLE = 4.2;   // hot for 2.3 s, then cool for 1.9 
 function magmaSkin(e, k) { if (e.skin === k) return; e.skin = k; e.m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = MAGMA[k]; }); }
 // v8h: faceted, glassy gem plastic for the gem skeletons
 const CRYSTAL = {};
+const TYRANT = {
+  bone: new THREE.MeshPhysicalMaterial({ color: 0xa89a8e, roughness: 0.4, clearcoat: 0.5, emissive: 0x6a1408, emissiveIntensity: 0.22 }),
+  iron: new THREE.MeshStandardMaterial({ color: 0x8a92a0, roughness: 0.3, metalness: 0.75 }),
+  horn: new THREE.MeshPhysicalMaterial({ color: 0xe8dcc0, roughness: 0.4, clearcoat: 0.5 }),
+  glow: new THREE.MeshStandardMaterial({ color: 0xff4a1a, emissive: 0xff2a00, emissiveIntensity: 1.4 }),
+};
 const GEM = {
   ruby: new THREE.MeshPhysicalMaterial({ color: 0xff2347, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x7a0016, emissiveIntensity: 0.45, flatShading: true, sheen: 1, sheenColor: 0xffa0b0 }),
   emerald: new THREE.MeshPhysicalMaterial({ color: 0x19d36a, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x00622a, emissiveIntensity: 0.45, flatShading: true, sheen: 1, sheenColor: 0xa8ffcc }),
@@ -387,7 +415,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
     if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
     if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
-    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || T.gem) e.dress = dress(type, m);
+    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || type === 'tyrant' || T.gem) e.dress = dress(type, m);
+    if (type === 'tyrant') { m.root.scale.setScalar(2.3); e.hp += 3 * Math.max(0, Math.floor(wave / 15) - 1); e.maxHp = e.hp; e.tp = 'walk'; e.atkT = 4; e.tt = 0; e.speed = 0.17; }   // slow and steady, whatever the wave
     if (type === 'spook') { e.ft = rnd(0, SPOOK_SOLID * 0.6); e.fade = 0; }
     if (type === 'stilts') e.stilt = !!e.dress.stilts;
     if (type === 'decoy') e.life = 9;
@@ -409,7 +438,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       m.setRise?.(1, e.climb); e.y = e.climb ? -e.H0 : -T.h;
       const H = HOARD(); m.root.rotation.y = Math.atan2(H.x - x, H.z - z) + rnd(-0.4, 0.4);
     }
-    if (T.boss && wave > 8 && mode !== 'summoned') bossVariant(e, wave);   // v8h: later bosses come in random flavours
+    if (T.boss && !T.mega && wave > 8 && mode !== 'summoned') bossVariant(e, wave);   // v8h: later bosses come in random flavours
     list.push(e);
     return e;
   }
@@ -489,7 +518,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   const hittable = e => alive(e) && e.mode !== 'crossing';
 
   function freeze(e, s) {
-    if (!alive(e) || e.mode === 'rise') return;
+    if (!alive(e) || e.mode === 'rise' || e.T.mega) return;
     e.frozen = Math.max(e.frozen, s);
     if (!e.ice) {
       e.ice = new THREE.Mesh(ICE_GEO, ICE_MAT);
@@ -507,6 +536,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     KNOCK = st.knock || 1;
     for (const e of [...list]) {
       if (!hittable(e)) continue;
+      if (e.T.mega && e.mode !== 'rise') {   // v8h: the Tyrant: only its fist on the ground can be hurt
+        if (e.tp === 'down' && Math.hypot(e.fistX - x, e.fistZ - z) < r + 0.75) { res.hits++; e.flash = 1; hit(e, st, opts); }
+        else if (Math.hypot(e.x - x, e.z - z) < r + e.T.size * 2.3) { res.clinks++; e.flash = 0.3; hooks.onHit(e, at(e, 2.5), 'tyrantblock'); }
+        continue;
+      }
       const d = Math.hypot(e.x - x, e.z - z);
       if (d > r + e.T.size) {
         const scare = st.shock ? 2.8 : 1.5;
@@ -766,6 +800,14 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         say(e.x, sfx.playRiderKnockoff ? 'playRiderKnockoff' : 'playBoneCollapse');
         e.type = 'hound'; e.T = TYPES.hound; e.panic = 1.2;
         hooks.onHit(e, at(e, 1.1), 'knockoff');
+        return;
+      }
+      case 'tyrant': {
+        if (e.tp !== 'down') { hooks.onHit(e, at(e, 2.5), 'tyrantblock'); return; }
+        e.hp -= 1 + (st.whack ? 1 : 0); e.hurt = 1; e.flash = 1;
+        sfx.playArmorClang?.(2); fx.bones(at(e, 1.2), 6, false);
+        if (e.hp <= 0) { e.mode = 'bossdown'; e.mt = 0; sfx.playBruteFall?.(); hooks.onHit(e, at(e, 2), 'bossdown'); return; }
+        hooks.onHit(e, at(e, 2.4), 'tyrant');
         return;
       }
       case 'brute': case 'king': case 'titan': {
@@ -1221,6 +1263,44 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               e.digT -= dt;
               if (e.digT <= 0) { e.digT = 0.25; fx.dirt(e.x, e.z, 2); if (Math.random() < 0.5) say(e.x, 'playDig'); }
             } else sp *= 0.15;
+            break;
+          }
+          case 'tyrant': {   // v8h MEGA boss: stalks, marks the ground under the foot, slams it (its fist then lies there: stomp it!), rains bones
+            const fp = hooks.footPos?.(), rage = e.hp <= e.maxHp / 2, J = m.joints;
+            const arms = k => { if (J?.AL?.sh) { J.AL.sh.rotation.x = -2.6 * k; J.AR.sh.rotation.x = -2.6 * k; J.AL.sh.rotation.z = -0.3 * k; J.AR.sh.rotation.z = 0.3 * k; } };
+            if (rage && !e.raged) { e.raged = true; e.tp = 'roar'; e.tt = 0; hooks.onTyrant?.(e, 'rage'); }
+            e.tt += dt;
+            if (e.tp === 'walk') {
+              e.draw = 0; e.atkT -= dt; e.stepT -= dt; if (e.stepT <= 0) { e.stepT = 1.15; say(e.x, 'playBigStep'); hooks.onStep?.(e); }
+              if (e.atkT <= 0 && fp) {
+                e.tt = 0;
+                if (Math.random() < (rage ? 0.4 : 0.3)) {
+                  const sp2 = [[fp.x, fp.z]]; for (let i = 0; i < (rage ? 9 : 6); i++) sp2.push([rnd(-6, 6), rnd(-4, 3.5)]);
+                  e.tp = 'rainwind'; e.windT = 1.0; hooks.onTyrant?.(e, 'rain', { spots: sp2, T: 1.1 });
+                } else {
+                  e.spots = [[fp.x, fp.z]]; if (rage) e.spots.push([clamp(fp.x + rnd(-2, 2), -6, 6), clamp(fp.z + rnd(-1.8, 1.8), -4, 3.5)]);
+                  e.tp = 'wind'; e.windT = rage ? 0.85 : 1.15; hooks.onTyrant?.(e, 'mark', { spots: e.spots, T: e.windT, r: TYR_R });
+                }
+              }
+            } else if (e.tp === 'wind') {
+              sp = 0; e.draw = 1; e.faceX = e.spots[0][0]; e.faceZ = e.spots[0][1]; arms(Math.min(1, e.tt / e.windT)); m.root.rotation.x = -0.15 * Math.min(1, e.tt / e.windT);
+              if (e.tt >= e.windT) {
+                arms(-0.25); m.root.rotation.x = 0.4;
+                const [sx, sz] = e.spots[0], dx = sx - e.x, dz = sz - e.z, d = Math.hypot(dx, dz) || 1, k = Math.min(2.0, d) / d;
+                e.fistX = e.x + dx * k; e.fistZ = e.z + dz * k;
+                e.tp = 'down'; e.tt = 0; e.downT = rage ? 1.5 : 1.9;
+                hooks.onTyrant?.(e, 'slam', { spots: e.spots, r: TYR_R }); hooks.onTyrant?.(e, 'fist', { x: e.fistX, z: e.fistZ, T: e.downT });
+              }
+            } else if (e.tp === 'down') {
+              sp = 0; e.draw = 1; arms(-0.25); m.root.rotation.x = 0.4 - 0.05 * Math.sin(e.tt * 6);
+              if (e.tt >= e.downT) { e.tp = 'walk'; e.atkT = rage ? rnd(2, 2.8) : rnd(3, 4); m.root.rotation.x = 0; arms(0); hooks.onTyrant?.(e, 'up'); }
+            } else if (e.tp === 'rainwind') {
+              sp = 0; e.draw = 1; arms(Math.min(1, e.tt / 0.4)); m.root.rotation.x = -0.3 * Math.min(1, e.tt / 0.4);
+              if (e.tt >= e.windT + 0.6) { e.tp = 'walk'; e.atkT = rage ? rnd(1.8, 2.6) : rnd(2.6, 3.6); m.root.rotation.x = 0; arms(0); }
+            } else if (e.tp === 'roar') {
+              sp = 0; e.draw = 1; arms(0.8); m.root.rotation.x = -0.35 + 0.05 * Math.sin(e.tt * 30);
+              if (e.tt > 1.7) { e.tp = 'walk'; e.atkT = 1.2; m.root.rotation.x = 0; arms(0); hooks.onSummon?.(e); }
+            }
             break;
           }
           case 'grappler': {   // v8h: winds up, throws its hook at the shoe and hangs on, pulling

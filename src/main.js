@@ -45,6 +45,7 @@ const TROPHIES = [
   ['brute', '🛡️', 'Brute force', 'Beat the Bone Brute', 80],
   ['king', '👑', 'Regicide', 'Beat the Skeleton King', 150],
   ['titan', '🌋', 'Cooled off', 'Beat the Magma Titan', 250],
+  ['tyrant', '💀', 'Tyrant slayer', 'Beat the Skeleton Tyrant, the mega boss', 400],
   ['hats', '🎩', 'Hat trick', 'Knock 25 hats off skeletons', 40],
   ['pairs', '💜', 'Double trouble', 'Squash both Bone Buddies 5 times', 60],
   ['bounty', '🎯', 'Wanted', 'Claim 5 bounties', 60],
@@ -698,7 +699,13 @@ function waveRoster(n) {
   run.roster = [...keep, ...fresh];
   return [...core, ...fresh, ...keep];
 }
+const isMega = n => n % 15 === 0;   // v8h: every 15th wave is a MEGA boss wave
 function waveList(n, mod) {
+  if (isMega(n)) {   // only the Tyrant and a few minions trickling in
+    const pool = waveRoster(n).filter(t => !['boneling', 'decoy'].includes(t)), q = ['skeleton', 'tyrant'];
+    for (let i = 0; i < 5 + 2 * Math.floor(n / 15); i++) q.push(i % 3 === 2 ? pick(pool) : 'skeleton');
+    return q;
+  }
   const w = {};
   for (const t of waveRoster(n)) w[t] = WEIGHT[t];
   if (mod === 'chaos') for (const [t, u] of Object.entries(UNLOCK)) if (u <= n) w[t] = 1;
@@ -743,6 +750,7 @@ function waveList(n, mod) {
   if (n >= 3 && Math.random() < Math.min(0.32, 0.12 + 0.006 * n)) q.splice(3 + (Math.random() * Math.max(1, q.length - 3) | 0), 0, pickGem());
   // v8 randomness: sometimes a whole grave party bursts out at once
   if (n >= 4 && Math.random() < Math.min(0.7, 0.35 + 0.025 * Math.max(0, n - 20))) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
+  if (isMega(n)) return q;
   if (n % 24 === 0) q.splice(5, 0, 'titan');
   else if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
@@ -756,7 +764,7 @@ const graveCount = n => Math.min(world.graves.length, 3 + n);
 const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
 function startWave(n) {
   for (const w of [5, 10, 20, 30]) if (n >= w) trophy('w' + w);
-  const boss = n % 8 === 0;
+  const boss = n % 8 === 0 || isMega(n);
   const ME = { ...MOD_ENEMY, giants: 'big', armored: 'knight', swarm: 'boneling' };   // v8g: a mod only once its enemy has been met
   const pool = Object.keys(MODS).filter(k => Math.max(MODS[k].min, ME[k] && UNLOCK[ME[k]] ? UNLOCK[ME[k]] + 1 : 0) <= n);
   run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
@@ -766,7 +774,9 @@ function startWave(n) {
   const types = run.queue.map(qType);
   const fresh = Object.keys(INTRO).find(t => types.includes(t) && !run.seen.has(t));
   // v8f: the banners now match the boss that really comes (it used to announce the King on wave 10)
-  if (n % 24 === 0) { banner(`Boss wave ${n}`, 'The Magma Titan is coming! Stomp it only while it has cooled down.', 'boss', icon('ENEMY_ICONS', 'titan')); call('playBossWarning'); }
+  world.setMood?.('bloodmoon', isMega(n) ? 1 : 0);
+  if (isMega(n)) { banner(`MEGA BOSS · wave ${n}`, 'The Skeleton Tyrant rises! Dodge its slams, then stomp its fist while it lies on the ground.', 'boss', icon('ENEMY_ICONS', 'tyrant')); call('playBossWarning'); addTrauma(0.5); }
+  else if (n % 24 === 0) { banner(`Boss wave ${n}`, 'The Magma Titan is coming! Stomp it only while it has cooled down.', 'boss', icon('ENEMY_ICONS', 'titan')); call('playBossWarning'); }
   else if (n % 16 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
   else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', MOD_ENEMY[run.mod] || 'skeleton')); call('playWaveModifier'); call('playWave'); }
@@ -1079,7 +1089,7 @@ function pickCard(p, el) {
   st = withPerks(stats(save.owned));
   setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', perkIcon(p)); }, 480);
 }
-const BOSS_NAME = { king: 'Skeleton King', brute: 'Bone Brute', titan: 'Magma Titan' };
+const BOSS_NAME = { king: 'Skeleton King', brute: 'Bone Brute', titan: 'Magma Titan', tyrant: 'Skeleton Tyrant' };
 // v8f: the Magma Titan heats up: lava geysers burst under the foot and around the Titan
 function onTitanHeat(e) {
   const fp = foot.root.position;
@@ -1139,7 +1149,7 @@ function onKill(e, pos, how, tag) {
   save.book[e.type] ||= 1;
   trophy('first'); if (save.kills >= 500) trophy('k500'); if (save.kills >= 2500) trophy('k2500');
   if (run.combo >= 10) trophy('c10'); if (run.combo >= 25) trophy('c25');
-  if (e.T.boss) trophy({ king: 'king', titan: 'titan' }[e.type] || 'brute');
+  if (e.T.boss) trophy({ king: 'king', titan: 'titan', tyrant: 'tyrant' }[e.type] || 'brute');
   run.energy = Math.min(run.max, run.energy + st.killHeal);
   fx.coins(pos, Math.min(e.T.boss ? 14 : 5, Math.ceil(gain / 2)));
   flyCoins(pos, gain);
@@ -1216,6 +1226,8 @@ function onHit(e, pos, kind) {
   else if (kind === 'pop') { pow(['TA-DA!', 'SURPRISE!'], pos, 'small'); return; }
   else if (kind === 'knockoff') { pow(['KNOCKED OFF!', 'YEEHAW!'], pos, 'big'); hitstop(0.08); addTrauma(0.25); punch(0.5, pos); }
 
+  else if (kind === 'tyrantblock') { if (now - (tyr.blockT || -9) > 0.8) { tyr.blockT = now; pow(['CLANG!', 'TOO TOUGH!'], pos, 'small'); call('playArmorClang', 1); if (tyr.fistHints < 3 && e.tp !== 'down') floater('Wait for it to slam, then stomp its fist!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
+  else if (kind === 'tyrant') { pow(['CRUNCH!', 'KRAK!', 'WHAM!'], pos, 'big'); hitstop(0.1); addTrauma(0.35); punch(0.7, pos); fx.ring(e.fistX, e.fistZ, 1.2, 0xffd23f); }
   else if (kind === 'gem') {   // v8h: a gem skeleton took a hit
     pow(['CLINK!', 'SHINE!', 'TING!'], pos, 'big'); hitstop(0.04); addTrauma(0.1);
     const c = 3 + Math.round(run.wave / 2); reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
@@ -1286,7 +1298,7 @@ const castleLevel = () => (run.hp <= 0 ? 3 : castleStage() >> 1);
 function setCastleLook(animate) { world.home?.setWear?.(castleStage() & 1); world.home?.setDamage?.(castleLevel(), animate); }
 // how hard each kind hits the castle: tiny ones barely scratch it, big ones and bosses hurt
 const TINY_HIT = new Set(['boneling', 'mini', 'hlegs', 'htorso', 'bat', 'slime', 'slime2', 'slime3', 'shroom', 'beetle', 'hopper', 'hand']);
-const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40 };
+const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40, tyrant: 30, grappler: 6 };
 function castleDamage(e) {
   const base = e.type in HIT_DMG ? HIT_DMG[e.type] : TINY_HIT.has(e.type) ? 3 : e.T?.boss ? 28 : 6;
   const w = run.wave, k = 1 + 0.015 * (Math.min(w, 20) - 1) + 0.04 * Math.max(0, w - 20);   // v8h: from wave 20 hits grow faster
@@ -1294,6 +1306,94 @@ function castleDamage(e) {
 }
 // v8h: skeletons hidden behind the castle (as seen from the camera) get a glowing x-ray outline
 const _xc = new THREE.Vector3();
+// ---------- v8h: the Skeleton Tyrant (mega boss) ----------
+// Danger marks on the ground (a red ring whose fill grows until the slam), a stunned foot if you stay inside,
+// bone spears raining from the sky, and a pulsing gold target on its fist while it lies on the ground.
+const MARK_MAT = new THREE.ShaderMaterial({
+  uniforms: { uK: { value: 0 }, uCol: { value: new THREE.Color(0xff2a1a) }, uT: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uK; uniform vec3 uCol; uniform float uT; varying vec2 vUv;
+  void main() {
+    float d = length(vUv * 2.0 - 1.0), aa = fwidth(d) * 1.2;
+    float edge = smoothstep(0.86 - aa, 0.86, d) * (1.0 - smoothstep(0.97, 0.97 + aa, d));
+    float fill = (1.0 - smoothstep(uK - aa, uK, d)) * 0.42;
+    float stripes = 0.5 + 0.5 * sin((vUv.x + vUv.y) * 40.0 - uT * 8.0);
+    float a = max(edge * (0.75 + 0.25 * sin(uT * 18.0)), fill * (0.75 + 0.25 * stripes)) * (1.0 - smoothstep(0.97, 1.0, d));
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(mix(uCol, vec3(1.0), edge * 0.25), a);
+  }`,
+  transparent: true, depthWrite: false,
+});
+const tyr = { marks: [], spears: [], stun: 0, stunFx: 0, hints: 0, fistHints: 0 };
+function addMark(x, z, r, T, col = 0xff2a1a, kind = 'slam') {
+  const mt = MARK_MAT.clone(); mt.uniforms.uCol.value.setHex(col);
+  const m = new THREE.Mesh(GEO.ringPlane, mt); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.08, z); m.scale.setScalar(r); m.renderOrder = 4;
+  scene.add(m); const k = { m, t: 0, T, x, z, r, kind }; tyr.marks.push(k); return k;
+}
+function dropMark(k) { scene.remove(k.m); k.m.material.dispose(); tyr.marks.splice(tyr.marks.indexOf(k), 1); }
+function stunFoot(T) {
+  if (tyr.stun > 0) return;
+  tyr.stun = T; run.energy -= 8; addTrauma(0.5); hitstop(0.08);
+  pow(['DIZZY!', 'BONK!', 'OUCH!'], foot.root.position.clone().setY(2), 'big hurt'); call('playBoneHit');
+  if (tyr.hints++ < 2) floater('Get out of the red circles!', foot.root.position.clone().setY(2.6), 'bad');
+}
+function boneSpear() {
+  const g = new THREE.Group(), mat = MAT.boneBig ||= new THREE.MeshPhysicalMaterial({ color: 0xf1e6cc, roughness: 0.45, clearcoat: 0.4 });
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.3, 10), mat); g.add(sh);
+  for (const y of [-0.65, 0.65]) for (const x of [-0.08, 0.08]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat); b.position.set(x, y, 0); g.add(b); }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+function onTyrant(e, kind, d = {}) {
+  if (kind === 'mark') { for (const [x, z] of d.spots) addMark(x, z, d.r, d.T); call('playBossWarning'); }
+  else if (kind === 'slam') {
+    for (const k of [...tyr.marks]) if (k.kind === 'slam') dropMark(k);
+    const fp = foot.root.position;
+    for (const [x, z] of d.spots) {
+      fx.ring(x, z, d.r * 1.3, 0xff6a2a); fx.dirt(x, z, 22); fx.dust?.(x, z, 0.9); world.crack?.(x, z, 2);
+      if (Math.hypot(fp.x - x, fp.z - z) < d.r + 0.15) stunFoot(1.5);
+    }
+    addTrauma(0.65); hitstop(0.06); call('playBruteFall'); call('playGroundBreak');
+    pow(['SLAM!', 'KA-BOOM!'], new THREE.Vector3(d.spots[0][0], 1.2, d.spots[0][1]), 'big');
+  }
+  else if (kind === 'fist') {
+    const k = addMark(d.x, d.z, 0.85, d.T, 0xffd23f, 'fist'); k.fist = true;
+    if (tyr.fistHints++ < 3) floater('Stomp its fist!', new THREE.Vector3(d.x, 1.6, d.z), 'gain');
+  }
+  else if (kind === 'up') { for (const k of [...tyr.marks]) if (k.kind === 'fist') dropMark(k); }
+  else if (kind === 'rain') {
+    call('playBossWarning'); pow(['BONE RAIN!'], new THREE.Vector3(e.x, 4.6, e.z), 'big');
+    d.spots.forEach(([x, z], i) => {
+      const k = addMark(x, z, 0.75, d.T + i * 0.12, 0xff2a1a, 'rain');
+      const sp = boneSpear(); sp.position.set(x + rnd(-0.4, 0.4), 11 + i * 1.6, z); sp.rotation.set(rnd(-0.3, 0.3), rnd(0, 6), rnd(-0.3, 0.3));
+      scene.add(sp); tyr.spears.push({ o: sp, x, z, vy: -14, mark: k });
+    });
+  }
+  else if (kind === 'rage') {
+    banner('The Tyrant is furious!', 'Faster slams, two circles at once, and it calls its minions.', 'boss', icon('ENEMY_ICONS', 'tyrant'));
+    addTrauma(0.6); call('playBossWarning'); fx.ring(e.x, e.z, 3, 0xff2a1a); slowmo(0.5);
+  }
+}
+function updateTyrant(dt) {
+  for (const k of [...tyr.marks]) {
+    k.t += dt; k.m.material.uniforms.uK.value = Math.min(1, k.t / k.T) * 0.86; k.m.material.uniforms.uT.value = now;
+    if (k.fist) { k.m.material.uniforms.uK.value = 0.86; k.m.scale.setScalar(k.r * (1 + 0.12 * Math.sin(now * 12))); }
+    if (k.t > k.T + 3) dropMark(k);   // safety
+  }
+  for (const s of [...tyr.spears]) {
+    s.vy -= 20 * dt; s.o.position.y += s.vy * dt; s.o.rotation.x += dt * 2;
+    if (s.o.position.y <= 0.5) {
+      scene.remove(s.o); tyr.spears.splice(tyr.spears.indexOf(s), 1); if (tyr.marks.includes(s.mark)) dropMark(s.mark);
+      fx.bones(new THREE.Vector3(s.x, 0.4, s.z), 6, true); fx.dirt(s.x, s.z, 8); fx.ring(s.x, s.z, 0.8, 0xfff0d8, false); addTrauma(0.12);
+      const fp = foot.root.position; if (Math.hypot(fp.x - s.x, fp.z - s.z) < 0.85) stunFoot(1.2);
+      enemies.area?.(s.x, s.z, 0.7, 'hit', st);   // its own minions get squashed too
+    }
+  }
+  if (tyr.stun > 0) {
+    tyr.stun -= dt; tyr.stunFx -= dt;
+    if (tyr.stunFx <= 0) { tyr.stunFx = 0.25; fx.sparkle?.(foot.root.position.x, foot.root.position.z); }
+  }
+  if (state !== 'run' && (tyr.marks.length || tyr.spears.length)) { for (const k of [...tyr.marks]) dropMark(k); for (const s2 of tyr.spears) scene.remove(s2.o); tyr.spears.length = 0; }
+}
 // ---------- v8h: grapplers ----------
 // A grappler's hook latches onto the shoe: a rope runs from its hand to the ankle, the foot follows the mouse
 // more sluggishly, and energy drains while it hangs on. Shake the mouse hard (quick back-and-forth) to throw
@@ -2168,17 +2268,18 @@ const BOOK_EXTRA = {
   emerald: ['Emerald Skeleton!', 'Rare. Two stomps, and it drops two power bubbles. It slips away if it reaches the castle.'],
   sapphire: ['Sapphire Skeleton!', 'Rare. Two stomps; when it shatters, an ice burst freezes every skeleton around it.'],
   amethyst: ['Amethyst Skeleton!', 'Rare. Two stomps; it shatters into three little crystal runners, and each one pays.'],
+  tyrant: ['MEGA BOSS: Skeleton Tyrant!', 'Every 15th wave. Stomping its body does nothing: get out of the red circles, and when its fist slams down, stomp the glowing fist. At half health it gets furious.'],
   diamond: ['Diamond Skeleton!', 'The rarest of all. Four stomps, and it pays a fortune. Don\'t let it get away!'],
 };
 const GEM_TYPES = ['ruby', 'emerald', 'sapphire', 'amethyst', 'diamond'];
 function openBook() {
   const INFO = t => INTRO[t] || BOOK_EXTRA[t];
   save.book.skeleton = 1;   // everyone has met these
-  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', ...GEM_TYPES, 'brute', 'king', 'titan']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
+  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', ...GEM_TYPES, 'brute', 'king', 'titan', 'tyrant']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
   const met = order.filter(t => save.book[t]).length;
   $('bookList').innerHTML = order.map(t => {
     const ok = save.book[t], [name, how] = INFO(t);
-    return ok ? `<li><i>${icon('ENEMY_ICONS', t) || ''}</i><div><b>${name.replace(/^BOSS: /, '').replace(/!$/, '')}</b>${name.startsWith('BOSS') ? ' <em>boss</em>' : GEM_TYPES.includes(t) || t === 'golden' ? ' <em>rare</em>' : UNLOCK[t] ? ` <em>wave ${UNLOCK[t]}+</em>` : ''}<p>${how}</p></div></li>`
+    return ok ? `<li><i>${icon('ENEMY_ICONS', t) || ''}</i><div><b>${name.replace(/^(MEGA )?BOSS: /, '').replace(/!$/, '')}</b>${name.startsWith('MEGA') ? ' <em>mega boss</em>' : name.startsWith('BOSS') ? ' <em>boss</em>' : GEM_TYPES.includes(t) || t === 'golden' ? ' <em>rare</em>' : UNLOCK[t] ? ` <em>wave ${UNLOCK[t]}+</em>` : ''}<p>${how}</p></div></li>`
       : `<li class="no"><i>?</i><div><b>???</b><p>Not met yet.${UNLOCK[t] ? ` Shows up from wave ${UNLOCK[t]}.` : GEM_TYPES.includes(t) ? ' A rare one: keep your eyes open.' : ''}</p></div></li>`;
   }).join('');
   $('bookCount').textContent = `${met} of ${order.length} met`;
@@ -2205,6 +2306,7 @@ function update(rdt) {
   updateShots(dt); updateDefenceVisuals(dt);
   updateXray();
   footSlow = updateHooks(dt);
+  updateTyrant(dt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
@@ -2218,6 +2320,7 @@ function update(rdt) {
           let g; do { g = pick(graves); } while (used.has(g) && used.size < graves.length);
           used.add(g);
           const q = run.queue.shift();
+          if (q === 'tyrant') { const H = HOARD(); g = graves.reduce((a, b) => (Math.hypot(b.x - H.x, b.z - H.z) > Math.hypot(a.x - H.x, a.z - H.z) ? b : a)); }   // v8h: from the farthest grave
           if (typeof q === 'string') enemies.spawn(q, g, run.wave);
           else for (let k = 0; k < q.n; k++) setTimeout(() => { if (state === 'run') enemies.spawn(q.type, g, run.wave); }, k * 140);
         }
@@ -2299,7 +2402,7 @@ function update(rdt) {
   const HH = HOARD(), overHoard = state === 'run' && pointerOn && Math.hypot(foot.root.position.x - HH.x, foot.root.position.z - HH.z) < HH.r + 0.2;
   if (overHoard && !wasOverHoard && now - noStompT > 2.5) { noStompT = now; call('playNoStomp'); floater('Not on your castle!', new THREE.Vector3(HH.x, 2.3, HH.z), 'bad'); }
   wasOverHoard = overHoard;
-  const engaged = state === 'run' && pointerOn && !overHoard && !run.cardsOpen;
+  const engaged = state === 'run' && pointerOn && !overHoard && !run.cardsOpen && !(tyr.stun > 0);
 
   const frac = stomp.t % 1;
   const rate = st.rate * (1 - 0.35 * fat) * (run.rageT > 0 ? 2.2 : 1);
@@ -2391,7 +2494,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTyrant, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
@@ -2449,7 +2552,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   let frameN = 0;
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); renderer.shadowMap.autoUpdate = !AQ.shadowSkip || (frameN++ & 1) === 0; post.render(); });
-  window.__game = { fx, _parts: () => parts, _hooks: () => ({ n: hooked.size, shake, state }), renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { fx, _tyr: () => tyr, _parts: () => parts, _hooks: () => ({ n: hooked.size, shake, state }), renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;

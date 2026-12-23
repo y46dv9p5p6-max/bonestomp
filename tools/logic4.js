@@ -53,6 +53,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       const c = G.renderer.domElement; let x = 400;
       for (let i = 0; i < 14; i++) { x += (i % 2 ? -200 : 200); c.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: 300, bubbles: true })); }
       log.push([`grappler: hooked ${hooked}, drains ${drained}, shaken off ${!gr.hook}`, hooked && drained && !gr.hook]); E.clear(); }
+    // v8h: the Skeleton Tyrant (mega boss): body stomps clang, its slam stuns a foot left in the red circle, its fist on the ground takes damage
+    { E.clear(); G.aimAt(1.5, 2.5); for (let i = 0; i < 30; i++) G.tick(1, 0.03); G.run.energy = 9999;
+      const t = E.spawnAt('tyrant', 0, 3.5, 15, 'walk'); t.y = 0; t.atkT = 0.05; t.speed = 0; const hp0 = t.hp;
+      const r0 = S(t.x, t.z); let slam = false; for (let i = 0; i < 80 && t.tp !== 'down'; i++) { G.tick(1, 0.03); if (t.tp === 'rainwind') { t.tp = 'walk'; t.atkT = 0.05; } }
+      const stunned = G._tyr().stun > 0; let hit = 0; if (t.tp === 'down') hit = S(t.fistX, t.fistZ).hits;
+      log.push([`tyrant: body clang ${r0.clinks}, slam stuns ${stunned}, fist hit ${hit}, hp ${hp0}->${t.hp}, mega wave 15 ${JSON.stringify(G.waveList?.(15)?.slice(0, 3) ?? '')}`, r0.clinks === 1 && stunned && hit === 1 && t.hp === hp0 - 1]); E.clear(); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);
