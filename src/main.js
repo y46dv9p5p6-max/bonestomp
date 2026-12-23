@@ -59,8 +59,10 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   const half = THREE.MathUtils.degToRad(30 / 2);
-  const fitW = camera.aspect < 0.8 ? W - 4.5 : W - 1;
-  const d = Math.max((fitW / 2) / (Math.tan(half) * camera.aspect), (D * 0.7) / Math.tan(half));
+  // v8b: frame the playable field (where the skeletons walk), not the whole island with its lava round it
+  const P = WORLD.PLAY || { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2 };
+  const fitW = (P.x1 - P.x0) * (camera.aspect < 0.8 ? 0.93 : 0.98), fitD = (P.z1 - P.z0) * 0.56;
+  const d = Math.max((fitW / 2) / (Math.tan(half) * camera.aspect), fitD / Math.tan(half));
   camBase.copy(camTarget).add(new THREE.Vector3(0, 0.72, 0.69).normalize().multiplyScalar(d));
   camera.position.copy(camBase);
   camera.lookAt(camTarget);

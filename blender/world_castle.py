@@ -31,8 +31,8 @@ STONE, STONE2, STONE3 = '#ded6c7', '#c3b9a7', '#efe9dd'
 ROCK, ROCK2, PAVE = '#6e645b', '#585049', '#cdc4b3'
 DARK, CRACK, SCORCH, SOOT = '#2f2a33', '#4a3d36', '#5e534c', '#4d433b'
 WOOD, WOOD_D, IRON = '#9a5a2c', '#5f361b', '#46434e'
-ROOF, ROOF2, GOLD = '#3d63db', '#2a49ae', '#ffc83d'
-FLAG, BANNER = '#ffcd38', '#2f56cc'
+ROOF, ROOF2, GOLD = '#d93a2b', '#ac2a20', '#ffc83d'
+FLAG, BANNER = '#ffcd38', '#c9302a'
 GLOW, FIRE = '#ffcf63', '#ff9a2a'
 
 # ---- layout (Blender coordinates, -Y = front). Z0 = top of the rocky plinth.
