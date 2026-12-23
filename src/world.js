@@ -546,6 +546,17 @@ float vedge(vec2 p) {
   }
   return md;
 }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{                                                          // v8g: snow drifts and twinkling ice crystals where it is frozen
+  float sn = uFrost * iceMask(vWxz.x);
+  if (sn > 0.001) {
+    float dr = lvn(vWxz * 0.9) * 0.6 + lvn(vWxz * 3.1 + 5.0) * 0.4;
+    diffuseColor.rgb *= mix(1.0, 0.86 + 0.2 * dr, sn);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 0.93, 1.05), sn * (1.0 - smoothstep(0.3, 0.6, dr)));
+    vec2 gc = floor(vWxz * 22.0); float gr = lh2(gc).x;
+    float tw = step(0.965, gr) * max(0.0, sin(uTime * (2.0 + gr * 5.0) + gr * 60.0));
+    totalEmissiveRadiance += vec3(0.9, 0.96, 1.0) * tw * tw * sn * 1.6;
+  }
+}
 if (uLava > 0.001) {
   vec2 wp = vWxz + vec2(lvn(vWxz * 1.3) - 0.5, lvn(vWxz * 1.3 + 9.0) - 0.5) * 0.45;
   float e = vedge(wp * 0.62);
