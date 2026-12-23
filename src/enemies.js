@@ -95,7 +95,7 @@ function climbY(p, H0) {          // how deep the figure is at climb progress p 
   if (p < 0.8) { const q = (p - 0.42) / 0.38, v = 0.55 * ss01(q * 2) + 0.45 * ss01(q * 2 - 1); return (-H0 + 0.08) * (1 - v); }
   return 0.13 * Math.sin((p - 0.8) / 0.2 * Math.PI);
 }
-const SKEL_HITS = 3;       // v8: a plain skeleton shrugs off this many stomps (each knocks it back toward its grave) before it falls apart
+const SKEL_HITS = 2;       // v8c: stomp 1 knocks a plain skeleton back, stomp 2 knocks it flat, stomp 3 smashes it (damage upgrades skip steps)
 const DOWN_TIME = 3.0;     // skeleton heap before it pulls itself back together
 const STUN_TIME = 2.4;     // mole knocked out of its tunnel
 const GHOST_CYCLE = 4.4, GHOST_SOLID = 2.3;
@@ -387,7 +387,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       case 'skeleton':
         if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
         // v8: the first stomps send it flying back toward its grave, shedding bones; then it falls apart
-        // v8b: damage (boots + Bone crusher) counts toward that: 1 = 4 stomps, 2 = 2, 3 = knocked flat at once, 4+ = one stomp
+        // damage (boots + Bone crusher) counts toward that: 1 = 3 stomps, 2 = flat at once (2 stomps), 3+ = one stomp
         if (e.type === 'skeleton') {
           e.knocks += dmg + (st.crush | 0);
           if (e.knocks > SKEL_HITS) { kill(e, 'smash'); return; }

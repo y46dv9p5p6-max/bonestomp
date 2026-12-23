@@ -24,12 +24,11 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     let k = mk('knight', -5, -2);
     let r = S(-5, -2); log.push(['knight armour off', r.armor === 1 && k.armor === 0 && !gone(k)]);
     k.z = -2; S(-5, -2); log.push(['knight knocked down', k.mode === 'down']); S(k.x, k.z); log.push(['knight dead', gone(k)]);
-    // v8: a plain skeleton is flung back twice, falls apart on the third stomp, and the heap is smashed by the fourth
+    // v8c: a plain skeleton is knocked back by the 1st stomp, knocked flat by the 2nd, smashed by the 3rd
     { E.clear(); const sk = mk('skeleton', 3, -1); sk.elite = false; sk.knocks = 0; sk.m.root.scale.setScalar(1);
-      S(sk.x, sk.z); const f1 = sk.mode === 'flung'; const z0 = sk.z; step(20); const back = sk.mode === 'walk' && Math.hypot(sk.x - 3, sk.z + 1) > 0.8;
-      S(sk.x, sk.z); step(20); const f2 = sk.knocks === 2 && !gone(sk);
-      S(sk.x, sk.z); const down = sk.mode === 'down'; S(sk.x, sk.z);
-      log.push(['skeleton: flung twice, down on the 3rd stomp, smashed on the 4th', f1 && back && f2 && down && gone(sk)]); }
+      S(sk.x, sk.z); const f1 = sk.mode === 'flung'; step(20); const back = sk.mode === 'walk' && Math.hypot(sk.x - 3, sk.z + 1) > 0.4;
+      S(sk.x, sk.z); const down = sk.mode === 'down' && !gone(sk); S(sk.x, sk.z);
+      log.push(['skeleton: knocked back, knocked flat on the 2nd stomp, smashed on the 3rd', f1 && back && down && gone(sk)]); }
     // v8: climbing out of the grave: a stomp whacks it back down; three whacks smash it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const backDown = c.mode === 'rise' && c.mt <= c.riseT * 0.06;

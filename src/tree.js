@@ -38,7 +38,7 @@ export const NODES = [
   { id: 'icepack', b: 'stamina', name: 'Ice pack', desc: 'Once per wave, when energy drops below 25%, get 20 back.', cost: 700, x: -440, lv: 6.6, req: 'iron' },
   // power: low on the right
   { id: 'quick', b: 'power', name: 'Quick feet', desc: '+8% stomp speed per rank.', cost: [12, 32, 75], x: 150, lv: 0.95, req: 'bare' },
-  { id: 'crush', b: 'power', name: 'Bone crusher', desc: 'Your stomps hit skeletons harder: +1 damage per rank, so they fall apart in fewer stomps.', cost: [45, 160, 420], x: 376, lv: 1.12, req: 'quick' },
+  { id: 'crush', b: 'power', name: 'Bone crusher', desc: 'Your stomps hit skeletons harder. Rank 1: 2 stomps instead of 3. Rank 2: one stomp. Rank 3: even big elite skeletons go in one.', cost: [60, 220, 520], x: 376, lv: 1.12, req: 'quick' },
   { id: 'heavy', b: 'power', name: 'Heavy heel', desc: '+10% chance per rank to smash a skeleton in one stomp.', cost: [40, 95, 210], x: 468, lv: 2.0, req: 'quick' },
   { id: 'wide', b: 'power', name: 'Big stomp', desc: '+12% stomp area per rank.', cost: [100, 260], x: 366, lv: 2.95, req: 'heavy' },
   { id: 'crit', b: 'power', name: 'Mega stomp', desc: '6% chance per rank for a giant stomp with double area.', cost: [130, 280, 560], x: 482, lv: 3.3, req: 'heavy' },

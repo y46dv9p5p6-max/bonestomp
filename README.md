@@ -25,7 +25,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 | Enemy | From wave | How to beat it |
 |---|---|---|
-| Skeleton | 1 | Tough: the first two stomps fling it back toward its grave, the third knocks it apart, the fourth smashes the heap. Some are big elites |
+| Skeleton | 1 | Three stomps: the first knocks it back toward its grave, the second knocks it flat, the third smashes it. Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
 | Boneling | 2 | Tiny and comes in packs; one stomp each |
 | Barrel Roller | 3 | Rolls in fast; the first stomp smashes the barrel |
 | Bone Knight | 4 | The first stomp knocks off its helmet and shield |
