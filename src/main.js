@@ -1365,6 +1365,8 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('keydown', e => { if (e.code === 'Space' && state === 'run') { e.preventDefault(); activateSuper(); } });
+// keyboard players: Enter on the title screen pokes the foot (same as clicking it)
+addEventListener('keydown', e => { if (e.code === 'Enter' && state === 'title' && titleSlam < 0 && !$('start').disabled) { sfx.initAudio(); foot.boop?.(); call('playFootBoop'); titleSlam = 0; call('playWhoosh', 1); } });
 $('super').addEventListener('pointerdown', e => { e.stopPropagation(); sfx.initAudio(); activateSuper(); });
 canvas.addEventListener('pointerleave', () => { pointerOn = false; });
 canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointerOn = false; });
@@ -1700,7 +1702,7 @@ async function start(data) {
   window.claude?.hot?.snapshot?.(() => ({ save }));
   const label = $('loadTxt');
   let wp = 0;
-  const show = () => { label.textContent = `Loading the meadow… ${Math.round(wp * 100)}%`; };
+  const show = () => { label.textContent = `Loading… ${Math.round(wp * 100)}%`; };
   try {
     const [w, f] = await Promise.all([
       buildWorld(scene, renderer, v => { wp = v; show(); }),
@@ -1758,7 +1760,8 @@ async function start(data) {
   world.setGraves(3);
   label.textContent = save.runs ? `Best wave so far: ${save.bestWave}` : '';
   $('start').disabled = false;
-  if (save.camp) $('start').textContent = `Carry on at wave ${save.camp.wave}`;
+  // v8f: the foot is the only way in; this line just says so (it is not a button)
+  $('loadTxt').textContent = save.camp ? `👉 Click the giant foot to carry on at wave ${save.camp.wave}!` : '👉 Click the giant foot to start!';
   state = 'title';
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); post.render(); });

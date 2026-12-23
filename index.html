@@ -114,10 +114,14 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 /* panels: soft cream clay cards */
 .panel{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:#2d46204d;overflow:auto}
 #title{place-items:center start;background:linear-gradient(90deg,#1c3a2a66,#1c3a2a00 60%);pointer-events:none;padding-left:max(16px,4vw)}
-#title .card{width:min(460px,100%);pointer-events:auto;padding:20px 22px}
+#title .card{width:min(380px,100%);pointer-events:auto;padding:18px 20px}
+#title .card h1{font-size:46px}
 #title .card p{font-size:15px;margin:0 0 9px}
-#tapfoot{position:fixed;transform:translate(-50%,0);pointer-events:none;font:700 22px/1 Fredoka,system-ui;color:#fff;background:linear-gradient(180deg,#ffcf3a,#ff9b1f);padding:10px 18px;border-radius:999px;border:3px solid #fff;box-shadow:0 5px 0 #b8640f,0 10px 22px #0004;animation:tapb 1s ease-in-out infinite;white-space:nowrap;z-index:5}
-#tapfoot.hot{animation:tapb .35s ease-in-out infinite;background:linear-gradient(180deg,#ff7aa8,#ff4f7f);box-shadow:0 5px 0 #a8264e,0 10px 22px #0004}
+/* v8f: a plain floating hint (text with an outline and an arrow), deliberately NOT button-shaped */
+#tapfoot{position:fixed;transform:translate(-50%,0);pointer-events:none;font:700 22px/1.1 Fredoka,system-ui;color:#fff;text-align:center;text-shadow:0 2px 0 #3a2410,2px 0 0 #3a2410,-2px 0 0 #3a2410,0 -2px 0 #3a2410,0 4px 10px #0008;animation:tapb 1s ease-in-out infinite;white-space:nowrap;z-index:5}
+#tapfoot .arr{display:block;font-size:18px;color:#ffd23f}
+#tapfoot.hot{animation:tapb .35s ease-in-out infinite;color:#ffe46b}
+.startline{margin:14px 0 0;font:700 21px/1.3 Fredoka,system-ui;color:#c86a10}
 @keyframes tapb{0%,100%{transform:translate(-50%,0) scale(1)}50%{transform:translate(-50%,-8px) scale(1.06)}}
 @media (max-aspect-ratio:11/10){#title{place-items:end center;background:linear-gradient(0deg,#1c3a2a66,#1c3a2a00 60%);padding:12px}#title .card{width:min(560px,100%);padding:14px 16px}#title .card h1{font-size:40px}#title .card p{font-size:13.5px;margin:0 0 6px}}
 
@@ -257,13 +261,11 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
 <section id="title" class="panel">
   <div class="card">
     <h1>Bonestomp</h1>
-    <p>Toy skeletons climb out of the graves to <b>bash your castle</b>. Three hits and it falls, and you lose everything: coins, upgrades, all of it. Stomp them before they get there!</p>
-    <p>Point and your giant foot stomps on its own. Buy faster shoes and skills to stomp quicker. When the SUPER meter is full, click (or press Space) for a giant Super Stomp. Your foot won't stomp on your own castle.</p>
-    <p>Pop power-up bubbles, chain combos and watch out for random events. When your tired foot lies down, spend coins in the skill tree, then carry on at the same wave, but the skeletons get a free hit on your castle while you rest (on its last life, you go back 2 waves instead). Every 5 waves you get an upgrade break.</p>
-    <button class="go" id="start" type="button" disabled>Start stomping</button><span class="note" id="loadTxt">Loading the meadow…</span>
+    <p>Toy skeletons climb out of their graves to <b>bash your castle</b>. Three hits and it falls, and you lose everything.</p>
+    <p>Point, and your giant foot stomps on its own. When SUPER is full, click for a Super Stomp. When your foot gets tired, spend your coins in the skill tree and carry on.</p>
+    <p class="startline" id="loadTxt">Loading…</p><button id="start" type="button" disabled hidden aria-hidden="true" tabindex="-1"></button>
   </div>
-  <div id="tapfoot" hidden>Tap the foot!
-  </div>
+  <div id="tapfoot" hidden><span class="arr">▲</span>Click me!</div>
 </section>
 
 <section id="tree" class="panel" hidden>
