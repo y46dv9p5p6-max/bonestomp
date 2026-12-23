@@ -98,6 +98,7 @@ export const TYPES = {
   frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'frost' }, bones: true },
   // v8g: three new skeletons
   spook: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.34, rise: 1.1, h: 1.4, cross: 1, model: 'skeleton', bones: true },
+  grappler: { hp: 1, speed: [0.7, 0.8], coins: 7, size: 0.36, rise: 1.0, h: 1.4, cross: 1, model: 'skeleton', bones: true },   // v8h: hooks onto the shoe
   stilts: { hp: 1, speed: [0.9, 1.05], coins: 6, size: 0.4, rise: 1.0, h: 2.1, cross: 1, model: 'skeleton', bones: true },
   trick: { hp: 1, speed: [0.58, 0.68], coins: 9, size: 0.36, rise: 1.0, h: 1.5, cross: 1, model: 'skeleton', bones: true },
   decoy: { hp: 1, speed: [0.58, 0.68], coins: 0, size: 0.36, rise: 0.3, h: 1.5, cross: 0, model: 'skeleton', bones: true },
@@ -223,6 +224,16 @@ export function dress(type, m) {
       leg.knee.add(g); X.stilts.push(g);
     }
     m.joints.fig.position.y = STILT_H;
+  }
+  if (type === 'grappler' && m.joints?.body) {   // v8h: a coil of rope over the shoulder and a big iron hook in hand
+    const rope = new THREE.MeshStandardMaterial({ color: 0xb08a55, roughness: 0.8 }), iron = new THREE.MeshStandardMaterial({ color: 0x5a6270, roughness: 0.3, metalness: 0.8 });
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 22), rope); coil.position.set(0, 0.82, 0.02); coil.rotation.set(0.2, 0, 0.9); coil.userData.keep = 1; m.joints.body.add(coil);
+    const coil2 = coil.clone(); coil2.scale.setScalar(0.9); coil2.position.x += 0.02; m.joints.body.add(coil2);
+    const hk = new THREE.Group();
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.2, 8), iron); shaft.position.y = -0.1; hk.add(shaft);
+    for (const s2 of [-1, 1]) { const b = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.02, 6, 12, Math.PI), iron); b.position.set(s2 * 0.07, -0.2, 0); b.rotation.z = s2 < 0 ? Math.PI : 0; b.rotation.x = Math.PI; hk.add(b); }
+    hk.traverse(o => { if (o.isMesh) o.userData.keep = 1; });
+    const w = m.joints.AR?.wrist || m.joints.body; hk.position.set(0, -0.08, 0.03); w.add(hk); X.hook = hk;
   }
   if ((type === 'trick' || type === 'decoy') && m.joints?.head) { X.hat = jesterHat(); X.hat.traverse(o => { if (o.isMesh) o.userData.keep = 1; }); m.joints.head.add(X.hat); }
   return X;
@@ -376,7 +387,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
     if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
     if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
-    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy') e.dress = dress(type, m);
+    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || T.gem) e.dress = dress(type, m);
     if (type === 'spook') { e.ft = rnd(0, SPOOK_SOLID * 0.6); e.fade = 0; }
     if (type === 'stilts') e.stilt = !!e.dress.stilts;
     if (type === 'decoy') e.life = 9;
@@ -627,7 +638,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
         if (e.armor) { e.armor = 0; e.m.setArmor?.(0); hooks.onArmor?.(e, 'helmet', at(e, 1.4)); }
       // falls through: an unarmoured knight is a skeleton
-      case 'archer': case 'digger':
+      case 'archer': case 'digger': case 'grappler':
       case 'viking': case 'barrel': case 'ninja': case 'totem': case 'priest': case 'drummer': case 'cannon': case 'pogo':
       case 'skeleton': {
         const fresh = e.mode !== 'down' && !e.knocks && !opts.blast;   // v8h: one stomp from full health: the juicy pancake kill
@@ -964,7 +975,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     else if (e.type === 'diamond') hooks.onHit(e, at(e, 1), 'diamond');
   }
   function kill(e, how, tag) {
-    e.dead = true;
+    e.dead = true; e.hook = false;
     dropLoot(e); dropHat(e);
     if (e.type === 'twin' && e.buddy && list.includes(e.buddy) && alive(e.buddy)) {
       const b = e.buddy;
@@ -1210,6 +1221,22 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               e.digT -= dt;
               if (e.digT <= 0) { e.digT = 0.25; fx.dirt(e.x, e.z, 2); if (Math.random() < 0.5) say(e.x, 'playDig'); }
             } else sp *= 0.15;
+            break;
+          }
+          case 'grappler': {   // v8h: winds up, throws its hook at the shoe and hangs on, pulling
+            const fp = hooks.footPos?.();
+            e.grT = (e.grT ?? rnd(1.5, 3)) - dt;
+            if (e.hook) { sp = 0; if (fp) { e.faceX = fp.x; e.faceZ = fp.z; e.draw = 1; } m.root.rotation.x = -0.25; if (e.dress?.hook) e.dress.hook.visible = false; break; }
+            if (e.dress?.hook) e.dress.hook.visible = true;
+            if (fp && e.grT <= 0 && e.panic <= 0 && Math.hypot(fp.x - e.x, fp.z - e.z) < 4.6) {
+              e.throwT = (e.throwT || 0) + dt; sp = 0; e.faceX = fp.x; e.faceZ = fp.z; e.draw = 1;
+              m.root.rotation.x = -0.2 * Math.min(1, e.throwT / 0.5);
+              if (e.throwT >= 0.55) {
+                e.throwT = 0; e.grT = rnd(5, 7); e.draw = 0; m.root.rotation.x = 0;
+                if (Math.hypot(fp.x - e.x, fp.z - e.z) < 5.5) { e.hook = true; hooks.onHooked?.(e); }
+                else hooks.onHookMiss?.(e, fp);
+              }
+            } else { e.throwT = 0; if (e.draw) { e.draw = 0; m.root.rotation.x = 0; } }
             break;
           }
           case 'archer': {  // stops to shoot arrows at the foot: move the foot and it misses!
@@ -1533,6 +1560,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     spawn, spawnAt, conga, setXray, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
+    knockDown(e) { if (alive(e) && e.mode === 'walk') { e.hook = false; fling(e); e.flash = 0.6; } },   // v8h: thrown off the shoe
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },
     get alive() { return list.filter(alive).length; },
     // who is closest to stealing (thieves already carrying loot first)

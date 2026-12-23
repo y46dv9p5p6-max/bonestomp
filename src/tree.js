@@ -46,6 +46,7 @@ export const NODES = [
   { id: 'shock', b: 'power', name: 'Shockwave', desc: 'Stomps scare and slow everything nearby.', cost: 280, x: 450, lv: 4.3, req: 'wide' },
   { id: 'momentum', b: 'power', name: 'Momentum', desc: 'After hitting 2 or more at once, the next stomp comes instantly.', cost: 480, x: 545, lv: 4.95, req: 'crit' },
   { id: 'kick', b: 'power', name: 'Big kick', desc: 'Skeletons you knock back fly 25% farther per rank; at full rank they backflip.', cost: [300, 700, 1500], x: 545, lv: 6.0, req: 'momentum' },
+  { id: 'spikes', b: 'power', name: 'Spiked sole', desc: 'Spikes under your shoe. Rank 1: hooks tear loose by themselves and drain less. Rank 2: they rip off at once and hurt the grappler.', cost: [380, 900], x: 450, lv: 6.9, req: 'kick' },
   { id: 'quake', b: 'power', name: 'Earthquake', desc: 'Every 8th stomp shakes the meadow and knocks everything nearby down.', cost: 750, x: 450, lv: 5.75, req: 'shock' },
   { id: 'aftershock', b: 'power', name: 'Aftershock', desc: 'Hitting 3 or more at once sends out a shockwave that knocks down everything around.', cost: 1300, x: 545, lv: 7.0, req: 'quake' },
   // greed: off the sock, climbing on the left
@@ -115,7 +116,8 @@ export function stats(owned) {
     crit: 0.06 * r('crit'),
     shock: has('shock'),
     momentum: has('momentum'),
-    knock: 1 + 0.25 * r('kick'),   // v8h: Big kick
+    knock: 1 + 0.25 * r('kick'),
+    spikes: r('spikes'),   // v8h   // v8h: Big kick
     quake: has('quake'),
     waveHeal: 7 + 10 * r('nap'),
     secondWind: has('second'),

@@ -621,6 +621,7 @@ const INTRO = {
   balloon: ['Balloon Bones!', 'They float in on three balloons. Every stomp pops one!'],
   viking: ['Shieldbeards!', 'Their big shield blocks two stomps. Break it, then squash them.'],
   priest: ['Bone Priests!', 'They stay back and raise bonelings from the ground. Get them first!'],
+  grappler: ['Grapplers!', 'They throw a hook onto your shoe: it slows your foot and drains energy. Shake the mouse hard to throw them off, or stomp them first.'],
   spook: ['Ghost Bones!', 'They fade in and out. While they are see-through your foot goes right through: stomp when they turn solid.'],
   stilts: ['Stilt Bones!', 'Tall and fast on stilts. The first stomp knocks the stilts away and it crashes down.'],
   trick: ['Trickster Bones!', 'Stomp it and POOF, there are three! Only one is real, the fakes just vanish.'],
@@ -647,11 +648,12 @@ const INTRO = {
 // v8f: three new kinds slotted in (halfbones 4, magma 9, warden 13); the rest moved back a little
 // v8h: wave 1 only plain skeletons; then a new kind every 2nd wave (2-10), later every 3rd (13-25), every 4th (29-45)
 // and every 5th wave after that
-const UNLOCK_ORDER = ['boneling', 'barrel', 'halfbones', 'knight', 'archer', 'stilts', 'balloon', 'hound', 'magma', 'spook', 'pogo', 'bomber',
+const UNLOCK_ORDER = ['boneling', 'barrel', 'halfbones', 'knight', 'archer', 'stilts', 'balloon', 'hound', 'magma', 'spook', 'grappler', 'pogo', 'bomber',
   'viking', 'trick', 'twin', 'ninja', 'big', 'totem', 'digger', 'drummer', 'cannon', 'priest', 'frost', 'mage', 'rider'];
 const UNLOCK = { skeleton: 1 };
-{ let w = 0; UNLOCK_ORDER.forEach((t, i) => { w += i === 0 ? 2 : i < 5 ? 2 : i < 10 ? 3 : i < 15 ? 4 : 5; UNLOCK[t] = w; }); }
-const WEIGHT = { spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
+// v8h: every 2 waves at first, then every 3, and from wave 25 on a new one every 2-3 waves so late runs stay fresh
+{ let w = 0; UNLOCK_ORDER.forEach((t, i) => { w += i < 5 ? 2 : i < 10 ? 3 : i % 2 ? 2 : 3; UNLOCK[t] = w; }); }
+const WEIGHT = { grappler: 1, spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
   ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
@@ -1292,6 +1294,61 @@ function castleDamage(e) {
 }
 // v8h: skeletons hidden behind the castle (as seen from the camera) get a glowing x-ray outline
 const _xc = new THREE.Vector3();
+// ---------- v8h: grapplers ----------
+// A grappler's hook latches onto the shoe: a rope runs from its hand to the ankle, the foot follows the mouse
+// more sluggishly, and energy drains while it hangs on. Shake the mouse hard (quick back-and-forth) to throw
+// it off; Spiked sole rips hooks loose by itself.
+const ROPE = { mat: new THREE.MeshStandardMaterial({ color: 0xb08a55, roughness: 0.8 }), geo: new THREE.CylinderGeometry(0.03, 0.03, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2),
+  hook: new THREE.TorusGeometry(0.09, 0.025, 6, 14, Math.PI * 1.3), iron: new THREE.MeshStandardMaterial({ color: 0x5a6270, roughness: 0.3, metalness: 0.8 }) };
+const hooked = new Map();   // grappler -> { rope, hook, t }
+let shake = { score: 0, lastSx: 0, lastX: 0, lastT: 0, hint: 0 };
+function onHooked(e) {
+  const rope = new THREE.Mesh(ROPE.geo, ROPE.mat), hook = new THREE.Mesh(ROPE.hook, ROPE.iron);
+  rope.castShadow = true; scene.add(rope, hook);
+  hooked.set(e, { rope, hook, t: 0 });
+  callAt(e.x, 'playClink'); addTrauma(0.12);
+  pow(['HOOKED!', 'GOTCHA!'], foot.root.position.clone().setY(1.6), 'small hurt');
+  if (shake.hint++ < 2) floater('Shake the mouse to throw it off!', foot.root.position.clone().setY(2.2), 'bad');
+}
+function onHookMiss(e, fp) { pow(['MISSED!'], new THREE.Vector3(fp.x, 0.8, fp.z), 'small'); }
+function unhook(e, why) {
+  const h = hooked.get(e); if (!h) return;
+  scene.remove(h.rope, h.hook); hooked.delete(e);
+  if (e.hook && !e.dead) { e.hook = false; e.grT = 6; if (why !== 'quiet') enemies.knockDown?.(e); }
+  e.hook = false;
+}
+function shakeOff(why) {
+  if (!hooked.size) return;
+  const p = foot.root.position.clone().setY(1.2);
+  pow(why === 'spikes' ? ['SPIKED!', 'OUCH!'] : ['SHAKEN OFF!', 'BEGONE!'], p, 'big'); addTrauma(0.2); fx.ring(p.x, p.z, 1.1, 0xffe08a);
+  for (const e of [...hooked.keys()]) unhook(e, why);
+  call('playWhoosh'); stat('shakes'); shake.score = 0;
+}
+function trackShake(ev) {   // fast reversals of the pointer's horizontal or vertical direction build up a shake
+  const t = performance.now() / 1000, dt = Math.max(1e-3, t - shake.lastT), vx = (ev.clientX - shake.lastX) / dt;
+  shake.score = Math.max(0, shake.score - (t - shake.lastT) * 1.6);
+  const sx = Math.sign(vx);
+  if (Math.abs(vx) > 600 && sx && sx !== shake.lastSx) { shake.score += 1; shake.lastSx = sx; }
+  shake.lastX = ev.clientX; shake.lastT = t;
+  if (hooked.size && shake.score >= (st.spikes ? 2 : 3)) shakeOff('shake');
+}
+function updateHooks(dt) {
+  if (!hooked.size) return 1;
+  const fp = foot.root.position;
+  for (const [e, h] of [...hooked]) {
+    if (!enemies.list.includes(e) || e.dead || !e.hook || e.mode !== 'walk' || state !== 'run') { unhook(e, 'quiet'); continue; }
+    h.t += dt;
+    const hand = new THREE.Vector3(e.x, (e.m.height || 1.3) * 0.75, e.z), ank = new THREE.Vector3(fp.x, Math.max(0.25, fp.y + 0.12), fp.z);
+    const d = hand.distanceTo(ank);
+    h.rope.position.copy(hand); h.rope.lookAt(ank); h.rope.scale.set(1, 1, d);
+    h.hook.position.copy(ank); h.hook.lookAt(hand); 
+    run.energy -= (st.spikes ? 1.2 : 2.2) * dt;   // it drags on you
+    if (d > 7.5) { unhook(e); pow(['SNAP!'], hand, 'small'); }   // pulled too far: the rope snaps (and it falls over)
+    if (st.spikes >= 2 && h.t > 0.6) { unhook(e, 'spikes'); enemies.strike?.(e, st); pow(['SPIKED!'], ank, 'big'); }
+    else if (st.spikes === 1 && h.t > 2.2) shakeOff('spikes');
+  }
+  return 1 / (1 + 0.8 * hooked.size);   // the foot follows the mouse more slowly
+}
 function updateXray() {
   if (!enemies?.setXray) return;
   const H = HOARD(), C = camera.getWorldPosition(_xc), R = (world.home?.r || 1.3) * 0.95, TOP = 2.7;
@@ -1598,7 +1655,7 @@ function meteor(x, z) {
 
 // ---------------------------------------------------------------- input
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
-let aimX = 0, aimZ = 0, pointerOn = false;
+let aimX = 0, aimZ = 0, pointerOn = false, footSlow = 1;
 let wasOverHoard = false, noStompT = -9;
 
 // ---------------------------------------------------------------- title screen: poke the foot to start
@@ -1670,6 +1727,7 @@ function aim(e) {
   if (pointerOn) { aimX = clamp(hit.x, -W / 2 + 0.4, W / 2 - 0.4); aimZ = clamp(hit.z, -D / 2 + 0.4, D / 2 - 0.4); }
 }
 canvas.addEventListener('pointermove', aim);
+canvas.addEventListener('pointermove', trackShake);
 canvas.addEventListener('pointerdown', e => {
   sfx.initAudio(); aim(e);
   if (state === 'title') titlePoke(e);   // poke the foot on the title screen
@@ -2136,6 +2194,7 @@ $('pauseOv').addEventListener('pointerdown', e => { e.preventDefault(); setPause
 if (!navigator.webdriver) { document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); }); addEventListener('blur', () => setPaused(true)); }
 function update(rdt) {
   { const pb = $('pauseBtn'), show = state === 'run'; if (pb.hidden === show) pb.hidden = !show; }
+  { const c = state === 'run' && !paused ? 'none' : canvas.style.cursor === 'none' ? '' : canvas.style.cursor; if (canvas.style.cursor !== c) canvas.style.cursor = c; }   // v8h: in a run the shoe IS the cursor
   if (paused) { if (state !== 'run') setPaused(false); else return; }
   // hit-stop freezes the action for a few frames; slow motion after big hits
   let dt = rdt;
@@ -2145,6 +2204,7 @@ function update(rdt) {
   world.update(dt, now);
   updateShots(dt); updateDefenceVisuals(dt);
   updateXray();
+  footSlow = updateHooks(dt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
@@ -2258,7 +2318,7 @@ function update(rdt) {
 
   const scale = st.radius / 0.6 * 0.95;
   foot.root.scale.setScalar(scale);
-  const k = Math.min(1, dt * 14);
+  const k = Math.min(1, dt * 14 * footSlow);
   const tx = state === 'title' || state === 'loading' ? titleSpot().x : aimX, tz = state === 'title' || state === 'loading' ? titleSpot().z : aimZ;
   foot.root.position.x += (tx - foot.root.position.x) * k;
   foot.root.position.z += (tz - foot.root.position.z) * k;
@@ -2331,7 +2391,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
@@ -2389,7 +2449,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   let frameN = 0;
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); renderer.shadowMap.autoUpdate = !AQ.shadowSkip || (frameN++ & 1) === 0; post.render(); });
-  window.__game = { fx, _parts: () => parts, renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { fx, _parts: () => parts, _hooks: () => ({ n: hooked.size, shake, state }), renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;

@@ -45,6 +45,14 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     { E.clear(); const vs = new Set(); for (let i = 0; i < 25; i++) { const b = E.spawnAt('brute', 0, 3, 20, 'walk'); if (b.variant) vs.add(b.variant); }
       E.clear(); const first = E.spawnAt('brute', 0, 3, 8, 'walk'); const plain = !first.variant; E.clear();
       log.push([`boss flavours seen: ${[...vs].join(', ')}; the wave-8 brute is plain`, vs.size >= 4 && plain]); }
+    // v8h: grappler: throws its hook onto the shoe (slows the foot, drains energy); a hard shake throws it off
+    { E.clear(); G.aimAt(2, 2); for (let i = 0; i < 30; i++) G.tick(1, 0.03);
+      const fp = G.foot().root.position, gr = mk('grappler', fp.x + 2.5, fp.z); gr.speed = 0; gr.grT = 0;
+      G.st().radius = G.st().radius; let hooked = false; for (let i = 0; i < 40 && !hooked; i++) { E.update(0.03, i * 0.03); hooked = gr.hook; }
+      const e0 = G.run.energy; G.tick(20, 0.03); const drained = G.run.energy < e0;
+      const c = G.renderer.domElement; let x = 400;
+      for (let i = 0; i < 14; i++) { x += (i % 2 ? -200 : 200); c.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: 300, bubbles: true })); }
+      log.push([`grappler: hooked ${hooked}, drains ${drained}, shaken off ${!gr.hook}`, hooked && drained && !gr.hook]); E.clear(); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);

@@ -235,6 +235,7 @@ const ICONS_SVG = live({
   crit: () => pa(burst(32, 32, 30, 17, 10, -90), 'red', { t: 'd' }) + pa(burst(32, 32, 20, 11, 10, -72), 'yellow') + pa(star(32, 32, 10), '#fff', { sw: 2.4 }) + sp(56, 54, 4.5) + sp(8, 8, 4),
   shock: () => el(32, 47, 29, 12, 'cyan', { t: 'v', g: 0 }) + el(32, 47, 18, 7, 'ice', { sw: 2.8, g: 0 }) + os2('M8 40Q2 30 8 20M56 40Q62 30 56 20M16 36Q12 30 16 24M48 36Q52 30 48 24', 3.4, '#fff') +
     pa('M26 4H38V22H45L32 38L19 22H26Z', 'yellow', { t: 'v' }) + hl(29, 12, 1.2, 5, 0, 0.85) + hl(14, 43, 5, 1.6, -10, 0.7),
+  spikes: () => pa('M6 30Q6 14 26 14H44Q58 14 58 28V36H6Z', 'wood', { t: 'd' }) + [10, 20, 30, 40, 50].map(x => pa(`M${x} 36L${x + 5} 54L${x + 10} 36Z`, 'white', { sw: 2.2 })).join('') + hl(18, 20, 6, 2, -10, 0.8),
   kick: () => os2('M4 24H22M2 36H20M6 48H20', 3.6, '#fff') + at(40, 30, 0.78, skull({ eye: 'angry', p: '#ff8a1a' })) + pa(burst(14, 52, 11, 6, 7, -90), 'yellow', { sw: 2.2 }),
   momentum: () => chev(10, 'yellow') + chev(26, 'orange') + chev(42, 'red') + hl(13, 21, 1.4, 4, -38, 0.85) + hl(29, 21, 1.4, 4, -38, 0.85) + hl(45, 21, 1.4, 4, -38, 0.85),
   quake: () => pa('M4 34L32 22L60 34L32 46Z', 'lime', { t: 'v' }) + pa('M4 34L32 46V58L4 46Z', 'dirt', { t: 'v' }) + pa('M60 34L32 46V58L60 46Z', 'dirt', { t: 'd' }) +
@@ -449,5 +450,5 @@ function with3D(svg, extra = [], pre = '') {
 export const ICONS = with3D(ICONS_SVG, ['crush', 'archers', 'catapult']);
 export const HUD_ICONS = with3D(HUD_ICONS_SVG, ['coin']);
 export const CASTLE_ICONS = with3D(CASTLE_ICONS_SVG, ['walls']);
-export const ENEMY_ICONS = with3D(ENEMY_ICONS_SVG, ['halfbones', 'magma', 'twin', 'titan', 'spook', 'stilts', 'trick', 'ruby', 'emerald', 'sapphire', 'amethyst', 'diamond'], 'e_');   // rendered from the game's own models (tools/enemy-icons.js)
+export const ENEMY_ICONS = with3D(ENEMY_ICONS_SVG, ['halfbones', 'magma', 'twin', 'titan', 'spook', 'stilts', 'trick', 'ruby', 'emerald', 'sapphire', 'amethyst', 'diamond', 'grappler'], 'e_');   // rendered from the game's own models (tools/enemy-icons.js)
 export const coin3d = () => I3D.coin;
