@@ -52,7 +52,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 | Skull Mage | 22 | Teleports forward; stomp it while it's charging |
 | Bone Rider | 23 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
-| Bone Brute and Skeleton King | bosses every 8 and 16 waves | |
+| Bone Brute, Skeleton King, Magma Titan | bosses on waves 8, 16 and 24 (and every 8th wave after): the Titan can only be hurt while it has cooled, and makes lava geysers erupt when it heats up |
 
 ## Project layout
 

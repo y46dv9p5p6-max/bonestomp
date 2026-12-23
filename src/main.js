@@ -420,7 +420,7 @@ function hud() {
   $('eBar').classList.toggle('low', f < 0.3);
   const boss = enemies?.boss;
   $('boss').hidden = !boss;
-  if (boss) { $('bossFill').style.width = (100 * Math.max(0, boss.hp) / boss.maxHp) + '%'; $('bossName').textContent = boss.type === 'king' ? 'Skeleton King' : 'Bone Brute'; }
+  if (boss) { $('bossFill').style.width = (100 * Math.max(0, boss.hp) / boss.maxHp) + '%'; $('bossName').textContent = BOSS_NAME[boss.type] || 'Bone Brute'; }
   // active power-ups and events, with seconds left
   const pw = [];
   if (state === 'run') {
@@ -625,7 +625,8 @@ function waveList(n, mod) {
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
   // v8 randomness: sometimes a whole grave party bursts out at once
   if (n >= 2 && Math.random() < 0.35) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
-  if (n % 16 === 0) q.splice(5, 0, 'king');
+  if (n % 24 === 0) q.splice(5, 0, 'titan');
+  else if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
   return q;
 }
@@ -640,7 +641,9 @@ function startWave(n) {
   world.setGraves(graveCount(n));
   const types = run.queue.map(qType);
   const fresh = Object.keys(INTRO).find(t => types.includes(t) && !run.seen.has(t));
-  if (n % 10 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
+  // v8f: the banners now match the boss that really comes (it used to announce the King on wave 10)
+  if (n % 24 === 0) { banner(`Boss wave ${n}`, 'The Magma Titan is coming! Stomp it only while it has cooled down.', 'boss', icon('ENEMY_ICONS', 'titan')); call('playBossWarning'); }
+  else if (n % 16 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
   else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', { hounds: 'hound', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' }[run.mod] || 'mage')); call('playWaveModifier'); call('playWave'); }
   else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
@@ -659,7 +662,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
@@ -904,6 +907,15 @@ function pickCard(p, el) {
   st = withPerks(stats(save.owned));
   setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', perkIcon(p)); }, 480);
 }
+const BOSS_NAME = { king: 'Skeleton King', brute: 'Bone Brute', titan: 'Magma Titan' };
+// v8f: the Magma Titan heats up: lava geysers burst under the foot and around the Titan
+function onTitanHeat(e) {
+  const fp = foot.root.position;
+  geyser(fp.x, fp.z);
+  for (let i = 0; i < 2; i++) { const a = rnd(0, Math.PI * 2), r = rnd(1.6, 2.6); geyser(clamp(e.x + Math.cos(a) * r, -10, 10), clamp(e.z + Math.sin(a) * r, -7.8, 7.8)); }
+  callAt(e.x, 'playBruteRoar'); addTrauma(0.3);
+  if (run.titanHints++ < 2) floater('It\'s hot! Wait until it cools, and dodge the geysers', new THREE.Vector3(e.x, 3.2, e.z), 'bad');
+}
 // v8f: Bone Buddies: one got squashed, its buddy starts raising it again
 function onTwin(x, z, T) {
   fx.ring(x, z, 0.9, 0xc07bff);
@@ -985,7 +997,7 @@ function onKill(e, pos, how, tag) {
   // every kill gets a tiny freeze-frame: bigger enemies, bigger crunch
   else if (!e.T.boss) hitstop(e.T.heavy ? 0.09 : e.T.size < 0.26 ? 0.02 : 0.035);
   if (e.T.boss) {
-    banner(e.type === 'king' ? 'The King has fallen!' : 'Bone Brute down!', `+${gain} coins`, 'boss');
+    banner({ king: 'The King has fallen!', titan: 'The Titan crumbles!' }[e.type] || 'Bone Brute down!', `+${gain} coins`, 'boss');
     call('playJackpot');
     hitstop(0.22); slowmo(0.9); addTrauma(0.7); call('duckMusic', 0.6, 1.2);
     fx.ring(e.x, e.z, 3.5, 0xffe07a);
@@ -1598,8 +1610,12 @@ const GEYSER = {
   ring: new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2),
   glow: new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.45, depthWrite: false }),
   edge: new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false }),
-  col: new THREE.CylinderGeometry(0.32, 0.5, 1, 14, 1, true).translate(0, 0.5, 0),
-  lava: new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0.9, depthWrite: false }),
+  col: (() => {   // a lava fountain: deep orange at the bottom, bright yellow at the top
+    const g = new THREE.CylinderGeometry(0.3, 0.5, 1, 14, 4, true).translate(0, 0.5, 0), p = g.attributes.position, c = new Float32Array(p.count * 3), lo = new THREE.Color(0xe8420a), hi = new THREE.Color(0xffd84a), t = new THREE.Color();
+    for (let i = 0; i < p.count; i++) t.copy(lo).lerp(hi, p.getY(i)).toArray(c, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g;
+  })(),
+  lava: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }),
 };
 const GEYSER_R = 1.05, GEYSER_WARN = 1.5;
 const geysers = [];
@@ -1909,7 +1925,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onBurn, onTwin, onTwinBack, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onBurn, onTwin, onTwinBack, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });

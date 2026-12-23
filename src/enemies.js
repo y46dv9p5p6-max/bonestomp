@@ -90,6 +90,8 @@ export const TYPES = {
   frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'frost' }, bones: true },
   mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
+  // v8f boss: the Magma Titan, a giant Magma Bones. Only hurts when cooled; when it heats up, lava geysers burst around your foot
+  titan: { hp: 12, speed: [0.26, 0.3], coins: 100, size: 0.8, rise: 2.0, h: 2.2, cross: 4, boss: true, bones: true, model: 'skeleton', opts: { variant: 'big' }, pieces: ['', '', '', ''] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
 };
 // v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
@@ -175,6 +177,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     let hp = T.hp;
     if (type === 'brute') hp += 2 * Math.floor((wave - 1) / 5);
     if (type === 'king') hp += 3 * Math.floor(Math.max(0, wave - 10) / 10);
+    if (type === 'titan') hp += 4 * Math.floor(Math.max(0, wave - 24) / 24);
     const md = mods();
     const e = {
       type, T, m, x, z, y: 0, vy: 0, mode, mt: 0, hp, maxHp: hp,
@@ -196,7 +199,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'cannon') { e.shootT = rnd(2.5, 4); e.aim = 0; }
     if (type === 'priest') e.summonT = rnd(3, 5);
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
-    if (type === 'magma') { e.heat = rnd(0, 1.2); magmaSkin(e, 'hot'); }
+    if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
+    if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
     if (type === 'hlegs') m.setHalf?.('legs');
     if (type === 'htorso') m.setHalf?.('torso');
     e.dodgeCD = 0; e.drumBuff = 0;
@@ -336,7 +340,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
         // Magma Bones glowing hot: the foot gets burned and the skeleton shrugs it off (water boots ignore the heat)
-        if (e.type === 'magma' && e.heat % MAGMA_CYCLE < MAGMA_HOT && !st.mitts) { res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
+        if ((e.type === 'magma' || e.type === 'titan') && e.heat % e.cyc < e.hotT && !st.mitts) { if (opts.blast) continue; res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
         if (e.T.digger && e.under) { res.clinks++; hooks.onHit(e, at(e, 0.3), 'dirt'); continue; }
         // Grabby Hand still under the dirt
@@ -518,7 +522,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         hooks.onHit(e, at(e, 1.1), 'knockoff');
         return;
       }
-      case 'brute': case 'king': {
+      case 'brute': case 'king': case 'titan': {
         e.hp -= (opts.blast ? 2 : dmg) + (st.whack ? 1 : 0);
 
         e.hurt = 1; e.z -= 0.35; e.angry = Math.min(3, e.angry + 1);
@@ -1051,6 +1055,18 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             e.stepT -= dt;
             if (e.stepT <= 0) { e.stepT = 0.9 / Math.max(0.3, sp / e.speed); say(e.x, 'playBigStep'); hooks.onStep?.(e); }
             break;
+          case 'titan': {   // glows hot (can't be hurt, geysers erupt around the foot), then cools down (stomp it now!)
+            const was = (e.heat % e.cyc) < e.hotT;
+            e.heat += dt;
+            const c = e.heat % e.cyc, hot = c < e.hotT;
+            magmaSkin(e, hot ? 'hot' : c > e.cyc - 0.6 ? (Math.sin(e.heat * 40) > 0 ? 'warm' : 'cool') : 'cool');
+            if (hot && !was) hooks.onTitanHeat?.(e);
+            if (hot && Math.random() < dt * 8) fx.ember?.(at(e, rnd(0.5, 2.4)));
+            if (hot) sp *= 0.6;
+            e.stepT -= dt;
+            if (e.stepT <= 0) { e.stepT = 1.0; say(e.x, 'playBigStep'); hooks.onStep?.(e); }
+            break;
+          }
           case 'king':      // raises the scepter and summons bonelings
             e.summonT -= dt;
             if (e.summonT < 1) { e.summon = Math.min(1, 1 - e.summonT); m.setSummon?.(e.summon); sp *= 0.2; }
