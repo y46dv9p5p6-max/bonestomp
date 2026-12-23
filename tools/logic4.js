@@ -72,6 +72,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       E.clear(); G.aimAt(2, 3); for (let i = 0; i < 20; i++) G.tick(1, 0.03); const fp = G.foot().root.position, sh = mk('shrinker', fp.x + 2.5, fp.z); sh.shootT = 0.5; for (let i = 0; i < 20; i++) G.tick(1, 0.03); const shrunk = G.run.shrinkT > 0;
       E.clear(); G.run.shrinkT = 0; G.aimAt(-2, 3); for (let i = 0; i < 20; i++) G.tick(1, 0.03); const lx = G.foot().root.position.x, lo = mk('lodestone', lx + 2, 3); lo.pol = 1; lo.polT = 9; for (let i = 0; i < 20; i++) G.tick(1, 0.03); const pulled = G.foot().root.position.x - lx;
       log.push([`umbrella bounce ${r1.clinks}/${r1.hits} then hit ${r2.hits}; rocket ${d0.toFixed(1)}->${d1.toFixed(1)}; shrunk ${shrunk}; magnet pull ${pulled.toFixed(2)}`, r1.clinks === 1 && r2.hits === 1 && d0 - d1 > 1.2 && shrunk && pulled > 0.3]); E.clear(); }
+    // v8h: the doubled tree: a few of the new skills
+    { const NODES = (await import('/src/tree.js')).NODES; const own = {}; for (const id of ['umbbreak', 'stoneskin', 'bigquake', 'quake', 'bossbane', 'charger']) own[id] = 1;
+      const s2 = (await import('/src/tree.js')).stats(own); E.configure(s2);
+      E.clear(); const u = mk('umbrella', 2, 2); u.umbOpen = true; u.umbT = 9; E.stomp(u.x, u.z, 0.4, s2); const broke = u.umbBroken && !u.umbOpen;
+      log.push([`tree ${NODES.length} nodes; umbrella ripped ${broke}; armor ${s2.castleArmor}; quake every ${s2.quakeN}; boss dmg +${s2.bossDmg}; super x${s2.superGain}`, NODES.length >= 100 && broke && s2.castleArmor === 0.85 && s2.quakeN === 6 && s2.bossDmg === 1 && s2.superGain === 1.25]);
+      E.configure(G.st()); E.clear(); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);

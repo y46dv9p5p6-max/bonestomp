@@ -752,9 +752,9 @@ function waveList(n, mod) {
     rest.push(x); used += heads(x);
   }
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
-  if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
+  if (mod === 'gold' || (n >= 2 && Math.random() < 0.18 * (st.goldRate || 1))) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
   // v8h: now and then a rare gem skeleton (diamonds are the rarest)
-  if (n >= 3 && Math.random() < Math.min(0.32, 0.12 + 0.006 * n)) q.splice(3 + (Math.random() * Math.max(1, q.length - 3) | 0), 0, pickGem());
+  if (n >= 3 && Math.random() < Math.min(0.32, 0.12 + 0.006 * n) * (st.gemRate || 1)) q.splice(3 + (Math.random() * Math.max(1, q.length - 3) | 0), 0, pickGem());
   // v8 randomness: sometimes a whole grave party bursts out at once
   if (n >= 4 && Math.random() < Math.min(0.7, 0.35 + 0.025 * Math.max(0, n - 20))) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (isMega(n)) return q;
@@ -1004,8 +1004,9 @@ const PERKS = [
 ];
 const perkIcon = p => (Array.isArray(p.icon) ? icon(...p.icon) : icon('ICONS', p.icon));
 function withPerks(s) {
-  s.superGain = 1; s.superSize = 1;
+  s.superGain = s.superGain || 1; s.superSize = s.superSize || 1;   // v8h: the tree can raise these now
   for (const id of run.perks || []) PERKS.find(p => p.id === id)?.apply(s);
+  enemies?.configure?.(s);
   return s;
 }
 // v8h: Balatro-style card juice. Each card face hangs on a spring: it tilts toward the cursor, lags behind and swings
@@ -1154,6 +1155,8 @@ function onKill(e, pos, how, tag) {
   gain *= coinBoost();
   if (e.T.golden && st.goldrush) gain *= 2;
   gain *= e.coinMul || 1;   // v8h: a Gilded boss pays triple
+  if (e.T.boss) gain *= st.bossCoins || 1;
+  if (e.T.gem) gain *= st.gemMult || 1;
   if (e.T.boss && st.trophy) { gain *= 2; run.energy = Math.min(run.max, run.energy + 25); }
   const lucky = Math.random() < st.lucky;
   if (lucky) gain *= 3;
@@ -1245,7 +1248,7 @@ function onHit(e, pos, kind) {
   else if (kind === 'tyrant') { pow(['CRUNCH!', 'KRAK!', 'WHAM!'], pos, 'big'); hitstop(0.1); addTrauma(0.35); punch(0.7, pos); fx.ring(e.fistX, e.fistZ, 1.2, 0xffd23f); }
   else if (kind === 'gem') {   // v8h: a gem skeleton took a hit
     pow(['CLINK!', 'SHINE!', 'TING!'], pos, 'big'); hitstop(0.04); addTrauma(0.1);
-    const c = 3 + Math.round(run.wave / 2); reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
+    const c = (3 + Math.round(run.wave / 2)) * (st.gemMult || 1); reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
     floater(e.hp === 1 ? 'One more stomp!' : `${e.hp} more stomps!`, pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain');
   }
   else if (kind === 'gemaway') { floater('It got away!', pos, 'bad'); call('playTeleport'); }
@@ -1317,7 +1320,7 @@ const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, 
 function castleDamage(e) {
   const base = e.type in HIT_DMG ? HIT_DMG[e.type] : TINY_HIT.has(e.type) ? 3 : e.T?.boss ? 28 : 6;
   const w = run.wave, k = 1 + 0.015 * (Math.min(w, 20) - 1) + 0.04 * Math.max(0, w - 20);   // v8h: from wave 20 hits grow faster
-  return Math.round(base * Math.min(2.6, k));
+  return Math.max(1, Math.round(base * Math.min(2.6, k) * (st.castleArmor || 1)));
 }
 // v8h: skeletons hidden behind the castle (as seen from the camera) get a glowing x-ray outline
 const _xc = new THREE.Vector3();
@@ -1348,7 +1351,7 @@ function addMark(x, z, r, T, col = 0xff2a1a, kind = 'slam') {
 function dropMark(k) { scene.remove(k.m); k.m.material.dispose(); tyr.marks.splice(tyr.marks.indexOf(k), 1); }
 function stunFoot(T) {
   if (tyr.stun > 0) return;
-  tyr.stun = T; run.energy -= 8; addTrauma(0.5); hitstop(0.08);
+  T *= st.stunMult || 1; tyr.stun = T; run.energy -= 8; addTrauma(0.5); hitstop(0.08);
   pow(['DIZZY!', 'BONK!', 'OUCH!'], foot.root.position.clone().setY(2), 'big hurt'); call('playBoneHit');
   if (tyr.hints++ < 2) floater('Get out of the red circles!', foot.root.position.clone().setY(2.6), 'bad');
 }
@@ -1368,7 +1371,8 @@ const flip = { t: -1 };
 function flipMap() {
   flip.t = 0; flip.swapped = false; flip.to = world.theme?.() === 'lava' ? 'meadow' : 'lava';
   const keys = Object.keys(TWISTS).filter(k => k !== run.twist); run.twist = pick(keys); run.twT = 6; run.windDir = 1;
-  run.spawnT = Math.max(run.spawnT, 3); call('playWhoosh', 1); call('duckMusic', 0.5, 2);
+  run.spawnT = Math.max(run.spawnT, 3); call('playWhoosh', 1);
+  if (st.flipCoins) setTimeout(() => { if (state === 'run') { const c = 20 + 2 * run.wave; reward(0, 0, c, `Flip bonus! +${Math.round(c * st.coinMult * coinBoost())}`); } }, 2000); call('duckMusic', 0.5, 2);
   setTimeout(() => { if (state === 'run') banner('The island flipped!', `${TWISTS[run.twist].name}: ${TWISTS[run.twist].desc}`, 'gold'); }, 1900);
 }
 function updateFlip(dt) {
@@ -1379,7 +1383,36 @@ function updateFlip(dt) {
   if (!flip.swapped && k >= 0.5) { flip.swapped = true; setMap(flip.to, false); }
   if (k >= 1) { flip.t = -1; world.root.rotation.x = 0; world.root.position.y = 0; addTrauma(0.55); fx.ring(0, 0, 4, 0xffffff); fx.dirt(0, 0, 30); call('playBruteFall'); }
 }
+// v8h skill 'Dust devil': a whirl of dust that throws skeletons back; 'Beacon': the castle blasts its attackers
+const DEVIL = { geo: new THREE.CylinderGeometry(0.9, 0.18, 2.6, 18, 1, true).translate(0, 1.3, 0), mat: new THREE.MeshBasicMaterial({ color: 0xd9c6a0, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }) };
+const devils = [];
+function dustDevil(x, z) {
+  const o = new THREE.Mesh(DEVIL.geo, DEVIL.mat.clone()); o.position.set(x, 0, z); o.scale.set(0.2, 0.2, 0.2); scene.add(o);
+  devils.push({ o, t: 0, x, z, hit: 0 }); call('playWind'); pow(['WHIRL!'], new THREE.Vector3(x, 2, z), 'small');
+}
+function updateDevils(dt) {
+  for (const d of [...devils]) {
+    d.t += dt; const k = d.t / 1.1;
+    d.o.rotation.y += dt * 14; d.o.scale.set(0.4 + 0.8 * Math.min(1, k * 3), Math.min(1, k * 4), 0.4 + 0.8 * Math.min(1, k * 3)); d.o.material.opacity = 0.45 * (1 - k);
+    if (Math.random() < dt * 30) fx.dust(d.x + rnd(-0.6, 0.6), d.z + rnd(-0.6, 0.6), 0.4);
+    if (d.t > 0.15 && !d.hit) { d.hit = 1; enemies.area(d.x, d.z, 1.9, 'push', st); }
+    if (k >= 1) { scene.remove(d.o); d.o.material.dispose(); devils.splice(devils.indexOf(d), 1); }
+  }
+  if (st.beacon && state === 'run' && !run.cardsOpen) {
+    run.beaconT = (run.beaconT ?? 12) - dt;
+    if (run.beaconT <= 0) {
+      const atk = enemies.list.filter(e => e.mode === 'attack');
+      if (atk.length) {
+        run.beaconT = 12; const H = HOARD();
+        fx.ring(H.x, H.z, H.r + 1.6, 0x9fe6ff); fx.ring(H.x, H.z, H.r + 0.8, 0xffffff); call('playThunder'); addTrauma(0.3);
+        pow(['BEACON!'], new THREE.Vector3(H.x, 3.2, H.z), 'big');
+        for (const e of atk) enemies.strike(e, st);
+      } else run.beaconT = 0.5;
+    }
+  }
+}
 function updateTwist(dt) {
+  updateDevils(dt);
   if (!run.twist || state !== 'run' || run.cardsOpen) return;
   run.twT -= dt;
   if (run.twist === 'wind') {
@@ -1389,7 +1422,7 @@ function updateTwist(dt) {
     if (run.twT <= 0 && run.queue.length + enemies.list.length > 0) {
       run.twT = rnd(7, 10);
       const fp = foot.root.position, spots = [[rnd(-6, 6), rnd(-4, 3.5)], [rnd(-6, 6), rnd(-4, 3.5)]];
-      if (Math.random() < 0.5) spots.push([fp.x + rnd(-0.5, 0.5), fp.z + rnd(-0.5, 0.5)]);
+      if (Math.random() < 0.5 && !st.meteorSafe) spots.push([fp.x + rnd(-0.5, 0.5), fp.z + rnd(-0.5, 0.5)]);
       const H = HOARD();
       for (const [x, z] of spots) {
         if (Math.hypot(x - H.x, z - H.z) < H.r + 0.8) continue;   // never on the castle
@@ -1402,7 +1435,7 @@ function updateTwist(dt) {
     if (run.twT <= 0.9 && !run.twWarn) { run.twWarn = true; call('playGroundBreak'); }
     if (run.twWarn) addTrauma(0.03);
     if (run.twT <= 0) {
-      run.twT = rnd(13, 17); run.twWarn = false;
+      run.twT = rnd(13, 17) * (st.tremorLord ? 0.5 : 1); run.twWarn = false;
       if (enemies.list.length) { enemies.area(0, 0, 30, 'push', st); pow(['QUAKE!'], new THREE.Vector3(0, 2.5, 0), 'big'); addTrauma(0.5); for (let i = 0; i < 4; i++) world.crack?.(rnd(-5, 5), rnd(-3.5, 3), 1); }
     }
   }
@@ -1412,7 +1445,7 @@ function onShrinkZap(e, a) {
   for (const k of [...tyr.marks]) if (k.kind === 'shrink' && Math.hypot(k.x - a.x, k.z - a.z) < 0.1) dropMark(k);
   fx.arc(e.x, e.z, a.x, a.z); call('playZap');
   const fp = foot.root.position;
-  if (Math.hypot(fp.x - a.x, fp.z - a.z) < 1.05) { run.shrinkT = 5; pow(['SHRUNK!', 'TINY!'], fp.clone().setY(1.8), 'big hurt'); if ((tyr.sHints = (tyr.sHints || 0) + 1) <= 2) floater('Move away from the purple circle!', fp.clone().setY(2.4), 'bad'); }
+  if (Math.hypot(fp.x - a.x, fp.z - a.z) < 1.05) { run.shrinkT = st.rubber ? 2.5 : 5; pow(['SHRUNK!', 'TINY!'], fp.clone().setY(1.8), 'big hurt'); if ((tyr.sHints = (tyr.sHints || 0) + 1) <= 2) floater('Move away from the purple circle!', fp.clone().setY(2.4), 'bad'); }
   else pow(['MISSED!'], new THREE.Vector3(a.x, 0.8, a.z), 'small');
 }
 function onBell(e, kind) {   // v8h: the Bell Ringer
@@ -1465,7 +1498,7 @@ function updateTyrant(dt) {
     if (s.vx) { s.o.position.x += s.vx * dt; s.o.position.z += s.vz * dt; if (Math.random() < dt * 30) fx.puff?.(s.o.position.clone(), 1); }
     if (s.o.position.y <= 0.5 && s.kind === 'meteor') {   // a meteor: a small explosion that squashes skeletons and stuns the foot
       scene.remove(s.o); tyr.spears.splice(tyr.spears.indexOf(s), 1); if (tyr.marks.includes(s.mark)) dropMark(s.mark);
-      fx.explosion(s.x, s.z, 0.9); call('playExplosion'); addTrauma(0.25); enemies.area(s.x, s.z, 0.9, 'hit', st);
+      const mr = st.meteorSafe ? 1.4 : 0.9; fx.explosion(s.x, s.z, mr); call('playExplosion'); addTrauma(0.25); enemies.area(s.x, s.z, mr, 'hit', st);
       const fp = foot.root.position; if (Math.hypot(fp.x - s.x, fp.z - s.z) < 0.95) stunFoot(1.1);
       continue;
     }
@@ -1518,7 +1551,7 @@ function trackShake(ev) {   // fast reversals of the pointer's horizontal or ver
   const sx = Math.sign(vx);
   if (Math.abs(vx) > 600 && sx && sx !== shake.lastSx) { shake.score += 1; shake.lastSx = sx; }
   shake.lastX = ev.clientX; shake.lastT = t;
-  if (hooked.size && shake.score >= (st.spikes ? 2 : 3)) shakeOff('shake');
+  if (hooked.size && shake.score >= (st.spikes ? 2 : 3) - (st.gripRes ? 1 : 0)) shakeOff('shake');
 }
 function updateHooks(dt) {
   if (!hooked.size) return 1;
@@ -1530,7 +1563,7 @@ function updateHooks(dt) {
     const d = hand.distanceTo(ank);
     h.rope.position.copy(hand); h.rope.lookAt(ank); h.rope.scale.set(1, 1, d);
     h.hook.position.copy(ank); h.hook.lookAt(hand); 
-    run.energy -= (st.spikes ? 1.2 : 2.2) * dt;   // it drags on you
+    run.energy -= (st.spikes ? 1.2 : 2.2) * (st.gripRes ? 0.5 : 1) * dt;   // it drags on you
     if (d > 7.5) { unhook(e); pow(['SNAP!'], hand, 'small'); }   // pulled too far: the rope snaps (and it falls over)
     if (st.spikes >= 2 && h.t > 0.6) { unhook(e, 'spikes'); enemies.strike?.(e, st); pow(['SPIKED!'], ank, 'big'); }
     else if (st.spikes === 1 && h.t > 2.2) shakeOff('spikes');
@@ -1656,6 +1689,7 @@ function onReachLine(e) {
   if (run.fenceLeft > 0 && !e.T.boss) {
     run.fenceLeft--;
     floater('Blocked by the fence!', new THREE.Vector3(e.x, 1.2, e.z), 'gain');
+    if (st.fenceHit) setTimeout(() => { if (enemies.list.includes(e)) enemies.strike(e, st); }, 0);
     pow(['BOING!'], new THREE.Vector3(e.x, 0.8, e.z));
     call('playClink'); call('playHop');
     return true;
@@ -1726,14 +1760,14 @@ function collect(o) {
     pow([KINDS[kind].name.toUpperCase()], pos, 'big power');
     if (popStreak > 0) floater(`Bubble streak x${popStreak + 1}!`, pos.clone().add(new THREE.Vector3(0, 0.9, 0)), 'gain');
     switch (kind) {
-      case 'heart': run.energy = Math.min(run.max, run.energy + 25); floater('+25 energy', pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
+      case 'heart': run.energy = Math.min(run.max, run.energy + 25 * (st.heartMult || 1)); floater(`+${25 * (st.heartMult || 1)} energy`, pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
       case 'magnet': run.magnetT = 6; call('playMagnet'); break;
       case 'freeze': bigFreeze(); break;
       case 'mega': run.mega += 6; break;
       case 'bomb': bombBlast(o.x, o.z); break;
       case 'clock': run.clockT = 8; slowmo(0.35); break;
       case 'double': run.doubleT = 15; break;
-      case 'zap': run.zapT = 7; call('playThunder'); floater('Every stomp zaps!', pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
+      case 'zap': run.zapT = 7 + (st.zapPlus || 0); call('playThunder'); floater('Every stomp zaps!', pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
     }
   });
 }
@@ -1986,12 +2020,13 @@ function impact(x, z) {
   run.stomps++;
   let r = st.radius * (run.shrinkT > 0 ? 0.6 : 1);   // v8h: shrunk by a Shrinker
   const opts = {};
-  if (st.quake && run.stomps % 8 === 0) { opts.quake = true; r *= 2.6; }
+  if (st.quake && run.stomps % (st.quakeN || 8) === 0) { opts.quake = true; r *= 2.6; }
   else if (run.superArmed) { run.superArmed = false; superStomp(x, z); return; }
   else if (run.mega > 0) { run.mega--; opts.crit = true; r *= 2; }
   else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
   const res = enemies.stomp(x, z, r, st, opts);
   if (run.zapT > 0) chainZap(x, z, r);
+  if (st.devil && Math.random() < st.devil) setTimeout(() => dustDevil(x, z), 120);   // v8h skill
   if (!res.hits) sealStomp(x, z);
   world.footprint?.(x, z, foot.root.rotation.y, Math.min(1.6, 0.5 + r * 0.45), st.gear);
   stompPowers(x, z, r); stompProps(x, z, r);
@@ -2301,7 +2336,7 @@ function updateDefences(dt) {
     if (run.arrowT <= 0) {
       const tgt = enemies.threats().find(e => e.hd < 7.5 && !e.under);
       if (tgt) {
-        run.arrowT = [0, 5.5, 4, 2.8][Math.min(3, st.archers)];
+        run.arrowT = [0, 5.5, 4, 2.8][Math.min(3, st.archers)] / (st.archerRate || 1);
         const lead = 0.5 * (tgt.speed || 0.6), H = HOARD(), dh = Math.hypot(tgt.x - H.x, tgt.z - H.z) || 1;
         const to = new THREE.Vector3(tgt.x - (tgt.x - H.x) / dh * lead, 0.7, tgt.z - (tgt.z - H.z) / dh * lead);
         const from = defenceMuzzle('arrow', to.x, to.z) || castleMuzzle(to.x, to.z);
@@ -2322,7 +2357,7 @@ function updateDefences(dt) {
       let best = null, bn = 0;
       for (const e of enemies.threats()) { if (e.hd > 9) continue; const n = enemies.threats().filter(o => Math.hypot(o.x - e.x, o.z - e.z) < 1.4).length; if (n > bn) { bn = n; best = e; } }
       if (best) {
-        run.rockT = 10;
+        run.rockT = st.rockT || 10;
         const to = new THREE.Vector3(best.x, 0.15, best.z), from = defenceMuzzle('rock', to.x, to.z) || castleMuzzle(to.x, to.z, 0.3);
         call('playMeteorWhistle');
         launch('rock', from, to, 1.05, 3.2, () => {
@@ -2419,7 +2454,7 @@ function update(rdt) {
       }
     } else if (!enemies.alive && run.pause <= 0) {
       run.pause = 2.8;
-      const bonus = Math.round((2 + run.wave) * st.coinMult);
+      const bonus = Math.round((2 + run.wave) * st.coinMult * (st.waveBonus || 1));
       save.coins += bonus; run.coins += bonus; persist();
       run.energy = Math.min(run.max, run.energy + st.waveHeal);
       banner(`Wave ${run.wave} cleared!`, `+${bonus} coins, +${st.waveHeal} energy`);
@@ -2520,7 +2555,7 @@ function update(rdt) {
     if (d > R) continue;
     const k = 1 - d / R;
     if (mg.pol > 0) { tx += (mg.x - tx) * 0.5 * k; tz += (mg.z - tz) * 0.5 * k; }
-    else { tx = fx0 - dx / d * 1.6 * k + (tx - fx0) * (1 - k); tz = fz0 - dz / d * 1.6 * k + (tz - fz0) * (1 - k); }
+    else if (!st.antiMag) { tx = fx0 - dx / d * 1.6 * k + (tx - fx0) * (1 - k); tz = fz0 - dz / d * 1.6 * k + (tz - fz0) * (1 - k); }
   }
   foot.root.position.x += (tx - foot.root.position.x) * k;
   foot.root.position.z += (tz - foot.root.position.z) * k;

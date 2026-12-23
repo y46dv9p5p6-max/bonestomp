@@ -137,6 +137,7 @@ const BOSS_VARIANTS = {   // v8h
   haunted: { name: 'Haunted', desc: 'Calls little bonelings out of the ground.', tint: 0xa070ff, mix: 0.4, glow: 0x5a1aa8, glowK: 0.4 },
 };
 const TYR_R = 1.35;   // v8h: Tyrant slam radius
+let CFG = {};   // v8h: skill-tree stats the skeletons react to (set by configure())
 let KNOCK = 1;   // v8h: Big kick multiplier, taken from the stats on every stomp
 const GOLD_STAG = 0.42, GOLD_DASH = 1.3;   // v8h: golden skeleton: stagger time, then eased dash time
 const SKEL_HITS = 2;       // v8c: stomp 1 knocks a plain skeleton back, stomp 2 knocks it flat, stomp 3 smashes it (damage upgrades skip steps)
@@ -606,11 +607,13 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   // Returns { hits, clinks, air, phased, armor, shattered } for the game's juice.
   function stomp(x, z, r, st, opts = {}) {
     const res = { hits: 0, clinks: 0, air: 0, phased: 0, armor: 0, shattered: 0, spiked: false };
-    KNOCK = st.knock || 1;
+    KNOCK = st.knock || 1; CFG = st;
     for (const e of [...list]) {
       if (!hittable(e)) continue;
       if (e.type === 'umbrella' && e.umbOpen && e.mode === 'walk' && !opts.quake && !opts.blast && Math.hypot(e.x - x, e.z - z) < r + e.T.size) {   // v8h: boing off the umbrella
-        res.clinks++; e.flash = 0.3; e.vy = 2; hooks.onHit(e, at(e, 1.8), 'umbrella'); continue;
+        res.clinks++; e.flash = 0.3; e.vy = 2; hooks.onHit(e, at(e, 1.8), 'umbrella');
+        if (CFG.umbBreak) { e.umbOpen = false; e.umbBroken = true; e.umbT = 99; fx.puff(at(e, 1.8), 4); if (e.dress?.canopy) e.dress.canopy.rotation.z = 0.6; }
+        continue;
       }
       if (e.type === 'warden' && e.mode === 'walk' && Math.hypot(e.x - x, e.z - z) < r + e.T.size * 1.6) {   // v8h: the shield blocks everything from the front
         const toS = Math.atan2(x - e.x, z - e.z), fa = e.m.root.rotation.y, diff = Math.abs(Math.atan2(Math.sin(toS - fa), Math.cos(toS - fa)));
@@ -659,7 +662,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75) || (e.type === 'pogo' && e.y > 0.45)) { res.air++; continue; }
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
-        if (e.type === 'spook' && e.fade > 0.5) { res.phased++; hooks.onHit(e, at(e, 0.8), 'phased'); continue; }
+        if (e.type === 'spook' && e.fade > 0.5 && !CFG.ghostNet) { res.phased++; hooks.onHit(e, at(e, 0.8), 'phased'); continue; }
         // Magma Bones glowing hot: the foot gets burned and the skeleton shrugs it off (water boots ignore the heat)
         if ((e.type === 'magma' || e.type === 'titan') && e.heat % e.cyc < e.hotT && !st.mitts) { if (opts.blast) continue; res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
@@ -675,7 +678,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   function hit(e, st, opts = {}) {
-    const dmg = st.damage;
+    const dmg = st.damage + (e.T.boss ? st.bossDmg || 0 : 0);
     dropLoot(e);
     // v7: stomped mid-swing at the castle: the attack is cancelled and it staggers back
     if (e.mode === 'attack') { e.mode = 'walk'; e.mt = 0; e.m.root.rotation.x = 0; pushFromHome(e, 0.7); }
@@ -1233,7 +1236,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         let dx = vx + vz * wb, dz = vz - vx * wb;
         if (e.panic > 0) dx += e.side * 1.6;
         let len = Math.hypot(dx, dz) || 1;
-        let sp = e.speed * (1 + 0.18 * e.angry) * (e.panic > 0 ? 2.1 : 1) * (e.slow > 0 ? 0.45 : 1) * (isNight() ? 1.15 : 1) * slowAll;
+        let sp = e.speed * (CFG.moat && e.hd < 3.2 ? 0.7 : 1) * (1 + 0.18 * e.angry) * (e.panic > 0 ? 2.1 : 1) * (e.slow > 0 ? 0.45 : 1) * (isNight() ? 1.15 : 1) * slowAll;
         if (e.loot) sp *= (e.T.boss ? 1.1 : 1.25) * (st.slowLoot ? 0.65 : 1);
         if (e.type === 'hound' && st.goggles) sp *= 0.7;
         if (e.drumBuff > 0) { e.drumBuff -= dt; sp *= 1.35; }
@@ -1347,19 +1350,19 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
           }
           case 'umbrella': {   // v8h: umbrella open (stomps bounce off) ~2.6s, then folds shut ~1.4s
             e.umbT -= dt; const c = e.dress?.canopy;
-            if (e.umbT <= 0) { e.umbOpen = !e.umbOpen; e.umbT = e.umbOpen ? rnd(2.3, 3) : rnd(1.3, 1.6); }
+            if (e.umbT <= 0 && !e.umbBroken) { e.umbOpen = !e.umbOpen; e.umbT = e.umbOpen ? rnd(2.3, 3) : rnd(1.3, 1.6); }
             if (c) { const want = e.umbOpen ? 1 : 0.18; c.scale.x += (want - c.scale.x) * Math.min(1, dt * 10); c.scale.z = c.scale.x; c.scale.y = 0.6 + 0.4 * c.scale.x; }
             break;
           }
           case 'rocket': {   // v8h: lights its rocket pack (shakes and smokes), then blasts straight at the castle
             const X2 = e.dress || {};
-            if (e.rk === 'walk') { e.rkT -= dt; if (e.rkT <= 0 && e.hd < 8) { e.rk = 'light'; e.rkT = 1.0; say(e.x, 'playFuse'); } }
+            if (e.rk === 'walk') { e.rkT -= dt; if (e.rkT <= 0 && e.hd < 8) { e.rk = 'light'; e.rkT = CFG.defuse ? 2.0 : 1.0; say(e.x, 'playFuse'); } }
             else if (e.rk === 'light') { sp = 0; e.rkT -= dt; m.root.position.x += Math.sin(t * 60) * 0.02; if (Math.random() < dt * 20) fx.puff?.(at(e, 0.5), 1); if (X2.flame) { X2.flame.visible = Math.random() < 0.5; } if (e.rkT <= 0) { e.rk = 'fly'; e.rkT = 1.7; say(e.x, 'playWhoosh'); } }
             else if (e.rk === 'fly') { const H2 = HOARD(); dx = H2.x - e.x; dz = H2.z - e.z; len = Math.hypot(dx, dz) || 1; sp = 3.4; e.rkT -= dt; if (X2.flame) { X2.flame.visible = true; X2.flame.scale.setScalar(0.9 + Math.random() * 0.4); } if (Math.random() < dt * 30) fx.puff?.(at(e, 0.4), 1); if (e.rkT <= 0) { e.rk = 'spent'; e.speed *= 0.8; if (X2.flame) X2.flame.visible = false; fx.puff?.(at(e, 0.6), 5); } }
             break;
           }
           case 'shadow': {   // v8h: flickers into view now and then
-            const vis = Math.sin(t * 1.7 + e.wob) > 0.93; SHADOW_MAT.opacity = 0.16; if (e.dress?.blob) e.dress.blob.scale.setScalar(1 + 0.08 * Math.sin(t * 5));
+            const vis = Math.sin(t * 1.7 + e.wob) > (CFG.tracker ? 0.6 : 0.93); SHADOW_MAT.opacity = CFG.tracker ? 0.38 : 0.16; if (e.dress?.blob) e.dress.blob.scale.setScalar(1 + 0.08 * Math.sin(t * 5));
             m.root.traverse(o => { if (o.isMesh && o.material === SHADOW_MAT) o.visible = true; });
             if (vis !== e.shVis) { e.shVis = vis; e.m.setFlash?.(vis ? 0.6 : 0); }
             break;
@@ -1419,7 +1422,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
                 arms(-0.25); m.root.rotation.x = 0.4;
                 const [sx, sz] = e.spots[0], dx = sx - e.x, dz = sz - e.z, d = Math.hypot(dx, dz) || 1, k = Math.min(2.0, d) / d;
                 e.fistX = e.x + dx * k; e.fistZ = e.z + dz * k;
-                e.tp = 'down'; e.tt = 0; e.downT = rage ? 1.5 : 1.9;
+                e.tp = 'down'; e.tt = 0; e.downT = (rage ? 1.5 : 1.9) + (CFG.fistTime || 0);
                 hooks.onTyrant?.(e, 'slam', { spots: e.spots, r: TYR_R }); hooks.onTyrant?.(e, 'fist', { x: e.fistX, z: e.fistZ, T: e.downT });
               }
             } else if (e.tp === 'down') {
@@ -1444,7 +1447,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               m.root.rotation.x = -0.2 * Math.min(1, e.throwT / 0.5);
               if (e.throwT >= 0.55) {
                 e.throwT = 0; e.grT = rnd(5, 7); e.draw = 0; m.root.rotation.x = 0;
-                if (Math.hypot(fp.x - e.x, fp.z - e.z) < 5.5) { e.hook = true; hooks.onHooked?.(e); }
+                if (Math.hypot(fp.x - e.x, fp.z - e.z) < 5.5 && Math.random() >= (CFG.hookMiss || 0)) { e.hook = true; hooks.onHooked?.(e); }
                 else hooks.onHookMiss?.(e, fp);
               }
             } else { e.throwT = 0; if (e.draw) { e.draw = 0; m.root.rotation.x = 0; } }
@@ -1771,6 +1774,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     spawn, spawnAt, conga, setXray, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
+    configure(st) { CFG = st || {}; },
     magnets() { return list.filter(e => e.type === 'lodestone' && e.mode === 'walk' && alive(e)); },   // v8h
     knockDown(e) { if (alive(e) && e.mode === 'walk') { e.hook = false; fling(e); e.flash = 0.6; } },   // v8h: thrown off the shoe
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },
