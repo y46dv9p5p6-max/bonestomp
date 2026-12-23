@@ -647,10 +647,10 @@ function waveList(n, mod) {
   if (mod === 'buddies') w.twin = (w.twin || 0) + 3;
   const total = Object.values(w).reduce((a, b) => a + b, 0);
   const roll = () => { let r = Math.random() * total; for (const [t, k] of Object.entries(w)) { r -= k; if (r <= 0) return t; } return 'skeleton'; };
-  // v8g: the first two waves are a gentle warm-up: fewer enemies, smaller boneling packs, no grave parties
-  const packSize = () => (n <= 2 ? 2 + Math.floor(Math.random() * 2) : (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2));
+  // v8g: the first three waves are a gentle warm-up: fewer enemies, smaller boneling packs, no grave parties
+  const packSize = () => (n <= 2 ? 2 + Math.floor(Math.random() * 2) : n <= 4 ? (mod === 'swarm' ? 4 : 2) + Math.floor(Math.random() * 3) : (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2));
   const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
-  const count = n === 1 ? 5 : n === 2 ? 7 : Math.min(40, 6 + Math.round(1.8 * n));
+  const count = n === 1 ? 5 : n === 2 ? 7 : n === 3 ? 10 : n === 4 ? 12 : Math.min(40, 6 + Math.round(1.8 * n));
   const rest = [];
   // brand-new enemies get two guaranteed appearances so you can learn them
   for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
@@ -658,7 +658,7 @@ function waveList(n, mod) {
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
   // v8 randomness: sometimes a whole grave party bursts out at once
-  if (n >= 3 && Math.random() < 0.35) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
+  if (n >= 4 && Math.random() < 0.35) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (n % 24 === 0) q.splice(5, 0, 'titan');
   else if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
@@ -1905,7 +1905,7 @@ function update(rdt) {
           if (typeof q === 'string') enemies.spawn(q, g, run.wave);
           else for (let k = 0; k < q.n; k++) setTimeout(() => { if (state === 'run') enemies.spawn(q.type, g, run.wave); }, k * 140);
         }
-        run.spawnT = Math.max(0.35, 1.35 - 0.07 * run.wave) * rnd(0.7, 1.3) * (nightAmt > 0.5 ? 0.75 : 1) * group * (run.wave === 1 ? 1.7 : run.wave === 2 ? 1.35 : 1);
+        run.spawnT = Math.max(0.35, 1.35 - 0.07 * run.wave) * rnd(0.7, 1.3) * (nightAmt > 0.5 ? 0.75 : 1) * group * (run.wave === 1 ? 1.7 : run.wave === 2 ? 1.35 : run.wave === 3 ? 1.15 : 1);
       }
     } else if (!enemies.alive && run.pause <= 0) {
       run.pause = 2.8;
