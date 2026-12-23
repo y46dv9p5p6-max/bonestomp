@@ -203,6 +203,31 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 .go.rush small{font:600 13px/1 Fredoka,system-ui;opacity:.85}
 .go.rush:disabled{opacity:.45;cursor:not-allowed}
 .go.rush:active{box-shadow:0 2px 0 #4a1fa8}
+.go.vs{background:#2fb8e0;color:#fff;box-shadow:0 6px 0 #1a7fa0;display:flex;flex-direction:column;align-items:center;gap:4px}
+.go.vs small{font:600 13px/1 Fredoka,system-ui;opacity:.9}
+.go.vs:active{box-shadow:0 2px 0 #1a7fa0}
+.olcard{max-width:640px}
+.olcard .beta{font:700 14px/1 Fredoka,system-ui;background:#2fb8e0;color:#fff;border-radius:8px;padding:3px 8px;vertical-align:middle}
+.olrow{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin:10px 0}
+.olcode{display:flex;gap:10px;align-items:stretch}
+.olcode textarea{flex:1;font:12px/1.3 ui-monospace,monospace;border-radius:12px;border:2px solid #e3d6b8;padding:8px;resize:none;word-break:break-all;background:#fffdf6}
+.olcode button{min-width:96px;border-radius:14px;font:700 16px/1 Fredoka,system-ui;background:#fff3cf;box-shadow:0 4px 0 #e3c787}
+.olcode .go{font-size:18px;padding:10px 16px;margin:0;min-height:0}
+.olstatus{font-weight:700;min-height:1.4em;text-align:center}
+.olback{margin-top:8px;border-radius:12px;padding:8px 18px;font:700 16px/1 Fredoka,system-ui;background:#fff3cf;box-shadow:0 4px 0 #e3c787}
+#vsBar[hidden],.olcard [hidden]{display:none!important}
+#vsBar>div{white-space:nowrap}
+#online{z-index:40}
+#vsBar{position:fixed;right:14px;top:64px;max-width:calc(100vw - 300px);flex-wrap:wrap;display:flex;gap:12px;align-items:center;background:rgba(255,251,236,.94);border-radius:18px;padding:8px 12px;box-shadow:0 6px 0 rgba(0,0,0,.18);font:700 15px/1.1 Fredoka,system-ui;color:#3a2808;z-index:6}
+#vsBar .vsfriend{color:#1a7fa0}
+#vsBar .vsmail b{color:#b07a10;font-size:18px}
+.vssend{display:flex;gap:6px}
+.vssend button{display:flex;align-items:center;gap:4px;border-radius:12px;padding:4px 8px 4px 4px;font:700 13px/1 Fredoka,system-ui;background:#fff;box-shadow:0 3px 0 #d8c9a3;cursor:pointer}
+.vssend button i{width:28px;height:28px;display:inline-block}
+.vssend button i svg,.vssend button i img{width:100%;height:100%}
+.vssend button kbd{font:700 11px/1 Fredoka,system-ui;background:#3a2808;color:#fff;border-radius:5px;padding:2px 4px}
+.vssend button:disabled{opacity:.4;cursor:default}
+.vssend button.ok{box-shadow:0 3px 0 #7ad957}
 .note{font-size:14px;opacity:.8;margin-left:10px}
 #tree .card{width:min(1120px,100%)}
 .sum{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 14px;padding:0}
@@ -326,6 +351,28 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
 <div id="powers" aria-hidden="true"></div>
 <div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
 <div id="floaters"></div>
+<section id="online" class="panel" hidden>
+  <div class="card olcard">
+    <h2>Versus <small class="beta">beta</small></h2>
+    <p>Play a friend online. You each defend your own castle. Every skeleton you stomp earns <b>Bone Mail</b>: spend it to send skeletons over to your friend (keys 1 to 5). The first castle to fall, or foot to give out, loses. Nothing is lost from your save, and the winner gets coins.</p>
+    <div class="olrow" id="olStep0"><button class="go" id="olHost" type="button">Host a game</button><button class="go rush" id="olJoin" type="button">Join a game</button></div>
+    <div id="olHostBox" hidden>
+      <p><b>1.</b> Send this invite code to your friend (any chat works):</p>
+      <div class="olcode"><textarea id="olOffer" readonly rows="3"></textarea><button id="olCopy1" type="button">Copy</button></div>
+      <p><b>2.</b> Paste the reply code your friend sends back:</p>
+      <div class="olcode"><textarea id="olAnswerIn" rows="3" placeholder="BS1.…"></textarea><button class="go" id="olConnect" type="button">Connect</button></div>
+    </div>
+    <div id="olJoinBox" hidden>
+      <p><b>1.</b> Paste the invite code from your friend:</p>
+      <div class="olcode"><textarea id="olOfferIn" rows="3" placeholder="BS1.…"></textarea><button class="go" id="olMakeReply" type="button">Make reply</button></div>
+      <div id="olReplyBox" hidden><p><b>2.</b> Send this reply code back to your friend, then wait here:</p>
+      <div class="olcode"><textarea id="olAnswer" readonly rows="3"></textarea><button id="olCopy2" type="button">Copy</button></div></div>
+    </div>
+    <p id="olStatus" class="olstatus" aria-live="polite"></p>
+    <button id="olClose" class="olback" type="button">Back</button>
+  </div>
+</section>
+<div id="vsBar" hidden><div class="vsfriend" id="vsFriend">Friend: connecting…</div><div class="vsmail">Bone Mail <b id="vsMail">0</b></div><div class="vssend" id="vsSend"></div></div>
 <div id="cards" hidden><h2>Pick a perk!</h2><p>It lasts until the end of this run.</p><div id="cardRow"></div></div>
 <div id="book" hidden><div class="card"><div class="bookhead"><h2>Skeleton book</h2><span id="bookCount"></span><button id="bookClose" type="button" aria-label="Close">✕</button></div><ul id="bookList"></ul></div></div>
 <div id="pauseOv" hidden><div class="card"><h2>Paused</h2><p id="pauseTxt">Press Esc or click to carry on.</p></div></div>
@@ -352,7 +399,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
     <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Most upgrades can be bought up to 3 times: the bar under each one shows how far it is. Drag to look around.</p>
     <div class="treebox" id="nodes"></div>
     <p class="nodeinfo" aria-live="polite">Hover or tap a node to read what it does.</p>
-    <div class="gorow"><button class="go" id="again" type="button">Stomp again</button><button class="go rush" id="rushBtn" type="button" hidden>☠ Boss Rush</button></div>
+    <div class="gorow"><button class="go" id="again" type="button">Stomp again</button><button class="go rush" id="rushBtn" type="button" hidden>☠ Boss Rush</button><button class="go vs" id="vsBtn" type="button">🌐 Versus<small>beta: play a friend online</small></button></div>
   </div>
 </section>
 

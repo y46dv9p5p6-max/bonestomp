@@ -15,6 +15,7 @@ import { createGround } from './ground.js';
 import { createEvents } from './events.js';
 import { createPost, createSky } from './post.js';
 import * as IC from './icons.js';
+import { createOnline } from './online.js';
 const HUD_ICONS = IC.HUD_ICONS || {};
 const icon = (group, k) => (IC[group] && IC[group][k]) || '';
 
@@ -823,7 +824,8 @@ function startWave(n) {
 
   for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
 }
-function startRun(rush = false) {
+function startRun(mode = false) {
+  const rush = mode === true || mode === 'rush', vs = mode === 'vs';
   if (world?.theme?.() && world.theme() !== mapPref()) setMap(mapPref(), false);   // v8h: a new run starts on your own map (the island may have flipped)
   flip.t = -1; if (world?.root) { world.root.rotation.x = 0; world.root.position.y = 0; }
   for (const g of world.allGraves?.(99) || []) world.sealGrave(g, false);   // v8h: old seals crumble
@@ -839,21 +841,23 @@ function startRun(rush = false) {
     crossed: 0, lost: 0, trickHints: 0, sealHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, hp: st.castleHp, maxHp: st.castleHp, lives: 1, maxLives: 1, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   run.rush = rush ? { round: 1 } : null;   // v8h: Boss Rush
+  run.vs = vs ? { mail: 0, friend: null, stT: 0, won: false } : null;   // v8h: Versus (beta)
+  $('vsBar').hidden = !vs; if (vs) vsDrawSend();
   state = 'run';
 
   $('title').hidden = true; $('tree').hidden = true;
   restT = 0; lie = 0; dayT = 0; wasNight = false;
   // v8c: carry on where the foot gave out, with the castle as damaged as it was (bought Stone walls still add lives)
-  const camp = rush ? null : save.camp;
+  const camp = rush || vs ? null : save.camp;
   if (camp) {
     const lost = camp.hpLost ?? (camp.lost || 0) * run.maxHp / 3;      // older saves counted lives
     run.hp = Math.max(1, Math.round(run.maxHp - lost));
     setCastleLook(false); updateCastleHud();
   }
   updateCastleHud();
-  startWave(rush ? RUSH_START : camp ? camp.wave : 1);
+  startWave(rush ? RUSH_START : vs ? 3 : camp ? camp.wave : 1);
   if (camp) setTimeout(() => { if (state === 'run') floater(run.hp < run.maxHp ? `Back at wave ${camp.wave} · castle ${Math.ceil(run.hp)}/${run.maxHp} HP` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
-  if (st.interest && save.coins > 0 && !rush) {
+  if (st.interest && save.coins > 0 && !rush && !vs) {
     const b = Math.min(250, Math.floor(save.coins * 0.1));
     if (b > 0) { save.coins += b; persist(); setTimeout(() => { banner('Piggy bank', `+${b} coins interest`); call('playBuy'); }, 1800); }
   }
@@ -866,6 +870,7 @@ function exhausted() {
   }
   // v8g: running out of energy never hurts the castle: only skeletons that reach it do. Your foot rests, you upgrade,
   // and you carry on at the same wave with the castle exactly as damaged as it was.
+  if (run.vs) { vsLose('Your foot gave out!'); return; }
   if (run.rush) { banner('Boss Rush over!', `Your foot gave out in round ${run.rush.round}. Best: round ${save.rushBest || 0}.`, 'boss'); endRun(false); return; }
   save.camp = { wave: run.wave, hpLost: run.maxHp - run.hp };
   banner('Your foot is worn out!', `Time for a rest. Upgrade, then carry on at wave ${run.wave}.`, 'boss');
@@ -878,7 +883,8 @@ function endRun(fell) {
   run.queue.length = 0;
   enemies.crumbleAll?.();
   clearPowers(); clearProps(); clearShots(); clearGeysers(); events.reset(); world.winter?.(false);
-  save.runs++; if (!run.rush) save.bestWave = Math.max(save.bestWave, run.wave);
+  $('vsBar').hidden = true;
+  save.runs++; if (!run.rush && !run.vs) save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
   if (!fell) sfx.playExhausted();
@@ -886,14 +892,14 @@ function endRun(fell) {
 }
 function showTree() {
   state = 'tree';
-  $('treeTitle').textContent = run.rush ? `Boss Rush: round ${run.rush.round}` : run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
+  $('treeTitle').textContent = run.vs ? (run.vs.won ? 'You won the match!' : 'You lost the match') : run.rush ? `Boss Rush: round ${run.rush.round}` : run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
   { const rb = $('rushBtn'), ok = (save.bestWave || 0) >= RUSH_UNLOCK; if (rb) { rb.hidden = !!run.brk; rb.disabled = !ok; rb.innerHTML = ok ? `☠ Boss Rush<small>${save.rushBest ? `best: round ${save.rushBest}` : 'boss after boss'}</small>` : `☠ Boss Rush<small>reach wave ${RUSH_UNLOCK} to unlock</small>`; } }
   $('again').textContent = run.brk ? `Keep stomping · wave ${run.wave + 1}` : save.camp ? `Carry on at wave ${save.camp.wave}` : 'Start over at wave 1';
 
   { const got = TROPHIES.filter(t => save.trophies[t.id]).length;
     $('trophies').innerHTML = `<b>Trophies ${got}/${TROPHIES.length}</b>` + TROPHIES.map(t => `<span class="tr${save.trophies[t.id] ? ' got' : ''}" title="${t.name}: ${t.desc} (+${t.coins} coins)${save.trophies[t.id] ? ' ✓' : ''}">${t.ico}</span>`).join(''); }
   $('sum').innerHTML = '';
-  [run.rush ? [`Round ${run.rush.round}`, 'of Boss Rush'] : [`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
+  [run.rush ? [`Round ${run.rush.round}`, 'of Boss Rush'] : run.vs ? [run.vs.won ? 'Won' : 'Lost', `at wave ${run.wave}`] : [`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
     const li = document.createElement('li'); const s = document.createElement('b'); s.textContent = a; li.append(s, ' ' + b); $('sum').append(li);
   });
   drawTree();
@@ -998,6 +1004,7 @@ function activateSuper() {
 function superStomp(x, z) {
 
   run.superReady = false; run.superK = 0;
+  if (run.vs) online.send({ t: 'quake' });
   const r = 3.4 * st.superSize, p = new THREE.Vector3(x, 0, z);
   const res = enemies.stomp(x, z, r, st, { quake: true, crit: true, blast: true });
   stompPowers(x, z, r); stompProps(x, z, r);
@@ -1171,6 +1178,7 @@ function onArrowHit(pos) {
   foot.stub?.(); addTrauma(0.3); hurtFlash();
 }
 function onKill(e, pos, how, tag) {
+  if (run.vs) { run.vs.mail += e.T.boss ? 6 : 1; vsDrawSend(); }
   if (goal?.kind === 'bounty' && goal.e === e) goal.killed = true;
   if (how === 'magma') addPuddle(e.x, e.z);
   chargeSuper(e.T.boss ? 0.3 : e.T.heavy ? 0.08 : 0.05);
@@ -1469,6 +1477,88 @@ function updateTwist(dt) {
     }
   }
 }
+// ---------- v8h: Versus (beta) ----------
+const VS_SEND = [
+  { key: '1', type: 'boneling', n: 4, cost: 6, name: '4 Bonelings' },
+  { key: '2', type: 'grappler', n: 1, cost: 8, name: 'a Grappler' },
+  { key: '3', type: 'rocket', n: 2, cost: 12, name: '2 Rocket Bones' },
+  { key: '4', type: 'shadow', n: 2, cost: 12, name: '2 Shadow Bones' },
+  { key: '5', type: 'brute', n: 1, cost: 30, name: 'a Bone Brute' },
+];
+const online = createOnline({ onMessage: vsMessage, onStatus: vsStatus });
+function olStatus(t) { $('olStatus').textContent = t; }
+function vsStatus(s) {
+  if (s === 'waiting') olStatus(online.role === 'host' ? 'Waiting for your friend\'s reply code…' : 'Send the reply code to your friend. Waiting for them to connect…');
+  else if (s === 'connecting') olStatus('Connecting…');
+  else if (s === 'open') {
+    olStatus('Connected! Starting the match…'); call('playBuy');
+    if (online.role === 'host') setTimeout(() => { online.send({ t: 'start' }); vsStart(); }, 900);
+  } else if (s === 'failed' || s === 'disconnected' || s === 'closed') {
+    if (state === 'run' && run.vs && !run.vs.over) { run.vs.over = true; banner('Connection lost', 'Your friend left the match. Keep playing, or rest to end it.', 'boss'); $('vsFriend').textContent = 'Friend: left'; }
+    else if (!$('online').hidden) olStatus(s === 'failed' ? 'Could not connect. Both of you need to be online; some school or office networks block this. Try again?' : 'Disconnected.');
+  }
+}
+function vsStart() { $('online').hidden = true; $('tree').hidden = true; startRun('vs'); banner('Versus!', 'Stomp skeletons to earn Bone Mail, then send skeletons to your friend with keys 1 to 5.', 'gold'); }
+function vsMessage(m) {
+  if (m.t === 'start') { if (state !== 'run' || !run.vs) vsStart(); return; }
+  if (!run.vs || state !== 'run') return;
+  if (m.t === 'st') { run.vs.friend = m; $('vsFriend').textContent = `Friend: wave ${m.w} · castle ${Math.max(0, Math.round(100 * m.hp / Math.max(1, m.mh)))}%`; }
+  else if (m.t === 'send') {
+    const o = VS_SEND.find(o => o.type === m.type); if (!o) return;
+    for (let i = 0; i < o.n; i++) run.queue.unshift(o.type);
+    run.spawnT = Math.min(run.spawnT, 0.4); run.seen.add(o.type);
+    banner('Bone Mail!', `Your friend sent you ${o.name}!`, 'boss', icon('ENEMY_ICONS', o.type)); call('playBossWarning'); addTrauma(0.25);
+  } else if (m.t === 'quake') { addTrauma(0.6); pow(['RUMBLE!'], new THREE.Vector3(0, 2.5, 0), 'big'); floater('Your friend Super Stomped!', new THREE.Vector3(0, 3.4, 0), 'bad'); enemies.area(0, 0, 30, 'push', st); }
+  else if (m.t === 'over') vsWin();
+}
+function vsSend(i) {
+  const o = VS_SEND[i]; if (!o || !run.vs || state !== 'run' || run.vs.over || run.vs.mail < o.cost) return;
+  if (!online.send({ t: 'send', type: o.type })) return;
+  run.vs.mail -= o.cost; vsDrawSend(); call('playWhoosh', 1);
+  floater(`Sent ${o.name}!`, foot.root.position.clone().setY(2.2), 'gain');
+}
+function vsDrawSend() {
+  if (!run.vs) return;
+  $('vsMail').textContent = run.vs.mail;
+  const box = $('vsSend');
+  if (!box.firstChild) {
+    box.innerHTML = VS_SEND.map((o, i) => `<button type="button" data-i="${i}" title="Send ${o.name} (${o.cost} Bone Mail)"><kbd>${o.key}</kbd><i>${icon('ENEMY_ICONS', o.type) || ''}</i>${o.cost}</button>`).join('');
+    box.addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) vsSend(+b.dataset.i); });
+  }
+  [...box.children].forEach((b, i) => { const ok = run.vs.mail >= VS_SEND[i].cost; b.disabled = !ok; b.classList.toggle('ok', ok); });
+}
+function vsWin() {
+  if (!run.vs || run.vs.over) return;
+  run.vs.over = true; run.vs.won = true;
+  const prize = 60 + 6 * run.wave; save.coins += prize; run.coins += prize; persist();
+  banner('You won the match!', `Your friend is out. +${prize} coins`, 'gold'); call('playJackpot'); fx.sparkle?.(0, 0);
+  setTimeout(() => { if (state === 'run' && run.vs) endRun(false); }, 2200);
+}
+function vsLose(why, fell) {
+  run.vs.over = true; online.send({ t: 'over' });
+  banner('You lost the match', `${why} Nothing is lost from your save.`, 'boss');
+  if (!fell) endRun(false);
+}
+function updateVs(dt) {
+  if (!run.vs || state !== 'run') return;
+  run.vs.stT -= dt;
+  if (run.vs.stT <= 0) { run.vs.stT = 1; online.send({ t: 'st', w: run.wave, hp: Math.round(run.hp), mh: run.maxHp, k: run.kills }); }
+}
+addEventListener('keydown', e => { if (run.vs && state === 'run' && /^Digit[1-5]$/.test(e.code)) vsSend(+e.code.slice(5) - 1); });
+function openOnline() {
+  $('online').hidden = false; $('olStep0').hidden = false; $('olHostBox').hidden = true; $('olJoinBox').hidden = true; $('olReplyBox').hidden = true; olStatus('');
+  for (const id of ['olOffer', 'olAnswerIn', 'olOfferIn', 'olAnswer']) $(id).value = '';
+}
+const olErr = err => olStatus(err?.message || String(err));
+const copy = id => { const t = $(id); t.select(); (navigator.clipboard?.writeText(t.value) || Promise.reject()).then(() => olStatus('Copied!'), () => { try { document.execCommand('copy'); olStatus('Copied!'); } catch { olStatus('Select the code and copy it.'); } }); };
+$('vsBtn')?.addEventListener('click', () => { sfx.playClick(); openOnline(); });
+$('olClose')?.addEventListener('click', () => { sfx.playClick(); online.close(); $('online').hidden = true; });
+$('olHost')?.addEventListener('click', async () => { sfx.playClick(); $('olStep0').hidden = true; $('olHostBox').hidden = false; olStatus('Making your invite code…'); try { $('olOffer').value = await online.host(); } catch (err) { olErr(err); } });
+$('olJoin')?.addEventListener('click', () => { sfx.playClick(); $('olStep0').hidden = true; $('olJoinBox').hidden = false; olStatus(''); });
+$('olConnect')?.addEventListener('click', async () => { sfx.playClick(); try { await online.accept($('olAnswerIn').value); } catch (err) { olErr(err); } });
+$('olMakeReply')?.addEventListener('click', async () => { sfx.playClick(); olStatus('Making your reply code…'); try { $('olAnswer').value = await online.join($('olOfferIn').value); $('olReplyBox').hidden = false; } catch (err) { olErr(err); } });
+$('olCopy1')?.addEventListener('click', () => copy('olOffer'));
+$('olCopy2')?.addEventListener('click', () => copy('olAnswer'));
 function onShrinkAim(e, a) { addMark(a.x, a.z, 0.95, 0.9, 0xb04bff, 'shrink'); }
 function onShrinkZap(e, a) {
   for (const k of [...tyr.marks]) if (k.kind === 'shrink' && Math.hypot(k.x - a.x, k.z - a.z) < 0.1) dropMark(k);
@@ -1647,6 +1737,7 @@ function castleFell() {
   world.home?.collapse?.();
   call('playCastleCollapse'); call('stopMusic');
   slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
+  if (run.vs) { vsLose('Your castle fell!', true); updateCastleHud(); endRun(true); return; }
   if (run.rush) banner('Boss Rush over!', `The castle fell in round ${run.rush.round}. Nothing is lost: your coins and skills stay.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
   else { banner('Your castle fell!', `You reached wave ${run.wave}. Everything is gone: start over with no coins and no upgrades.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
   wipeOut(); }
@@ -2463,7 +2554,7 @@ function update(rdt) {
   updateXray();
   footSlow = updateHooks(dt);
   updateTyrant(dt);
-  updateFlip(rdt); updateTwist(dt);
+  updateFlip(rdt); updateTwist(dt); updateVs(rdt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
@@ -2492,6 +2583,7 @@ function update(rdt) {
       sfx.playCleared();
       flyCoins(new THREE.Vector3(0, 1, 0), bonus);
       if (run.rush) { const rb = 10 * run.rush.round; save.coins += rb; run.coins += rb; save.rushBest = Math.max(save.rushBest || 0, run.rush.round); persist(); floater(`Round ${run.rush.round} beaten! +${rb}`, new THREE.Vector3(0, 3.4, 0), 'gain'); setTimeout(() => { if (state === 'run') offerCards(); }, 1300); }
+      else if (run.vs) { if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300); }
       else if (run.wave % 5 === 0) setTimeout(() => { if (state === 'run' && !run.cardsOpen) startBreak(); }, 1500);
       else if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300);
 
@@ -2718,7 +2810,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   let frameN = 0;
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); renderer.shadowMap.autoUpdate = !AQ.shadowSkip || (frameN++ & 1) === 0; post.render(); });
-  window.__game = { fx, _tyr: () => tyr, _parts: () => parts, _hooks: () => ({ n: hooked.size, shake, state }), renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { online, vsSend, fx, _tyr: () => tyr, _parts: () => parts, _hooks: () => ({ n: hooked.size, shake, state }), renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;
