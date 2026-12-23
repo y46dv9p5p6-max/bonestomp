@@ -35,6 +35,16 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
         return [Math.hypot(sk.x - 3, sk.z + 1), bounced && sk.mode === 'walk']; };
       const [d1, b1] = far(1), [d2, b2] = far(1.75);
       log.push([`big kick: knocked ${d1.toFixed(2)} plain vs ${d2.toFixed(2)} with 3 ranks, bounces and walks on`, b1 && b2 && d2 > d1 * 1.4]); }
+    // v8h: gem skeletons: ruby pops in one stomp, sapphire freezes its neighbours, amethyst shatters into 3 runners, gems slip away at the castle
+    { E.clear(); const ru = mk('ruby', 2, 2); ru.mode = 'walk'; S(ru.x, ru.z, 0.4); const r1 = gone(ru);
+      E.clear(); const sa = mk('sapphire', 2, 2), nb = mk('skeleton', 3.2, 2); sa.mode = nb.mode = 'walk'; S(sa.x, sa.z, 0.3); step(12); S(sa.x, sa.z, 0.3); const r2 = gone(sa) && nb.frozen > 0;
+      E.clear(); const am = mk('amethyst', 2, 2); am.mode = 'walk'; S(am.x, am.z, 0.3); step(12); S(am.x, am.z, 0.3); const sh = E.list.filter(e => e.type === 'shard').length; const r3 = gone(am) && sh === 3;
+      E.clear(); const H = G.world.home, em = mk('emerald', H.x + H.r + 0.4, H.z); em.mode = 'walk'; em.speed = 1.5; const hp0 = G.run.hp; step(20); const r4 = gone(em) && G.run.hp === hp0;
+      log.push([`gems: ruby ${r1}, sapphire freezes ${r2}, amethyst shards ${sh}, slips away without damage ${r4}`, r1 && r2 && r3 && r4]); }
+    // v8h: later bosses roll a random flavour (Giant, Swift, Iron, Gilded, Haunted); the first brute is plain
+    { E.clear(); const vs = new Set(); for (let i = 0; i < 25; i++) { const b = E.spawnAt('brute', 0, 3, 20, 'walk'); if (b.variant) vs.add(b.variant); }
+      E.clear(); const first = E.spawnAt('brute', 0, 3, 8, 'walk'); const plain = !first.variant; E.clear();
+      log.push([`boss flavours seen: ${[...vs].join(', ')}; the wave-8 brute is plain`, vs.size >= 4 && plain]); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);

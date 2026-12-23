@@ -56,6 +56,13 @@ export const TYPES = {
   hlegs: { hp: 1, speed: [0.95, 1.1], coins: 2, size: 0.3, rise: 0.3, h: 0.7, cross: 0.5, model: 'skeleton', bones: true },
   htorso: { hp: 1, speed: [0.32, 0.4], coins: 2, size: 0.34, rise: 0.3, h: 0.5, cross: 0.5, model: 'skeleton', bones: true },
   golden: { hp: 3, speed: [1.15, 1.3], coins: 30, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', golden: true, bones: true },
+  // v8h: rare gem skeletons: they run for the castle like the golden one (and get away, never bash it) and each has a trick
+  ruby: { hp: 1, speed: [1.55, 1.75], coins: 22, size: 0.3, rise: 0.5, h: 1.3, cross: 0, model: 'skeleton', gem: 'ruby', bones: true },
+  emerald: { hp: 2, speed: [1.1, 1.25], coins: 26, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', gem: 'emerald', bones: true },
+  sapphire: { hp: 2, speed: [1.1, 1.25], coins: 26, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', gem: 'sapphire', bones: true },
+  amethyst: { hp: 2, speed: [1.05, 1.2], coins: 16, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', gem: 'amethyst', bones: true },
+  shard: { hp: 1, speed: [1.5, 1.8], coins: 8, size: 0.2, rise: 0.3, h: 0.6, cross: 0, model: 'skeleton', opts: { mini: true }, gem: 'amethyst', bones: true },
+  diamond: { hp: 4, speed: [1.2, 1.35], coins: 70, size: 0.32, rise: 0.7, h: 1.3, cross: 0, model: 'skeleton', gem: 'diamond', bones: true },
   knight: { hp: 2, speed: [0.5, 0.6], coins: 5, size: 0.38, rise: 1.2, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'knight' }, bones: true, armor: true },
   big: { hp: 4, speed: [0.32, 0.38], coins: 10, size: 0.6, rise: 1.6, h: 1.85, cross: 2, model: 'skeleton', opts: { variant: 'big' }, bones: true, heavy: true },
   boneling: { hp: 1, speed: [0.7, 0.85], coins: 1, size: 0.36, rise: 0.5, h: 0.6, cross: 0.4, model: 'skeleton', opts: { variant: 'boneling' }, bones: true },
@@ -111,6 +118,13 @@ function climbY(p, H0) {          // how deep the figure is at climb progress p 
   if (p < 0.8) { const q = (p - 0.42) / 0.38, v = 0.55 * ss01(q * 2) + 0.45 * ss01(q * 2 - 1); return (-H0 + 0.08) * (1 - v); }
   return 0.13 * Math.sin((p - 0.8) / 0.2 * Math.PI);
 }
+const BOSS_VARIANTS = {   // v8h
+  giant: { name: 'Giant', desc: 'Even bigger and tougher, but slower.', scale: 1.2, hp: 2, speed: 0.85 },
+  swift: { name: 'Swift', desc: 'Fast on its feet, a little less tough.', hp: -1, speed: 1.4, tint: 0xff7a3a, mix: 0.35, glow: 0xff3a00, glowK: 0.25 },
+  iron: { name: 'Iron', desc: 'Plated in iron: takes three extra stomps.', hp: 3, tint: 0x8a96a8, mix: 0.6, metal: 0.7 },
+  gilded: { name: 'Gilded', desc: 'Covered in gold: pays triple coins!', coins: 3, speed: 1.1, tint: 0xffc61a, mix: 0.7, metal: 0.55, glow: 0x8a5a00, glowK: 0.25 },
+  haunted: { name: 'Haunted', desc: 'Calls little bonelings out of the ground.', tint: 0xa070ff, mix: 0.4, glow: 0x5a1aa8, glowK: 0.4 },
+};
 let KNOCK = 1;   // v8h: Big kick multiplier, taken from the stats on every stomp
 const GOLD_STAG = 0.42, GOLD_DASH = 1.3;   // v8h: golden skeleton: stagger time, then eased dash time
 const SKEL_HITS = 2;       // v8c: stomp 1 knocks a plain skeleton back, stomp 2 knocks it flat, stomp 3 smashes it (damage upgrades skip steps)
@@ -190,6 +204,16 @@ const skinAll = (m, mat) => m.root.traverse(o => { if (o.isMesh && !/eye|pupil|s
 // apply a type's look to a freshly built model (also used by tools/enemy-icons.js)
 export function dress(type, m) {
   const X = {};
+  if (TYPES[type]?.gem) {   // v8h: gem skin and a little crown of crystals growing out of the skull
+    const gm = GEM[TYPES[type].gem]; skinAll(m, gm);
+    if (m.joints?.head) {
+      const crown = new THREE.Group(); CRYSTAL.geo ||= new THREE.OctahedronGeometry(0.06, 0);
+      for (const [x, y, s, rz] of [[-0.08, 0.04, 0.8, 0.5], [0, 0.08, 1.15, 0], [0.08, 0.04, 0.8, -0.5]]) {
+        const c = new THREE.Mesh(CRYSTAL.geo, gm); c.position.set(x, y, 0); c.scale.set(s, s * 2, s); c.rotation.z = rz; c.userData.keep = 1; crown.add(c);
+      }
+      crown.position.y = 0.38; crown.scale.setScalar(1.3); m.joints.head.add(crown); X.crown = crown;
+    }
+  }
   if (type === 'spook') skinAll(m, SPOOK.solid);
   if (type === 'stilts' && m.joints?.L?.knee) {
     X.stilts = [];
@@ -250,6 +274,16 @@ const TWIN_MAT = new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.
 const TWIN_REVIVE = 2.5, UP = new THREE.Vector3(0, 1, 0);
 const MAGMA_HOT = 2.3, MAGMA_CYCLE = 4.2;   // hot for 2.3 s, then cool for 1.9 s
 function magmaSkin(e, k) { if (e.skin === k) return; e.skin = k; e.m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = MAGMA[k]; }); }
+// v8h: faceted, glassy gem plastic for the gem skeletons
+const CRYSTAL = {};
+const GEM = {
+  ruby: new THREE.MeshPhysicalMaterial({ color: 0xff2347, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x7a0016, emissiveIntensity: 0.45, flatShading: true, sheen: 1, sheenColor: 0xffa0b0 }),
+  emerald: new THREE.MeshPhysicalMaterial({ color: 0x19d36a, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x00622a, emissiveIntensity: 0.45, flatShading: true, sheen: 1, sheenColor: 0xa8ffcc }),
+  sapphire: new THREE.MeshPhysicalMaterial({ color: 0x2a6bff, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x0a2a8a, emissiveIntensity: 0.5, flatShading: true, sheen: 1, sheenColor: 0xa8c8ff }),
+  amethyst: new THREE.MeshPhysicalMaterial({ color: 0xb04bff, roughness: 0.08, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x4a0a8a, emissiveIntensity: 0.5, flatShading: true, sheen: 1, sheenColor: 0xe0b0ff }),
+  diamond: new THREE.MeshPhysicalMaterial({ color: 0xc8f2ff, roughness: 0.03, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0x4aa0d0, emissiveIntensity: 0.45, flatShading: true, iridescence: 1, iridescenceIOR: 1.6, sheen: 1, sheenColor: 0xffffff }),
+};
+export const GEM_COL = { ruby: 0xff2347, emerald: 0x19d36a, sapphire: 0x3a7bff, amethyst: 0xb04bff, diamond: 0xd8f6ff };
 function gild(root) { root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = GOLD; }); }
 // loot a thief carries over its head: a fat gold coin, a gem or (for big ones) a bulging sack
 const LOOT = {
@@ -292,6 +326,24 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   const pan = (x, fn) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1), fn) : fn());
   const say = (x, name, ...a) => pan(x, () => sfx[name]?.(...a));
 
+  // v8h: random boss flavours (the first Bone Brute on wave 8 is always the plain one)
+  function bossVariant(e, wave) {
+    const opts = Object.keys(BOSS_VARIANTS).filter(k => !(k === 'haunted' && e.type === 'king'));
+    if (Math.random() < 0.2) return;                      // sometimes the plain one
+    const k = opts[Math.random() * opts.length | 0], V = BOSS_VARIANTS[k];
+    e.variant = k; e.vname = V.name; e.coinMul = V.coins || 1;
+    e.hp = Math.max(2, e.hp + (V.hp || 0)); e.maxHp = e.hp; e.speed *= V.speed || 1;
+    if (V.scale) e.m.root.scale.multiplyScalar(V.scale);
+    if (V.tint) e.m.root.traverse(o => {
+      if (!o.isMesh || !o.material || /eye|pupil|socket|glint/i.test(o.name) || o.userData.xr || o.userData.ol) return;
+      o.material = o.material.clone();
+      o.material.color?.lerp(new THREE.Color(V.tint), V.mix ?? 0.5);
+      if ('metalness' in o.material && V.metal != null) { o.material.metalness = V.metal; o.material.roughness = Math.min(o.material.roughness ?? 0.5, 0.35); }
+      if (o.material.emissive && V.glow) { o.material.emissive.setHex(V.glow); o.material.emissiveIntensity = V.glowK ?? 0.3; }
+    });
+    if (k === 'haunted') e.hauntT = 5;
+    hooks.onBossVariant?.(e);
+  }
   function make(type, x, z, wave, mode) {
     const T = TYPES[type], m = build(T.model || type, T.opts);
     if (T.golden) gild(m.root);
@@ -346,6 +398,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       m.setRise?.(1, e.climb); e.y = e.climb ? -e.H0 : -T.h;
       const H = HOARD(); m.root.rotation.y = Math.atan2(H.x - x, H.z - z) + rnd(-0.4, 0.4);
     }
+    if (T.boss && wave > 8 && mode !== 'summoned') bossVariant(e, wave);   // v8h: later bosses come in random flavours
     list.push(e);
     return e;
   }
@@ -549,8 +602,9 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         frostBurst(e, st); return;
     }
     switch (e.type) {
+      case 'ruby': case 'emerald': case 'sapphire': case 'amethyst': case 'diamond': case 'shard':
       case 'golden':
-        // takes three stomps; every hit shakes coins loose and makes it run faster
+        // takes three stomps; every hit shakes coins loose and makes it run faster (v8h: gems too)
         e.hp -= opts.blast || opts.crit ? 2 : 1;
         if (e.hp <= 0) { kill(e, 'smash'); return; }
         // v8h: no more random sideways shove and big jump: a smooth stagger back (leaning, wobbling, flashing gold),
@@ -558,6 +612,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         { const H = HOARD(); let ax = e.x - H.x, az = e.z - H.z; const al = Math.hypot(ax, az) || 1; e.gax = ax / al; e.gaz = az / al; }
         e.gstag = GOLD_STAG; e.gdash = 0; e.vy = 2.2; e.speed *= 1.08; e.flash = 0.8; e.panic = 0;
         fx.bones(at(e, 0.6), 2, false, true);
+        if (e.T.gem) { fx.gems?.(at(e, 0.8), GEM_COL[e.T.gem], 6); say(e.x, 'playClink'); hooks.onHit(e, at(e, 1.1), 'gem'); return; }
         say(e.x, sfx.playGoldenHit ? 'playGoldenHit' : 'playCoinPop', e.maxHp - e.hp);
         hooks.onHit(e, at(e, 1.1), 'golden');
         return;
@@ -894,6 +949,20 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     e.mode = 'pancake'; e.mt = 0; e.y = 0; e.vy = 0; e.flash = 1; e.m.root.rotation.x = 0;
     say(e.x, 'playCrunch'); hooks.onHit(e, at(e, 0.6), 'oneshot');
   }
+  // v8h: what each gem does when it shatters
+  function gemTrick(e) {
+    if (e.type === 'sapphire') {          // an ice burst freezes everything around it
+      for (const o of list) if (o !== e && alive(o) && !o.T.boss && Math.hypot(o.x - e.x, o.z - e.z) < 2.6) freeze(o, 3.5);
+      fx.ice?.(at(e, 0.4), 0.8); hooks.onHit(e, at(e, 1), 'sapphire');
+    } else if (e.type === 'amethyst') {   // shatters into three little crystal runners, each one pays
+      for (let i = 0; i < 3; i++) {
+        const a = i / 3 * Math.PI * 2 + rnd(-0.3, 0.3), c = make('shard', cx(e.x + Math.cos(a) * 0.5), cz(e.z + Math.sin(a) * 0.5), 1, 'walk');
+        c.vy = 3.2; c.y = 0.05; c.panic = 0.5; c.side = Math.sign(Math.cos(a)) || 1; c.m.root.rotation.y = e.m.root.rotation.y + a;
+      }
+      hooks.onHit(e, at(e, 1), 'amethyst');
+    } else if (e.type === 'emerald') hooks.onHit(e, at(e, 1), 'emerald');
+    else if (e.type === 'diamond') hooks.onHit(e, at(e, 1), 'diamond');
+  }
   function kill(e, how, tag) {
     e.dead = true;
     dropLoot(e); dropHat(e);
@@ -902,10 +971,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       if (b.revive) { b.revive = null; hooks.onHit(b, at(b, 0.9), 'pair'); }   // got the second one in time
       else { b.revive = { t: TWIN_REVIVE, x: e.x, z: e.z }; b.buddy = null; hooks.onTwin?.(e.x, e.z, TWIN_REVIVE); }
     } else if (e.type === 'twin' && e.revive) hooks.onHit(e, at(e, 0.9), 'pair');
+    if (e.T.gem && how !== 'cross') gemTrick(e);   // v8h
     const p = at(e, 0.3);
     pan(e.x, () => killSound(how, e));
     switch (how) {
-      case 'smash': fx.bones(p, e.T.heavy ? 18 : 10, true, e.T.golden); break;
+      case 'smash': if (e.T.gem) fx.gems?.(p, GEM_COL[e.T.gem], 16); fx.bones(p, e.T.heavy ? 18 : e.T.gem ? 5 : 10, true, e.T.golden); break;
       case 'tiny': fx.bones(p, 4, true); break;
       case 'hound': fx.bones(p, 8, true); break;
       case 'mage': fx.bones(p, 7, true); fx.puff(p, 6); break;
@@ -1292,6 +1362,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             }
             break;
         }
+        if (e.variant === 'haunted' && (e.hauntT -= dt) <= 0) { e.hauntT = 7; say(e.x, 'playSummon'); hooks.onSummon?.(e); }   // v8h
         // the magnet power-up drags everything toward the foot
         if (magnet && !e.T.boss) {
           e.x += (magnet.x - e.x) * Math.min(1, dt * 1.4);
@@ -1328,11 +1399,12 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if (e.mode === 'walk' && !e.loot) {
           const hd = Math.hypot(e.x - H.x, e.z - H.z);
           // the garden fence bounces thieves away from the hoard
-          if (hd < H.r + 1.2 && e.fenceCD <= 0 && !e.T.golden && hooks.onReachLine?.(e)) {
+          if (hd < H.r + 1.2 && e.fenceCD <= 0 && !e.T.golden && !e.T.gem && hooks.onReachLine?.(e)) {
             const ux = (e.x - H.x) / (hd || 1), uz = (e.z - H.z) / (hd || 1);
             e.x += ux * 1.1; e.z += uz * 1.1; if (!e.T.flies) e.vy = 5; e.panic = 1.2; e.side = Math.sign(ux) || 1; e.flash = 0.6; e.fenceCD = 2;
           } else if (hd < H.r + Math.min(0.45, e.T.size) + 0.05) {
             if (e.type === 'beetle' || e.T.bomb) { e.mode = 'crossing'; hooks.onHomeHit?.(e, 1); explode(e, st); continue; }
+            if (e.T.gem) { fx.puff(at(e, 0.6), 6); fx.gems?.(at(e, 0.8), GEM_COL[e.T.gem], 6); hooks.onHit(e, at(e, 1), 'gemaway'); remove(e); continue; }   // v8h: gems slip away, they never bash
             startAttack(e);
           }
         }

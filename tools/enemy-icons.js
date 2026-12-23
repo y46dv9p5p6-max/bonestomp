@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'assets', 'icons3d');
 const only = process.argv.slice(2);
 const TYPES = ['skeleton', 'boneling', 'knight', 'archer', 'hound', 'bomber', 'big', 'digger', 'mage', 'rider', 'golden', 'brute', 'king',
-  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost', 'halfbones', 'magma', 'twin', 'titan', 'spook', 'stilts', 'trick'].filter(t => !only.length || only.includes(t));
+  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost', 'halfbones', 'magma', 'twin', 'titan', 'spook', 'stilts', 'trick', 'ruby', 'emerald', 'sapphire', 'amethyst', 'diamond'].filter(t => !only.length || only.includes(t));
 
 const page = `<!doctype html><html><body style="margin:0;background:transparent">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>

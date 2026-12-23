@@ -343,6 +343,13 @@ const fx = {
     for (let i = 0; i < 40; i++) setTimeout(() => addPart(new THREE.Mesh(GEO.chip, MAT.leaf), new THREE.Vector3(-dir * 8, rnd(0.3, 2.5), rnd(-5, 3.5)),
       new THREE.Vector3(dir * rnd(9, 14), rnd(-0.5, 1), rnd(-1, -3)), { settle: 1.4, grav: 0.5, bounce: 0, shadow: false }), i * 25);
   },
+  // v8h: glittering gem shards (gem skeletons)
+  gems(pos, color, n = 10) {
+    GEO.gem ||= new THREE.OctahedronGeometry(0.07, 0);
+    const mt = (MAT.gemCache ||= {})[color] ||= new THREE.MeshPhysicalMaterial({ color, roughness: 0.05, clearcoat: 1, emissive: color, emissiveIntensity: 0.35, flatShading: true });
+    for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.gem, mt), pos.clone(), new THREE.Vector3(rnd(-3, 3), rnd(3, 6.5), rnd(-3, 3)), { settle: rnd(0.5, 0.9), half: 0.05, bounce: 0.45, shadow: false });
+    fx.sparkle?.(pos.x, pos.z);
+  },
   // boom beetle: fireball, smoke, sparks and a ground ring
   explosion(x, z, r) {
     const p = new THREE.Vector3(x, 0.4, z);
@@ -730,6 +737,8 @@ function waveList(n, mod) {
   }
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
+  // v8h: now and then a rare gem skeleton (diamonds are the rarest)
+  if (n >= 3 && Math.random() < Math.min(0.32, 0.12 + 0.006 * n)) q.splice(3 + (Math.random() * Math.max(1, q.length - 3) | 0), 0, pickGem());
   // v8 randomness: sometimes a whole grave party bursts out at once
   if (n >= 4 && Math.random() < Math.min(0.7, 0.35 + 0.025 * Math.max(0, n - 20))) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (n % 24 === 0) q.splice(5, 0, 'titan');
@@ -738,6 +747,8 @@ function waveList(n, mod) {
   return q;
 }
 const qType = q => (typeof q === 'string' ? q : q.type);
+const GEMS = [['ruby', 34], ['emerald', 26], ['sapphire', 20], ['amethyst', 14], ['diamond', 6]];
+function pickGem() { let r = Math.random() * 100; for (const [g, w] of GEMS) if ((r -= w) < 0) return g; return 'ruby'; }
 const graveCount = n => Math.min(world.graves.length, 3 + n);
 // v8f: modifiers without their own icon show the enemy they're about
 const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
@@ -1117,6 +1128,7 @@ function onKill(e, pos, how, tag) {
   if (tag === 'strike') { gain += 6; pow(['STRIKE!'], pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'big'); }
   gain *= coinBoost();
   if (e.T.golden && st.goldrush) gain *= 2;
+  gain *= e.coinMul || 1;   // v8h: a Gilded boss pays triple
   if (e.T.boss && st.trophy) { gain *= 2; run.energy = Math.min(run.max, run.energy + 25); }
   const lucky = Math.random() < st.lucky;
   if (lucky) gain *= 3;
@@ -1161,7 +1173,7 @@ function onKill(e, pos, how, tag) {
   // every kill gets a tiny freeze-frame: bigger enemies, bigger crunch
   else if (!e.T.boss) hitstop(e.T.heavy ? 0.09 : e.T.size < 0.26 ? 0.02 : 0.035);
   if (e.T.boss) {
-    banner({ king: 'The King has fallen!', titan: 'The Titan crumbles!' }[e.type] || 'Bone Brute down!', `+${gain} coins`, 'boss');
+    banner(e.vname ? `${e.vname} ${BOSS_NAME[e.type]} down!` : ({ king: 'The King has fallen!', titan: 'The Titan crumbles!' }[e.type] || 'Bone Brute down!'), `+${gain} coins`, 'boss');
     call('playJackpot');
     hitstop(0.22); slowmo(0.9); addTrauma(0.7); call('duckMusic', 0.6, 1.2);
     fx.ring(e.x, e.z, 3.5, 0xffe07a);
@@ -1202,6 +1214,16 @@ function onHit(e, pos, kind) {
   else if (kind === 'pop') { pow(['TA-DA!', 'SURPRISE!'], pos, 'small'); return; }
   else if (kind === 'knockoff') { pow(['KNOCKED OFF!', 'YEEHAW!'], pos, 'big'); hitstop(0.08); addTrauma(0.25); punch(0.5, pos); }
 
+  else if (kind === 'gem') {   // v8h: a gem skeleton took a hit
+    pow(['CLINK!', 'SHINE!', 'TING!'], pos, 'big'); hitstop(0.04); addTrauma(0.1);
+    const c = 3 + Math.round(run.wave / 2); reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
+    floater(e.hp === 1 ? 'One more stomp!' : `${e.hp} more stomps!`, pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain');
+  }
+  else if (kind === 'gemaway') { floater('It got away!', pos, 'bad'); call('playTeleport'); }
+  else if (kind === 'sapphire') { pow(['FREEZE!'], pos, 'big'); call('playFreeze'); }
+  else if (kind === 'amethyst') { pow(['SHATTER!'], pos, 'big'); floater('Catch the shards!', pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain'); }
+  else if (kind === 'emerald') { pow(['LUCKY!'], pos, 'big'); for (let i = 0; i < 2; i++) if (orbs.length < 6) dropPower(pick(Object.keys(POWERS)), clamp(e.x + (i ? 0.8 : -0.8), -6.4, 6.4), e.z); }
+  else if (kind === 'diamond') { banner('Diamond!', 'The rarest skeleton of all. What a find!', 'gold', icon('ENEMY_ICONS', 'diamond')); slowmo(0.6); call('playJackpot'); }
   else if (kind === 'golden') {
     pow(['DING!', 'KA-CHING!', 'BLING!'], pos, 'big');
     const c = 6 + run.wave; reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
@@ -1379,6 +1401,12 @@ function onSummon(e) {
 }
 function onStep(e) { const fp = foot.root.position; if (Math.hypot(fp.x - e.x, fp.z - e.z) < 5) addTrauma(0.04); fx.dust(e.x, e.z, 0.35); }
 function onBoss(e) { addTrauma(0.4); call('duckMusic', 0.5, 1.5); }
+// v8h: a boss came in a random flavour: tell the player what is different about it
+const VARIANT_DESC = { giant: 'Even bigger and tougher, but slower.', swift: 'Fast on its feet, a little less tough.', iron: 'Plated in iron: takes three extra stomps.', gilded: 'Covered in gold: pays triple coins!', haunted: 'Calls little bonelings out of the ground.' };
+function onBossVariant(e) {
+  setTimeout(() => { if (state === 'run') banner(`${e.vname} ${BOSS_NAME[e.type] || 'Boss'}!`, VARIANT_DESC[e.variant] || '', 'boss', icon('ENEMY_ICONS', e.type)); }, 900);
+  (save.bossVariants ||= {})[e.variant] = 1;
+}
 function onReachLine(e) {
   if (run.fenceLeft > 0 && !e.T.boss) {
     run.fenceLeft--;
@@ -2078,16 +2106,22 @@ addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP'
 const BOOK_EXTRA = {
   skeleton: ['Skeletons!', 'Three stomps: the first knocks it back, the second knocks it flat, the third smashes it. Stomp it while it climbs out of its grave to pop it out early.'],
   golden: ['Golden Skeletons!', 'Rare and fast. Three stomps, and it showers you with coins.'],
+  ruby: ['Ruby Skeleton!', 'Rare. Very fast, but one stomp shatters it into coins. It slips away if it reaches the castle.'],
+  emerald: ['Emerald Skeleton!', 'Rare. Two stomps, and it drops two power bubbles. It slips away if it reaches the castle.'],
+  sapphire: ['Sapphire Skeleton!', 'Rare. Two stomps; when it shatters, an ice burst freezes every skeleton around it.'],
+  amethyst: ['Amethyst Skeleton!', 'Rare. Two stomps; it shatters into three little crystal runners, and each one pays.'],
+  diamond: ['Diamond Skeleton!', 'The rarest of all. Four stomps, and it pays a fortune. Don\'t let it get away!'],
 };
+const GEM_TYPES = ['ruby', 'emerald', 'sapphire', 'amethyst', 'diamond'];
 function openBook() {
   const INFO = t => INTRO[t] || BOOK_EXTRA[t];
   save.book.skeleton = 1;   // everyone has met these
-  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', 'brute', 'king', 'titan']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
+  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', ...GEM_TYPES, 'brute', 'king', 'titan']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
   const met = order.filter(t => save.book[t]).length;
   $('bookList').innerHTML = order.map(t => {
     const ok = save.book[t], [name, how] = INFO(t);
-    return ok ? `<li><i>${icon('ENEMY_ICONS', t) || ''}</i><div><b>${name.replace(/^BOSS: /, '').replace(/!$/, '')}</b>${name.startsWith('BOSS') ? ' <em>boss</em>' : UNLOCK[t] ? ` <em>wave ${UNLOCK[t]}+</em>` : ''}<p>${how}</p></div></li>`
-      : `<li class="no"><i>?</i><div><b>???</b><p>Not met yet.${UNLOCK[t] ? ` Shows up from wave ${UNLOCK[t]}.` : ''}</p></div></li>`;
+    return ok ? `<li><i>${icon('ENEMY_ICONS', t) || ''}</i><div><b>${name.replace(/^BOSS: /, '').replace(/!$/, '')}</b>${name.startsWith('BOSS') ? ' <em>boss</em>' : GEM_TYPES.includes(t) || t === 'golden' ? ' <em>rare</em>' : UNLOCK[t] ? ` <em>wave ${UNLOCK[t]}+</em>` : ''}<p>${how}</p></div></li>`
+      : `<li class="no"><i>?</i><div><b>???</b><p>Not met yet.${UNLOCK[t] ? ` Shows up from wave ${UNLOCK[t]}.` : GEM_TYPES.includes(t) ? ' A rare one: keep your eyes open.' : ''}</p></div></li>`;
   }).join('');
   $('bookCount').textContent = `${met} of ${order.length} met`;
   $('book').hidden = false;
@@ -2297,7 +2331,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
