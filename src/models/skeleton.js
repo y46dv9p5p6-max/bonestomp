@@ -823,6 +823,9 @@ export function build(opts = {}) {
 
   const root = new THREE.Group();
   root.name = variant === 'normal' ? 'skeleton' : 'skeleton-' + variant;
+  // v9: yaw first, then pitch: the game tips the root back/forward with rotation.x (attack wind-up, knock-back),
+  // which should happen relative to the way the skeleton faces, not around the world X axis
+  root.rotation.order = 'YXZ';
   const fig = group(root);               // per-variant overall scale
   const body = group(fig);
   const X = {};                          // variant extras
@@ -1087,8 +1090,15 @@ export function build(opts = {}) {
   const flash = makeFlasher(root);
 
   // ---- pose state; every setter re-applies the whole pose (cheap: a few dozen numbers)
-  const GAIT = { twist: 0.7 + Math.random() * 0.6, limp: variant === 'normal' && Math.random() < 0.25, clack: 0.06 + Math.random() * 0.06 };
-  const S = { phase: 0, walk: 0, panic: 0, angry: 0, collapsed: 0, flail: 0, flailT: 0, rise: 0, t: 0 };
+  // v9: every skeleton gets its own gait (stride, bounce, arm swing, posture, a cocked head, the odd glance around)
+  // so a crowd never marches in lockstep
+  const GAIT = { twist: 0.7 + Math.random() * 0.6, limp: variant === 'normal' && Math.random() < 0.25, clack: 0.06 + Math.random() * 0.06,
+    stride: rnd(0.9, 1.18), bounce: rnd(0.95, 1.6), arm: rnd(0.9, 1.35), lean: rnd(-0.02, 0.07), sway: rnd(0.7, 1.4),
+    tilt: rnd(-0.12, 0.12), strut: rnd(-0.1, 0.12), bow: rnd(0, 0.07), seed: rnd(0, 6.3), gf: rnd(0.25, 0.5), side: Math.random() < 0.5 ? -1 : 1 };
+  // v9 animation state: measured cadence (-> run), airborne amount, and timers for the one-shot reactions
+  // (hit, landing, shake-off after the climb, boing after reassembling). Timers start "long ago" (9 s).
+  const S = { phase: 0, walk: 0, panic: 0, angry: 0, collapsed: 0, flail: 0, flailT: 0, rise: 0, t: 0,
+    rate: 0, run: 0, lastPh: 0, air: 0, peakY: 0, hitT: 9, hitA: 0, lastFlash: 0, landT: 9, landA: 0, shakeT: 9, boingT: 9, colDir: 0 };
 
   // ---- newer variants: props in the hands (IK) and their special poses. Runs after the base pose.
   const QA = new THREE.Quaternion(), QB = new THREE.Quaternion(), QC = new THREE.Quaternion();
@@ -1228,6 +1238,8 @@ export function build(opts = {}) {
   // still deep in the ground, so the arms reach the surface), then it swings a leg over and steps out.
   // The game moves the figure up and down to match (enemies.js climbY).
   const ss = x => smooth(clamp01(x));
+  const pop = x => 1 + 0.45 * Math.sin(Math.PI * clamp01(x / 0.16)) * (x > 0 ? 1 : 0);   // v9: brief swell
+  const back = x => { if (x <= 0) return 0; if (x >= 1) return 1; const u = x - 1; return 1 + 2.7 * u * u * u + 1.7 * u * u; };   // easeOutBack
   // v8f: Half-Bones, split in two. 'legs' = just the hips and legs walking on; 'torso' = the top half lying on its
   // belly and dragging itself along on its arms
   function halfPose() {
@@ -1248,10 +1260,14 @@ export function build(opts = {}) {
   function climbPose() {
     const p = 1 - S.rise, t = S.t;
     if (AL.sh.userData.y0 === undefined) { AL.sh.userData.y0 = AL.sh.position.y; AR.sh.userData.y0 = AR.sh.position.y; }
-    if (S.rise <= 0) { AL.sh.position.y = AL.sh.userData.y0; AR.sh.position.y = AR.sh.userData.y0; return; }
-    const upL = ss((p - 0.02) / 0.1), upR = ss((p - 0.18) / 0.1), grab = ss((p - 0.34) / 0.08);
+    if (S.rise <= 0) { AL.sh.position.y = AL.sh.userData.y0; AR.sh.position.y = AR.sh.userData.y0; if (AL.elbow) { AL.elbow.scale.setScalar(1); AR.elbow.scale.setScalar(1); } return; }
+    // v9: each hand bursts out with an overshoot (easeOutBack) and waves about, the grab is a quick slap
+    const upL = back((p - 0.02) / 0.12), upR = back((p - 0.18) / 0.12), grab = ss((p - 0.34) / 0.05);
     const heave = ss((p - 0.42) / 0.38), step = clamp01((p - 0.78) / 0.22), bump = Math.sin(heave * Math.PI);
     const reachX = c => -2.95 + Math.sin(t * 15 + c) * 0.22;           // clawing at the air
+    if (AL.elbow) {      // the forearm + hand swell for a moment as they burst out (cartoon pop)
+      AL.elbow.scale.setScalar(pop(p - 0.02)); AR.elbow.scale.setScalar(pop(p - 0.18));
+    }
     const plant = lerp(-2.7, -0.3, ss(heave * 1.15));                  // hands on the grave's rim, pushing down as it rises
     const armX = (up, c) => lerp(lerp(-0.15, reachX(c), up), plant, grab);
     AL.sh.rotation.x = armX(upL, 0); AR.sh.rotation.x = armX(upR, 1.9);
@@ -1272,6 +1288,133 @@ export function build(opts = {}) {
     head.rotation.x = -0.45 * (1 - heave) * upL + 0.25 * bump;          // looks up at the sky, then strains forward
     head.rotation.z = Math.sin(t * 4) * 0.12 * (1 - heave);
     if (jaw) jaw.rotation.x = 0.15 + 0.4 * bump * (0.7 + 0.3 * Math.sin(t * 18));
+    // v9 extras: waving hands before the grab, a jolt when the hands slap down on the rim, a strained tremble
+    // while heaving, and a teeter on the edge (arms windmilling for balance) as it steps out
+    const wave = 1 - grab;
+    AL.sh.rotation.z -= Math.sin(t * 9) * 0.3 * Math.min(1, upL) * wave; AR.sh.rotation.z -= Math.sin(t * 9 + 2) * 0.3 * Math.min(1, upR) * wave;
+    const sl = p - 0.37, slap = sl > 0 ? Math.exp(-sl * 35) * Math.sin(sl * 110) : 0;
+    body.rotation.x += 0.18 * slap; head.rotation.x += 0.3 * slap;
+    const strain = bump * (1 - step);
+    body.rotation.z += Math.sin(t * 38) * 0.035 * strain; head.rotation.z += Math.sin(t * 31) * 0.06 * strain;
+    const teeter = Math.sin(step * Math.PI);
+    body.rotation.z += Math.sin(step * Math.PI * 3) * 0.2 * (1 - step) * Math.min(1, step * 4);
+    AL.sh.rotation.x += Math.sin(t * 14) * 0.7 * teeter; AR.sh.rotation.x += Math.sin(t * 14 + Math.PI) * 0.7 * teeter;
+    AL.sh.rotation.z -= 0.8 * teeter; AR.sh.rotation.z += 0.8 * teeter;
+    head.rotation.z -= Math.sin(step * Math.PI * 3) * 0.15 * (1 - step);
+  }
+  // v9 one-shot reactions and in-air flailing, layered on the base pose (before the variant props / IK run).
+  // Returns the extra squash (-) / stretch (+) for the figure. All scalar maths: no allocations.
+  const attackArm = (A, s, w, hit, trem) => {     // both fists up over the head, then down like a hammer
+    A.sh.rotation.x = lerp(lerp(A.sh.rotation.x, -2.8 + trem, w), -0.55, hit);
+    A.sh.rotation.z = lerp(lerp(A.sh.rotation.z, -s * 0.12, w), -s * 0.05, hit);
+    if (A.elbow) A.elbow.rotation.x = lerp(lerp(A.elbow.rotation.x, -1.25, w), -0.12, hit);
+  };
+  function reactions() {
+    const { rise: rk, t, angry: an } = S;
+    if (S.half) return 0;
+    const live = (1 - rk) * (1 - smooth(S.collapsed / 0.25));
+    let dY = 0;
+    // crumpling / pulling back together: arms fly out, the skull lolls
+    const cc = smooth(S.collapsed / 0.6);
+    if (cc > 0) {
+      AL.sh.rotation.z -= 1.2 * cc; AR.sh.rotation.z += 1.2 * cc;
+      head.rotation.z += 0.7 * cc * (S.colDir < 0 ? -1 : 1);
+      if (jaw) jaw.rotation.x += 0.5 * cc;
+    }
+    if (live <= 0) return dY;
+    // airborne (knocked back, hopping in fright): arms windmill, legs bicycle, skull wobbles, jaw hangs open
+    const fa = S.air * live;
+    if (fa > 0.001) {
+      const ft = t * 21, lk = t * 19;
+      AL.sh.rotation.x = lerp(AL.sh.rotation.x, -1.9 + Math.sin(ft) * 1.15, fa);
+      AR.sh.rotation.x = lerp(AR.sh.rotation.x, -1.9 + Math.sin(ft + 2.6) * 1.15, fa);
+      AL.sh.rotation.z = lerp(AL.sh.rotation.z, -1.25 - 0.35 * Math.sin(t * 17), fa);
+      AR.sh.rotation.z = lerp(AR.sh.rotation.z, 1.25 + 0.35 * Math.sin(t * 17 + 1), fa);
+      if (AL.elbow) {
+        AL.elbow.rotation.x = lerp(AL.elbow.rotation.x, -0.3 - 0.6 * Math.max(0, Math.sin(ft + 1)), fa);
+        AR.elbow.rotation.x = lerp(AR.elbow.rotation.x, -0.3 - 0.6 * Math.max(0, Math.sin(ft + 3.6)), fa);
+      }
+      L.hip.rotation.x = lerp(L.hip.rotation.x, -0.35 + Math.sin(lk) * 0.85, fa);
+      R.hip.rotation.x = lerp(R.hip.rotation.x, -0.35 - Math.sin(lk) * 0.85, fa);
+      L.hip.rotation.z -= 0.32 * fa; R.hip.rotation.z += 0.32 * fa;
+      if (L.knee) {
+        L.knee.rotation.x = lerp(L.knee.rotation.x, 0.45 + 0.8 * Math.max(0, Math.sin(lk + 1.3)), fa);
+        R.knee.rotation.x = lerp(R.knee.rotation.x, 0.45 + 0.8 * Math.max(0, -Math.sin(lk + 1.3)), fa);
+      }
+      head.rotation.z += Math.sin(t * 16) * 0.3 * fa;
+      head.rotation.x -= 0.25 * fa;
+      if (jaw) jaw.rotation.x = lerp(jaw.rotation.x, 0.6 + Math.sin(t * 34) * 0.1, fa);
+      dY += 0.1 * fa;
+    }
+    // hit: squashed flat by the foot, then springs back with an overshoot; skull snaps back and wobbles,
+    // arms thrown out
+    const hT = S.hitT;
+    if (hT < 0.7) {
+      const e = Math.exp(-hT * 7) * S.hitA * live, o = Math.cos(hT * 26), s2 = Math.sin(hT * 26);
+      head.rotation.x -= 0.6 * e * o; head.rotation.z += 0.38 * e * s2;
+      body.rotation.x -= 0.3 * e * o; body.rotation.z += 0.12 * e * s2;
+      AL.sh.rotation.z -= 1.2 * e; AR.sh.rotation.z += 1.2 * e;
+      AL.sh.rotation.x -= 0.7 * e; AR.sh.rotation.x -= 0.7 * e;
+      if (AL.elbow) { AL.elbow.rotation.x *= 1 - 0.8 * e; AR.elbow.rotation.x *= 1 - 0.8 * e; }
+      if (jaw) jaw.rotation.x += 0.45 * e;
+      dY -= 0.26 * e * o;
+    }
+    // landing: a bouncy plop (squash, crouch, arms flop out, skull nods), then a stretch back up
+    const lT = S.landT;
+    if (lT < 0.6) {
+      const e = Math.exp(-lT * 8) * S.landA * live, o = Math.cos(lT * 24), cr = e * Math.max(0, o);
+      dY -= 0.26 * e * o;
+      L.hip.rotation.x -= 0.45 * cr; R.hip.rotation.x -= 0.45 * cr;
+      if (L.knee) { L.knee.rotation.x += 0.9 * cr; R.knee.rotation.x += 0.9 * cr; }
+      body.position.y -= 0.08 * cr;
+      body.rotation.x += 0.2 * cr;
+      AL.sh.rotation.z -= 0.6 * e; AR.sh.rotation.z += 0.6 * e;
+      head.rotation.x += 0.35 * e * o;
+    }
+    // shake-off after climbing out of the grave: a quick dog shake, the skull and arms flopping a beat behind
+    const sT = S.shakeT;
+    if (sT < 0.7) {
+      const e = Math.pow(1 - sT / 0.7, 1.4) * smooth(sT / 0.06) * live, w = sT * 40, o = Math.sin(w);
+      body.rotation.y += 0.6 * e * o;
+      body.rotation.z += 0.12 * e * Math.sin(w - 0.6);
+      head.rotation.y -= 0.8 * e * Math.sin(w - 0.9);
+      head.rotation.z += 0.3 * e * Math.sin(w - 1.8);
+      AL.sh.rotation.z -= 0.9 * e * (0.6 + 0.4 * o); AR.sh.rotation.z += 0.9 * e * (0.6 - 0.4 * o);
+      AL.sh.rotation.x -= 0.5 * e * Math.sin(w - 1.4); AR.sh.rotation.x += 0.5 * e * Math.sin(w - 1.4);
+      if (AL.elbow) { AL.elbow.rotation.x -= 0.5 * e * Math.abs(Math.sin(w - 1.2)); AR.elbow.rotation.x -= 0.5 * e * Math.abs(Math.sin(w - 2.2)); }
+      if (jaw) jaw.rotation.x += 0.3 * e * Math.abs(o);
+      dY += 0.07 * e * Math.sin(w * 2);
+    }
+    // back together after lying in a heap: boing up with a stretch, arms up ("ta-da!"), skull wobbles
+    const bT = S.boingT;
+    if (bT < 0.7) {
+      const e = Math.exp(-bT * 5.5) * live, up = e * smooth(bT / 0.05);
+      dY += 0.26 * e * Math.sin(bT * 20);
+      AL.sh.rotation.x = lerp(AL.sh.rotation.x, -0.25, up); AR.sh.rotation.x = lerp(AR.sh.rotation.x, -0.25, up);
+      AL.sh.rotation.z = lerp(AL.sh.rotation.z, -2.4, up); AR.sh.rotation.z = lerp(AR.sh.rotation.z, 2.4, up);
+      if (AL.elbow) { AL.elbow.rotation.x *= 1 - up; AR.elbow.rotation.x *= 1 - up; }
+      head.rotation.z += 0.3 * e * Math.sin(bT * 14);
+      if (jaw) jaw.rotation.x += 0.4 * e;
+    }
+    // bashing the castle: the game tips the whole figure back (root.rotation.x, 0 .. -0.4) during the wind-up and
+    // removes it on the blow. Read the progress from that tilt: a little crouch, fists rise high over the skull
+    // with a roar and a tremble, then (last ~15%) a hammer blow down onto the wall.
+    const rx = root.rotation.x;
+    if (S.walk === 0 && S.panic === 0 && an >= 1 && rx < -0.002 && S.collapsed === 0 && rk === 0) {
+      const k = Math.asin(Math.min(1, -rx / 0.4)) / (Math.PI / 2);
+      const w = smooth(k / 0.72), hit = smooth((k - 0.84) / 0.16), dip = Math.sin(Math.PI * clamp01(k / 0.2)), raise = w * (1 - hit);
+      const trem = Math.sin(t * 46) * 0.05 * smooth((k - 0.5) / 0.25) * (1 - hit);
+      attackArm(AL, -1, w, hit, trem); attackArm(AR, 1, w, hit, -trem);
+      body.rotation.x += -0.1 * raise + 0.9 * hit;
+      body.rotation.z += trem * 0.5;
+      body.position.y -= 0.07 * dip;
+      L.hip.rotation.x -= 0.3 * dip + 0.15 * hit; R.hip.rotation.x -= 0.3 * dip + 0.15 * hit;
+      if (L.knee) { L.knee.rotation.x += 0.6 * dip + 0.3 * hit; R.knee.rotation.x += 0.6 * dip + 0.3 * hit; }
+      head.rotation.x += -0.15 * raise + 0.3 * hit;
+      if (jaw) jaw.rotation.x = lerp(jaw.rotation.x, 0.6 + Math.sin(t * 30) * 0.08, raise);
+      dY += 0.1 * raise - 0.14 * hit - 0.08 * dip;
+    }
+    return dY;
   }
   function apply() {
     const { phase: p, walk: a, rise: rk, t, angry: an } = S;
@@ -1282,17 +1425,24 @@ export function build(opts = {}) {
     body.rotation.y = 0;
     const sw = Math.sin(p), cw = Math.cos(p);
     const breathe = Math.sin(t * 2.2) * (1 - a) * 0.012;
-    // legs (walk, plus a high-knee scramble when panicking)
-    const legAmp = P.legAmp + 0.25 * pk;
-    L.hip.rotation.x = -sw * legAmp * a;
-    R.hip.rotation.x = sw * legAmp * a;
+    // v9: run = how fast the legs are actually going (measured in update); fast skeletons lean in, stride long,
+    // pump their arms and bounce higher
+    const run = S.run * a;
+    const leanW = (P.lean + GAIT.lean + 0.2 * run + 0.06 * an) * a;
+    let dY = 0;                          // squash (-) / stretch (+) of the whole figure, applied with the collapse scale
+    // legs (walk, plus a high-knee scramble when panicking); the thighs lean back against the body lean
+    const legAmp = (P.legAmp + 0.25 * pk) * GAIT.stride * (1 + 0.35 * run);
+    L.hip.rotation.x = -sw * legAmp * a - leanW * 0.7;
+    R.hip.rotation.x = sw * legAmp * a - leanW * 0.7;
     if (L.knee) {
-      L.knee.rotation.x = Math.max(0, cw) * P.kneeAmp * a;
-      R.knee.rotation.x = Math.max(0, -cw) * P.kneeAmp * a;
+      const ka = P.kneeAmp * (1 + 0.8 * run) * a;
+      L.knee.rotation.x = Math.max(0, cw) * ka + Math.max(0, -sw) * 0.55 * run;     // + heel kick-up when running
+      R.knee.rotation.x = Math.max(0, -cw) * ka + Math.max(0, sw) * 0.55 * run;
     }
-    if (variant === 'big') { L.hip.rotation.z = -0.06; R.hip.rotation.z = 0.06; }
+    L.hip.rotation.z = -GAIT.bow * a - (variant === 'big' ? 0.06 : 0); R.hip.rotation.z = GAIT.bow * a + (variant === 'big' ? 0.06 : 0);
     // arms: walk swing -> panic (straight up, flapping) -> rise (reaching up, clawing)
-    let alx = sw * P.armAmp * a, arx = -sw * P.armAmp * a, az = 0, el = P.elbow + 0.15 * a;
+    const armAmp = P.armAmp * GAIT.arm * (1 + 0.5 * run);
+    let alx = sw * armAmp * a, arx = -sw * armAmp * a, az = 0, el = P.elbow + 0.15 * a + (0.9 * run + 0.35 * an) * a;
     if (variant === 'boneling') { alx += -0.35 * an; arx += -0.35 * an; }          // fists up, ready to fight
     const flap = Math.sin(t * 24);
     alx = lerp(alx, -P.up + flap * 0.3, pk); arx = lerp(arx, -P.up - flap * 0.3, pk);
@@ -1319,16 +1469,23 @@ export function build(opts = {}) {
     AL.sh.rotation.z = -P.splay - azL; AR.sh.rotation.z = P.splay + azR;
     if (AL.elbow) { AL.elbow.rotation.x = -elL; AR.elbow.rotation.x = -elR; }
     // body bob / sway
-    const heavy = variant === 'big' ? Math.abs(sw) : Math.abs(cw);
-    body.position.y = heavy * P.bob * a + breathe + Math.abs(Math.sin(t * 20)) * 0.03 * pk;
-    body.rotation.z = sw * P.sway * a + Math.sin(t * 26) * 0.08 * rk;
-    body.rotation.x = P.lean * a + 0.06 * an * (variant === 'boneling' || variant === 'big' ? 1 : 0) - 0.12 * pk - 0.1 * rk;
+    // v9: a bouncier bob (high as the legs pass, low on the footfall), with a squash on every footfall and a
+    // little stretch on the way up; the amount varies per skeleton and grows when running
+    const heavy = variant === 'big' ? Math.abs(sw) : Math.abs(cw), fall = Math.abs(variant === 'big' ? cw : sw);
+    const bnc = GAIT.bounce * (1 + 1.1 * run);
+    body.position.y = Math.pow(heavy, 0.7) * P.bob * bnc * a + breathe + Math.abs(Math.sin(t * 20)) * 0.03 * pk;
+    dY += (-0.08 * Math.pow(fall, 6) + 0.045 * heavy * heavy * heavy) * bnc * a * (variant === 'boneling' ? 1.4 : 1);
+    body.rotation.z = sw * P.sway * GAIT.sway * a + Math.sin(t * 26) * 0.08 * rk;
+    body.rotation.x = leanW + 0.04 * an * (variant === 'boneling' || variant === 'big' ? 1 : 0) - 0.12 * pk - 0.1 * rk;
     if (variant === 'big') body.rotation.x += 0.08;            // always a bit hunched
     if (variant === 'boneling') body.rotation.y = Math.sin(p) * 0.15 * a;
-    // head: counter-bob, tilt back when panicking or climbing
-    head.rotation.x = -0.25 * pk - 0.35 * rk + Math.sin(p * 2) * P.headBob * a - (variant === 'big' ? 0.12 : 0);
-    head.rotation.z = -sw * 0.06 * a * (variant === 'boneling' ? 2 : 1);
-    head.rotation.y = Math.sin(t * 9) * 0.25 * pk;
+    // head: counter-bob, tilt back when panicking or climbing; keeps looking ahead against the lean, is cocked a
+    // little to one side (per skeleton) and now and then glances round
+    const glance = smooth(Math.sin(t * GAIT.gf + GAIT.seed) * 5 - 4) * GAIT.side * 0.55 * (1 - pk) * (1 - rk);
+    head.rotation.x = -0.25 * pk - 0.35 * rk + Math.sin(p * 2) * P.headBob * a * (0.8 + 0.4 * GAIT.bounce) - (variant === 'big' ? 0.12 : 0)
+      - leanW * 0.6 + GAIT.strut * a * (1 - pk);
+    head.rotation.z = -sw * 0.06 * a * (variant === 'boneling' ? 2 : 1) + GAIT.tilt * (1 - pk) * (1 - rk);
+    head.rotation.y = Math.sin(t * 9) * 0.25 * pk + glance;
     // v8 livelier walk: hips twist against the shoulders, the skull bobs a beat late and keeps looking ahead,
     // forearms lag behind the swing, the jaw clacks on each footfall; some skeletons limp (per-instance gait)
     body.rotation.y += Math.sin(p) * 0.13 * a * GAIT.twist;
@@ -1347,6 +1504,7 @@ export function build(opts = {}) {
     } else {             // boneling: the whole skull hops and wobbles instead
       head.position.y = 0.245 + Math.abs(Math.sin(p)) * 0.025 * a + Math.max(0, Math.sin(t * 9)) * 0.01;
     }
+    dY += reactions();
     if (NEWV.includes(variant)) applyNew(pk);
     if (S.climb) climbPose();
     if (S.half) halfPose();
@@ -1384,25 +1542,31 @@ export function build(opts = {}) {
     const k = S.collapsed;
     const c = smooth(k / 0.6);
     body.visible = k < 0.6;
-    body.scale.set(1 + 0.35 * c, 1 - 0.7 * c, 1 + 0.35 * c);
+    // v9: squash & stretch on top of the crumple (footfalls, hits, landings, wind-up, boing)
+    dY = Math.max(-0.34, Math.min(0.3, dY * (S.half ? 0.3 : 1)));
+    const sxz = 1 - 0.45 * dY;
+    body.scale.set((1 + 0.35 * c) * sxz, (1 - 0.7 * c) * (1 + dY), (1 + 0.35 * c) * sxz);
     const hp = smooth((k - 0.4) / 0.6);
     pile.visible = k > 0.4;
     pile.position.y = (1 - hp) * 0.45;
     pile.scale.setScalar(0.7 + 0.3 * hp);
     if (X.pileHelmet) X.pileHelmet.visible = X.armor > 0.5;
     if (X.pileBomb) X.pileBomb.visible = X.bombOn;
-    // heap twitching (setFlail drives it)
-    const ft = S.flailT, fa = S.flail;
+    // heap twitching (setFlail drives it); v9: while it pulls itself back together the bones fly in to the middle
+    const ft = S.flailT, fa = S.flail, conv = S.colDir < 0 ? (1 - hp) * 0.85 : 0, convY = 0.4 * hs;
     for (const l of loose) {
       const j = fa * (Math.sin(ft * 37 + l.ph * 5) > 0.55 ? 1 : 0.25);
       l.o.position.set(l.base.x + Math.sin(ft * 41 + l.ph) * 0.02 * j, l.base.y + Math.max(0, Math.sin(ft * 29 + l.ph)) * 0.04 * j,
         l.base.z + Math.cos(ft * 33 + l.ph) * 0.02 * j);
+      if (conv > 0) { l.o.position.x *= 1 - conv; l.o.position.z *= 1 - conv; l.o.position.y = lerp(l.o.position.y, convY, conv); }
       l.o.rotation.set(l.rot.x, l.rot.y + Math.sin(ft * 23 + l.ph) * 0.2 * j, l.rot.z);
     }
     pskull.position.set(skullBase.p.x, skullBase.p.y + Math.max(0, Math.sin(ft * 19)) * 0.05 * fa, skullBase.p.z);
+    if (conv > 0) { pskull.position.x *= 1 - conv; pskull.position.z *= 1 - conv; pskull.position.y = lerp(pskull.position.y, convY * 1.6, conv); }
     pskull.rotation.set(skullBase.r.x, skullBase.r.y + Math.sin(ft * 17) * 0.25 * fa, skullBase.r.z + Math.sin(ft * 31) * 0.12 * fa);
   }
   apply();
+  const NAME0 = root.name;
 
   const api = {
     root,
@@ -1415,7 +1579,12 @@ export function build(opts = {}) {
     setPanic(k) { S.panic = clamp01(k); apply(); },
     setAngry(k) { S.angry = clamp01(k); apply(); },
     setHide() {},
-    setCollapsed(k) { S.collapsed = clamp01(k); apply(); },
+    setCollapsed(k) {
+      k = clamp01(k);
+      if (k !== S.collapsed) S.colDir = k > S.collapsed ? 1 : -1;
+      if (S.collapsed > 0.02 && k <= 0.02 && S.colDir < 0) S.boingT = 0;      // v9: pulled itself back together: boing!
+      S.collapsed = k; apply();
+    },
     setHalf(h) { S.half = h || null; apply(); },
     // t = time in seconds; the heap twitches while you keep calling it. setFlail(null) stops it.
     setFlail(t) { if (t == null || t === false) { S.flail = 0; } else { S.flail = 1; S.flailT = t; } apply(); },
@@ -1449,11 +1618,43 @@ export function build(opts = {}) {
       if (head.userData.crack) head.userData.crack.visible = n >= 1;
       apply();
     },
-    setRise(k, climb) { S.rise = clamp01(k); if (climb !== undefined) S.climb = climb; apply(); },
-    // per-instance white hit flash (k 0..1); materials are cloned lazily on the first flash
-    setFlash(k) { flash(clamp01(k)); },
+    setRise(k, climb) {
+      const was = S.rise;
+      S.rise = clamp01(k); if (climb !== undefined) S.climb = climb;
+      if (was > 0 && S.rise === 0) {                       // v9: out of the ground: shake the dirt off
+        S.shakeT = 0;
+        if (AL.elbow) { AL.elbow.scale.setScalar(1); AR.elbow.scale.setScalar(1); }
+      }
+      apply();
+    },
+    // per-instance white hit flash (k 0..1); materials are cloned lazily on the first flash.
+    // v9: a sudden jump in the flash means it just got hit: that starts the hit reaction.
+    setFlash(k) {
+      k = clamp01(k);
+      if (k - S.lastFlash > 0.4) { S.hitT = 0; S.hitA = Math.min(1, 0.4 + 0.6 * k); S.shakeT = 9; }
+      S.lastFlash = k; flash(k);
+    },
     update(dt, t) {
       S.t = t ?? S.t + dt;
+      // v9: clocks for the reactions, the cadence of the legs (-> run blend) and whether it is in the air (from the
+      // height the game gave the root last frame; off for composite models that reuse this rig, e.g. the crew)
+      const d = dt || 0;
+      if (d > 0) {
+        S.hitT += d; S.landT += d; S.shakeT += d; S.boingT += d;
+        const dp = S.phase - S.lastPh;
+        if (Math.abs(dp) < 2.5) S.rate += (dp / d - S.rate) * Math.min(1, d * 6);
+        S.run = smooth((S.rate - 9) / 5);
+        if (root.name === NAME0) {
+          const y = root.position.y, up = y > 0.045 && S.rise === 0 && S.collapsed === 0;
+          S.air += ((up ? 1 : 0) - S.air) * Math.min(1, d * (up ? 22 : 14));
+          if (up) S.peakY = Math.max(S.peakY, y);
+          else if (y < 0.02) {
+            if (S.peakY > 0.08) { S.landT = 0; S.landA = Math.min(1, 0.35 + S.peakY * 1.2); }
+            S.peakY = 0;
+          }
+        }
+      }
+      S.lastPh = S.phase;
       if (X.twang) X.twang = Math.max(0, X.twang - (dt || 0) * 2.2);
       if (X.digAge !== undefined) X.digAge += dt || 0;
       apply();
