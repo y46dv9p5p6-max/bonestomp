@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'assets', 'icons3d');
 const only = process.argv.slice(2);
 const TYPES = ['skeleton', 'boneling', 'knight', 'archer', 'hound', 'bomber', 'big', 'digger', 'mage', 'rider', 'golden', 'brute', 'king',
-  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost'].filter(t => !only.length || only.includes(t));
+  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost', 'halfbones', 'magma', 'twin'].filter(t => !only.length || only.includes(t));
 
 const page = `<!doctype html><html><body style="margin:0;background:transparent">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
@@ -28,8 +28,13 @@ window.shoot = async (type) => {
   const key = new THREE.DirectionalLight(0xfff2e0, 2.6); key.position.set(-2, 4, 4); sc.add(key);
   const rim = new THREE.DirectionalLight(0xbfe0ff, 1.6); rim.position.set(3, 2, -4); sc.add(rim);
   if (T.golden) m.root.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.color?.set?.(0xffc61a); if ('metalness' in o.material) { o.material.metalness = 0.6; o.material.roughness = 0.3; } } });
+  // v8f: the newer kinds share the skeleton model and only differ in skin or pose
+  const skin = mat => m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = mat; });
+  if (type === 'magma') skin(new THREE.MeshPhysicalMaterial({ color: 0xffa020, roughness: 0.35, clearcoat: 0.6, emissive: 0xff6a00, emissiveIntensity: 0.9 }));
+  if (type === 'twin') skin(new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.45, clearcoat: 0.5, emissive: 0x6a2aa8, emissiveIntensity: 0.28 }));
   sc.add(m.root);
   try { m.setWalk?.(1.1, 1); m.setAngry?.(0.35); m.update?.(0.016, 1.3); m.setWalk?.(1.1, 1); } catch (e) { /* not every model has every pose */ }
+  if (type === 'halfbones') { m.setHalf?.('torso'); m.setWalk?.(0.6, 1); }
   m.root.rotation.y = -0.45;
   m.root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(m.root), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());

@@ -35,6 +35,17 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       step(30); S(c.x, c.z); const down = c.mode === 'down'; S(c.x, c.z);
       const c2 = E.spawn('skeleton', { x: -4, z: -3 }, 1); for (let i = 0; i < 60; i++) step(1);
       log.push(['climb: a stomp pops it out of the grave (1st hit), 2 more finish it, otherwise it climbs out', climbs && popped && down && gone(c) && c2.mode === 'walk' && c2.y >= 0]); }
+    // v8f: the three newer kinds
+    { E.clear(); const h = mk('halfbones', 3, 3); S(3, 3); const halves = E.list.filter(e => e.type === 'hlegs' || e.type === 'htorso');
+      step(10); for (const x of [...halves]) S(x.x, x.z, 0.4); step(20);
+      log.push(['half-bones: snaps into legs + torso, one stomp each', gone(h) && halves.length === 2 && halves.every(gone)]); }
+    { E.clear(); const g = mk('magma', 3, 3); g.heat = 0.1; const en = G.run.energy; S(3, 3); const burned = !gone(g) && G.run.energy < en;
+      g.heat = 3.0; step(1); S(g.x, g.z); step(10);
+      log.push(['magma: hot stomp burns the foot, cooled stomp smashes it', burned && gone(g)]); }
+    { E.clear(); E.spawn('twin', { x: 4, z: 3 }, 13); step(60); let tw = E.list.filter(e => e.type === 'twin'); const two = tw.length === 2;
+      S(tw[0].x, tw[0].z, 0.3); step(70); const back = E.list.filter(e => e.type === 'twin').length === 2;
+      tw = E.list.filter(e => e.type === 'twin'); S(tw[0].x, tw[0].z, 0.3); step(3); S(tw[1].x, tw[1].z, 0.3); step(70);
+      log.push(['bone buddies: come in pairs, one alone comes back, both quickly stay down', two && back && E.list.filter(e => e.type === 'twin').length === 0]); }
     // big bones: 4 hits at damage 1, then splits into 2 bonelings
     E.clear(); let bg = mk('big', 0, -2); const before = E.list.length;
     for (let i = 0; i < 4; i++) { bg.z = -2; bg.x = 0; S(0, -2, 0.6); }

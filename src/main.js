@@ -219,6 +219,12 @@ const fx = {
         new THREE.Vector3(Math.cos(a) * v, rnd(0.6, 1.8), Math.sin(a) * v), { settle: rnd(0.15, 0.35), grav: 6, bounce: 0.1, shadow: false });
     }
   },
+  // v8f: a glowing ember floating up off something hot (Magma Bones, burned foot)
+  ember(pos, n = 1) {
+    MAT.ember ||= new THREE.MeshBasicMaterial({ color: 0xffa31f });
+    for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.chip, MAT.ember), pos.clone().add(new THREE.Vector3(rnd(-0.15, 0.15), 0, rnd(-0.15, 0.15))),
+      new THREE.Vector3(rnd(-0.3, 0.3), rnd(0.8, 1.6), rnd(-0.3, 0.3)), { settle: rnd(0.5, 0.9), grav: -0.5, shadow: false });
+  },
   puff(pos, n = 7) {
     for (let i = 0; i < n; i++) addPart(new THREE.Mesh(GEO.puff, MAT.puff.clone()), pos.clone().add(new THREE.Vector3(rnd(-0.3, 0.3), rnd(0, 0.3), rnd(-0.3, 0.3))),
       new THREE.Vector3(rnd(-0.7, 0.7), rnd(0.5, 1.6), rnd(-0.7, 0.7)), { settle: 0.5, grav: 0, grow: 2.2, spin: new THREE.Vector3(), shadow: false });
@@ -514,6 +520,9 @@ let now = 0, enemies = null, ground = null, events = null;
 
 const INTRO = {
   boneling: ['Bonelings!', 'Tiny skeletons that come in swarms. One stomp each.'],
+  twin: ['Bone Buddies!', 'They come in pairs on a magic tether. Squash one and the other brings it back, so get both quickly!'],
+  magma: ['Magma Bones!', 'Glowing hot? Stomping it burns your foot. Wait until it cools to dark rock, then smash it!'],
+  halfbones: ['Half-Bones!', 'One stomp snaps them in two: the legs run on and the top half crawls. Squash both halves!'],
   knight: ['Bone Knights!', 'The first stomp only knocks off the helmet and shield.'],
   hopper: ['Skull Hoppers!', 'You can\'t hit them mid-air. Stomp when they land.'],
   hound: ['Bone Hounds!', 'Fast zig-zagging skeleton dogs. Aim ahead of them!'],
@@ -550,9 +559,10 @@ const INTRO = {
 // v5c: skeletons only (plus the two bosses)
 // v6: slower progression, a new skeleton every couple of waves
 // v7: twenty skeleton kinds; a new one shows up almost every wave
-const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, knight: 4, archer: 5, balloon: 6, hound: 7, pogo: 8, bomber: 9, viking: 10,
-  ninja: 11, big: 12, totem: 13, digger: 14, drummer: 15, cannon: 16, priest: 17, frost: 18, mage: 19, rider: 20 };
-const WEIGHT = { skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
+// v8f: three new kinds slotted in (halfbones 4, magma 9, warden 13); the rest moved back a little
+const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, halfbones: 4, knight: 5, archer: 6, balloon: 7, hound: 8, magma: 9, pogo: 10, bomber: 11, viking: 12,
+  twin: 13, ninja: 14, big: 15, totem: 16, digger: 17, drummer: 18, cannon: 19, priest: 20, frost: 21, mage: 22, rider: 23 };
+const WEIGHT = { halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
   ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
@@ -639,7 +649,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); hoardLevel();
   state = 'run';
 
@@ -884,6 +894,25 @@ function pickCard(p, el) {
   st = withPerks(stats(save.owned));
   setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', perkIcon(p)); }, 480);
 }
+// v8f: Bone Buddies: one got squashed, its buddy starts raising it again
+function onTwin(x, z, T) {
+  fx.ring(x, z, 0.9, 0xc07bff);
+  if (run.twinHints++ < 2) floater(`Squash its buddy within ${Math.round(T)} seconds!`, new THREE.Vector3(x, 1.6, z), 'bad');
+}
+function onTwinBack(e) {
+  fx.ring(e.x, e.z, 1.1, 0xc07bff); fx.puff(new THREE.Vector3(e.x, 0.5, e.z), 6);
+  callAt(e.x, 'playReassemble'); pow(['BACK AGAIN!', 'REVIVED!'], new THREE.Vector3(e.x, 1.4, e.z), 'hurt');
+}
+// v8f: stomped a glowing Magma Bones
+function onBurn(pos) {
+  const cost = Math.round(4 * st.hurtMult);
+  run.energy -= cost; run.burns = (run.burns || 0) + 1;
+  call('playSizzle');
+  pow(['TSSSS!', 'HOT HOT!', 'SIZZLE!'], pos, 'hurt');
+  floater(`-${cost} energy`, pos.clone().add(new THREE.Vector3(0, -0.5, 0)), 'bad');
+  if (run.burns <= 2) floater('Too hot! Wait until it cools to dark rock', pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
+  fx.ember(pos, 8); fx.puff(pos, 4); foot.stub?.(); addTrauma(0.2); hurtFlash();
+}
 // an archer's arrow reached the foot
 function onArrowHit(pos) {
   const cost = Math.round(5 * st.hurtMult);
@@ -955,10 +984,13 @@ function onKill(e, pos, how, tag) {
 function onHit(e, pos, kind) {
   if (kind === 'clink') { pow(['CLINK!', 'TINK!'], pos, 'small'); call('playClink'); if (run.clinkHints++ < 2) floater('Still climbing out!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   if (kind === 'spiked') return;
+  if (kind === 'burn') return;
+  if (kind === 'pair') { pow(['DOUBLE TROUBLE!', 'BOTH!'], pos, 'big'); reward(pos.x, pos.z, 6, '+6 pair bonus'); return; }
   if (kind === 'phased') { pow(['WHOOSH!'], pos, 'small'); if (run.phaseHints++ < 2) floater('Wait until it\'s solid!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
   else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'snap') { pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Split in two! Squash both halves', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
   else if (kind === 'popout') { pow(['POP!', 'OUTTA THERE!', 'GOTCHA!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Popped it out of its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
@@ -1719,7 +1751,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onBurn, onTwin, onTwinBack, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });

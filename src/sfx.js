@@ -4298,3 +4298,13 @@ export function playCannonWhistle() { playMeteorWhistle(); }
 export function playCannonImpact() { playMeteorImpact(); }
 export function playFrostBurst() { playIceShatter(); }
 export function playFreezeNearby() { playFreeze(); }
+
+// v8f: stomped a glowing Magma Bones: a hiss of steam with a little thump
+export function playSizzle() {
+  if (!ctx) return;
+  const t = ctx.currentTime + 0.005;
+  noise({ t, attack: 0.004, dur: 0.45, gain: 0.22, type: 'highpass', freq: 3800, freqEnd: 2200, Q: 0.7 });
+  noise({ t: t + 0.02, attack: 0.02, dur: 0.3, gain: 0.1, type: 'bandpass', freq: 6500, Q: 2 });
+  thump({ t, f0: 140, f1: 60, glide: 0.05, dur: 0.08, gain: 0.12, drive: 1.2 });
+}
+export function playRockCrack() { playCrunch(0.7); }

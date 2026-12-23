@@ -29,23 +29,26 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 | Skeleton | 1 | Three stomps: the first knocks it back and knocks off an arm (cracked, crooked skull), the second knocks it flat, the third smashes it. Stomping one while it climbs out pops it straight out of its grave (that counts as the first hit). Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
 | Boneling | 2 | Tiny and comes in packs; one stomp each |
 | Barrel Roller | 3 | Rolls in fast; the first stomp smashes the barrel |
-| Bone Knight | 4 | The first stomp knocks off its helmet and shield |
-| Archer | 5 | Shoots arrows at your foot; keep moving |
-| Balloon Bones | 6 | Floats on 3 balloons; each stomp pops one |
-| Bone Hound | 7 | Fast and zig-zags |
-| Pogo Bones | 8 | Only hittable when it touches the ground |
-| Bomb skeleton | 9 | Blows up everything nearby when stomped |
-| Shieldbeard | 10 | Its shield blocks two stomps |
-| Shadow Bones | 11 | Dodges with a cartwheel |
-| Big Bones | 12 | Takes four stomps, and bonelings burst out of the heap |
-| Bone Tower | 13 | Three stacked skeletons; each stomp knocks one off |
-| Digger | 14 | Can't be hit while tunnelling |
-| War Drummer | 15 | Makes nearby skeletons faster |
-| Cannoneer | 16 | Lobs cannonballs at your foot; leave the red ring |
-| Bone Priest | 17 | Raises bonelings from the ground |
-| Frost Bones | 18 | Freezes everything around it when stomped; then shatter them |
-| Skull Mage | 19 | Teleports forward; stomp it while it's charging |
-| Bone Rider | 20 | The first stomp knocks the rider off the hound |
+| Half-Bones | 4 | One stomp snaps it in two: the legs run on and the top half crawls; squash both |
+| Bone Knight | 5 | The first stomp knocks off its helmet and shield |
+| Archer | 6 | Shoots arrows at your foot; keep moving |
+| Balloon Bones | 7 | Floats on 3 balloons; each stomp pops one |
+| Bone Hound | 8 | Fast and zig-zags |
+| Pogo Bones | 10 | Only hittable when it touches the ground |
+| Magma Bones | 9 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock |
+| Bomb skeleton | 11 | Blows up everything nearby when stomped |
+| Shieldbeard | 12 | Its shield blocks two stomps |
+| Bone Buddies | 13 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
+| Shadow Bones | 14 | Dodges with a cartwheel |
+| Big Bones | 15 | Takes four stomps, and bonelings burst out of the heap |
+| Bone Tower | 16 | Three stacked skeletons; each stomp knocks one off |
+| Digger | 17 | Can't be hit while tunnelling |
+| War Drummer | 18 | Makes nearby skeletons faster |
+| Cannoneer | 19 | Lobs cannonballs at your foot; leave the red ring |
+| Bone Priest | 20 | Raises bonelings from the ground |
+| Frost Bones | 21 | Freezes everything around it when stomped; then shatter them |
+| Skull Mage | 22 | Teleports forward; stomp it while it's charging |
+| Bone Rider | 23 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
 | Bone Brute and Skeleton King | bosses every 8 and 16 waves | |
 

@@ -46,6 +46,14 @@ const build = (name, opts) => (MODELS[name] || MODELS.skeleton).build(opts);
 // h = how deep it starts underground, size = hit radius, cross = energy multiplier at the line
 export const TYPES = {
   skeleton: { hp: 2, speed: [0.6, 0.8], coins: 2, size: 0.3, rise: 1.1, h: 1.3, cross: 1, bones: true },
+  // v8f: Bone Buddies come in pairs on a magic tether: squash one and the other brings it back, unless you get both quickly
+  twin: { hp: 1, speed: [0.55, 0.66], coins: 4, size: 0.3, rise: 1.1, h: 1.3, cross: 1, model: 'skeleton', bones: true },
+  // v8f: Magma Bones: glows hot on a rhythm; stomping it hot burns your foot. Wait for it to cool to dark rock.
+  magma: { hp: 1, speed: [0.5, 0.6], coins: 6, size: 0.32, rise: 1.1, h: 1.3, cross: 1, model: 'skeleton', bones: true, magma: true },
+  // v8f: Half-Bones: the first stomp snaps it in two; the legs run on, the top half crawls. Squash both.
+  halfbones: { hp: 1, speed: [0.6, 0.72], coins: 3, size: 0.32, rise: 1.1, h: 1.3, cross: 1, model: 'skeleton', bones: true },
+  hlegs: { hp: 1, speed: [0.95, 1.1], coins: 2, size: 0.3, rise: 0.3, h: 0.7, cross: 0.5, model: 'skeleton', bones: true },
+  htorso: { hp: 1, speed: [0.32, 0.4], coins: 2, size: 0.34, rise: 0.3, h: 0.5, cross: 0.5, model: 'skeleton', bones: true },
   golden: { hp: 3, speed: [1.15, 1.3], coins: 30, size: 0.3, rise: 0.6, h: 1.3, cross: 0, model: 'skeleton', golden: true, bones: true },
   knight: { hp: 2, speed: [0.5, 0.6], coins: 5, size: 0.38, rise: 1.2, h: 1.45, cross: 1, model: 'skeleton', opts: { variant: 'knight' }, bones: true, armor: true },
   big: { hp: 4, speed: [0.32, 0.38], coins: 10, size: 0.6, rise: 1.6, h: 1.85, cross: 2, model: 'skeleton', opts: { variant: 'big' }, bones: true, heavy: true },
@@ -86,7 +94,7 @@ export const TYPES = {
 };
 // v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
 // whacks them back down into the grave, and three whacks there smash them for good
-const CLIMB = new Set(['skeleton', 'knight', 'big', 'mage', 'archer', 'bomber', 'digger', 'viking', 'priest', 'ninja', 'drummer', 'frost', 'pogo', 'golden']);
+const CLIMB = new Set(['skeleton', 'knight', 'big', 'mage', 'archer', 'bomber', 'digger', 'viking', 'priest', 'ninja', 'drummer', 'frost', 'pogo', 'golden', 'halfbones', 'magma', 'twin']);
 const CLIMB_T = 2.0;
 const ss01 = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
 function climbY(p, H0) {          // how deep the figure is at climb progress p (matches climbPose)
@@ -105,6 +113,18 @@ const HAND_WAIT = 3.4;     // seconds a Grabby Hand waits before it snatches a c
 
 // a golden toy skeleton for the gold rush event: same model, shiny gold plastic
 const GOLD = new THREE.MeshPhysicalMaterial({ color: 0xffcc33, metalness: 0.85, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.1, emissive: 0x6a4300, emissiveIntensity: 0.35 });
+// v8f: Magma Bones swap between glowing-hot and cooled-rock plastic
+const MAGMA = {
+  hot: new THREE.MeshPhysicalMaterial({ color: 0xffa020, roughness: 0.35, clearcoat: 0.6, emissive: 0xff6a00, emissiveIntensity: 0.9 }),
+  warm: new THREE.MeshPhysicalMaterial({ color: 0xa8502a, roughness: 0.5, emissive: 0xff3a00, emissiveIntensity: 0.45 }),
+  cool: new THREE.MeshPhysicalMaterial({ color: 0x77706a, roughness: 0.85, emissive: 0x3a1200, emissiveIntensity: 0.3, flatShading: true }),
+};
+const TETHER_GEO = new THREE.CylinderGeometry(0.05, 0.05, 1, 8, 1, true).translate(0, 0.5, 0);
+const TETHER_MAT = new THREE.MeshBasicMaterial({ color: 0xc07bff, transparent: true, opacity: 0.75, depthWrite: false });
+const TWIN_MAT = new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.45, clearcoat: 0.5, emissive: 0x6a2aa8, emissiveIntensity: 0.28 });
+const TWIN_REVIVE = 2.5, UP = new THREE.Vector3(0, 1, 0);
+const MAGMA_HOT = 2.3, MAGMA_CYCLE = 4.2;   // hot for 2.3 s, then cool for 1.9 s
+function magmaSkin(e, k) { if (e.skin === k) return; e.skin = k; e.m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = MAGMA[k]; }); }
 function gild(root) { root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = GOLD; }); }
 // loot a thief carries over its head: a fat gold coin, a gem or (for big ones) a bulging sack
 const LOOT = {
@@ -168,6 +188,10 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'totem') e.stack = 3;
     if (type === 'cannon') { e.shootT = rnd(2.5, 4); e.aim = 0; }
     if (type === 'priest') e.summonT = rnd(3, 5);
+    if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
+    if (type === 'magma') { e.heat = rnd(0, 1.2); magmaSkin(e, 'hot'); }
+    if (type === 'hlegs') m.setHalf?.('legs');
+    if (type === 'htorso') m.setHalf?.('torso');
     e.dodgeCD = 0; e.drumBuff = 0;
     m.root.position.set(x, 0, z);
     e.gx = x; e.gz = z; e.knocks = 0; e.whacks = 0;
@@ -196,6 +220,10 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       return e;
     }
     const e = make(type, grave.x + rnd(-0.12, 0.12), grave.z, wave, 'rise');
+    if (type === 'twin') {   // its buddy climbs out right next to it
+      const b = make('twin', cx(grave.x + 0.55), cz(grave.z + 0.25), wave, 'rise');
+      e.buddy = b; b.buddy = e; e.lead = true;
+    }
     world.shakeGrave?.(grave);
     sfx.playGraveRumble?.();
     if (type === 'golden') sfx.playGoldShimmer?.();
@@ -237,6 +265,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
   function remove(e) {
     scene.remove(e.m.root); e.m.dispose?.();
+    if (e.tether) { scene.remove(e.tether); e.tether = null; }
     const i = list.indexOf(e); if (i >= 0) list.splice(i, 1);
   }
   const at = (e, up) => new THREE.Vector3(e.x, Math.max(0, e.y) + up, e.z);
@@ -299,6 +328,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75) || (e.type === 'pogo' && e.y > 0.45)) { res.air++; continue; }
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
+        // Magma Bones glowing hot: the foot gets burned and the skeleton shrugs it off (water boots ignore the heat)
+        if (e.type === 'magma' && e.heat % MAGMA_CYCLE < MAGMA_HOT) { res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
         if (e.T.digger && e.under) { res.clinks++; hooks.onHit(e, at(e, 0.3), 'dirt'); continue; }
         // Grabby Hand still under the dirt
@@ -405,6 +436,21 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         sfx.playBoneCollapse();
         hooks.onHit(e, at(e, 0.8), 'knock');
         return;
+      case 'halfbones': {
+        if (opts.blast || (opts.crit && Math.random() < 0.5)) { kill(e, 'smash'); return; }
+        // snap! the legs run on and the top half drops and crawls
+        const H = HOARD(), d = Math.hypot(e.x - H.x, e.z - H.z) || 1, ox = -(e.z - H.z) / d * 0.35, oz = (e.x - H.x) / d * 0.35;
+        const lg = make('hlegs', cx(e.x + ox), cz(e.z + oz), 1, 'walk'), to = make('htorso', cx(e.x - ox), cz(e.z - oz), 1, 'walk');
+        lg.vy = 4; lg.y = 0.05; lg.panic = 0.8; lg.side = 1; to.vy = 2.5; to.y = 0.05; to.side = -1;
+        for (const c of [lg, to]) c.m.root.rotation.y = e.m.root.rotation.y;
+        fx.bones(at(e, 0.6), 4, false); sfx.playBoneCollapse?.();
+        hooks.onHit(e, at(e, 0.8), 'snap');
+        remove(e);
+        return;
+      }
+      case 'hlegs': case 'htorso': kill(e, 'smash'); return;
+      case 'magma': kill(e, 'magma'); return;
+      case 'twin': kill(e, 'smash'); return;
       case 'boneling': kill(e, 'tiny'); return;
       case 'hound': kill(e, 'hound'); return;
       case 'mage': kill(e, 'mage'); return;
@@ -649,6 +695,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
 
   function kill(e, how, tag) {
     dropLoot(e);
+    if (e.type === 'twin' && e.buddy && list.includes(e.buddy) && alive(e.buddy)) {
+      const b = e.buddy;
+      if (b.revive) { b.revive = null; hooks.onHit(b, at(b, 0.9), 'pair'); }   // got the second one in time
+      else { b.revive = { t: TWIN_REVIVE, x: e.x, z: e.z }; b.buddy = null; hooks.onTwin?.(e.x, e.z, TWIN_REVIVE); }
+    } else if (e.type === 'twin' && e.revive) hooks.onHit(e, at(e, 0.9), 'pair');
     const p = at(e, 0.3);
     pan(e.x, () => killSound(how, e));
     switch (how) {
@@ -667,6 +718,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       case 'mole': fx.dirt(e.x, e.z, 14); fx.puff(p, 4); break;
       case 'hand': fx.bones(p, 6, true); fx.dirt(e.x, e.z, 10); break;
       case 'shatter': fx.ice?.(p, e.T.size); break;
+      case 'magma': fx.bones(p, 8, true); fx.dust(e.x, e.z, 0.8); world.impact?.(e.x, e.z, 0.6, 0.6); break;
       case 'mimic': fx.dirt(e.x, e.z, 10); break;
       case 'boom': case 'split': case 'fall': break;
       default: fx.puff(p);
@@ -691,6 +743,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       case 'mole': sfx.playMoleBonk?.(); break;
       case 'hand': sfx.playCrunch?.(0.5); break;
       case 'shatter': sfx.playIceShatter?.(); break;
+      case 'magma': sfx.playCrunch?.(0.9); sfx.playRockCrack?.(); break;
       case 'poof': sfx.playPoof?.(); break;
     }
   }
@@ -794,6 +847,34 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
               e.y = Math.sin(a * Math.PI) * 0.95; e.airborne = e.y > 0.28;
               m.setHop?.(0.15 + a * 0.8); sp *= 2.1;
             }
+            break;
+          }
+          case 'twin': {     // keeps its tether to its buddy, and raises it again if it gets squashed
+            const b = e.buddy;
+            if (b && list.includes(b) && hittable(b) && e.lead) {
+              if (!e.tether) { e.tether = new THREE.Mesh(TETHER_GEO, TETHER_MAT); e.tether.renderOrder = 2; scene.add(e.tether); }
+              const ay = Math.max(0, e.y) + 0.85, by = Math.max(0, b.y) + 0.85, dx = b.x - e.x, dy = by - ay, dz = b.z - e.z, L = Math.hypot(dx, dy, dz) || 1;
+              e.tether.position.set(e.x, ay, e.z); e.tether.quaternion.setFromUnitVectors(UP, new THREE.Vector3(dx / L, dy / L, dz / L));
+              e.tether.scale.set(1 + 0.35 * Math.sin(t * 12), L, 1 + 0.35 * Math.sin(t * 12));
+              // stay close to each other
+              if (L > 1.4) { e.x += dx / L * dt * 0.4; e.z += dz / L * dt * 0.4; }
+            } else if (e.tether) { scene.remove(e.tether); e.tether = null; }
+            if (e.revive) {
+              sp *= 0.25; m.setAngry?.(1);
+              e.revive.t -= dt;
+              if (e.revive.t <= 0) {
+                const n = spawnAt('twin', e.revive.x, e.revive.z, 1, 'rise');
+                n.buddy = e; e.buddy = n; e.lead = true; n.lead = false; e.revive = null; m.setAngry?.(0);
+                hooks.onTwinBack?.(n);
+              }
+            }
+            break;
+          }
+          case 'magma': {    // heats up and cools down on a rhythm; flickers just before it gets hot again
+            e.heat += dt;
+            const c = e.heat % MAGMA_CYCLE;
+            magmaSkin(e, c < MAGMA_HOT ? 'hot' : c > MAGMA_CYCLE - 0.5 ? (Math.sin(e.heat * 40) > 0 ? 'warm' : 'cool') : 'cool');
+            if (c < MAGMA_HOT && Math.random() < dt * 3) fx.ember?.(at(e, rnd(0.3, 1.1)));
             break;
           }
           case 'ghost': {    // floats, and phases out on a rhythm

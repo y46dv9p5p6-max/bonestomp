@@ -1228,6 +1228,23 @@ export function build(opts = {}) {
   // still deep in the ground, so the arms reach the surface), then it swings a leg over and steps out.
   // The game moves the figure up and down to match (enemies.js climbY).
   const ss = x => smooth(clamp01(x));
+  // v8f: Half-Bones, split in two. 'legs' = just the hips and legs walking on; 'torso' = the top half lying on its
+  // belly and dragging itself along on its arms
+  function halfPose() {
+    const legs = S.half === 'legs';
+    for (const c of body.children) if (c.isMesh) c.visible = !legs;
+    head.visible = !legs;
+    if (AL.sh) AL.sh.visible = !legs && S.dmg < 1; if (AR.sh) AR.sh.visible = !legs;
+    if (L.hip) L.hip.visible = legs; if (R.hip) R.hip.visible = legs;
+    if (legs) return;
+    const p = S.phase, w = S.walk;
+    body.rotation.set(1.32, 0, Math.sin(p) * 0.08 * w);
+    body.position.set(Math.sin(p) * 0.02 * w, -0.06 + Math.abs(Math.sin(p)) * 0.03 * w, -0.62);
+    const reach = Math.sin(p) * 0.55 * w;
+    if (AL.sh) { AL.sh.rotation.set(Math.PI - 0.35 + reach, 0, -0.25); if (AL.elbow) AL.elbow.rotation.set(-0.5 - Math.max(0, -reach), 0, 0); }
+    if (AR.sh) { AR.sh.rotation.set(Math.PI - 0.35 - reach, 0, 0.25); if (AR.elbow) AR.elbow.rotation.set(-0.5 - Math.max(0, reach), 0, 0); }
+    head.rotation.set(-1.15 + Math.sin(p * 2) * 0.05, Math.sin(p) * 0.15, head.rotation.z);
+  }
   function climbPose() {
     const p = 1 - S.rise, t = S.t;
     if (AL.sh.userData.y0 === undefined) { AL.sh.userData.y0 = AL.sh.position.y; AR.sh.userData.y0 = AR.sh.position.y; }
@@ -1332,6 +1349,7 @@ export function build(opts = {}) {
     }
     if (NEWV.includes(variant)) applyNew(pk);
     if (S.climb) climbPose();
+    if (S.half) halfPose();
     if (S.dmg >= 1) head.rotation.z += S.dmg >= 2 ? 0.34 : 0.28;   // knocked crooked
     // anger glint
     glint.visible = an > 0.02;
@@ -1398,6 +1416,7 @@ export function build(opts = {}) {
     setAngry(k) { S.angry = clamp01(k); apply(); },
     setHide() {},
     setCollapsed(k) { S.collapsed = clamp01(k); apply(); },
+    setHalf(h) { S.half = h || null; apply(); },
     // t = time in seconds; the heap twitches while you keep calling it. setFlail(null) stops it.
     setFlail(t) { if (t == null || t === false) { S.flail = 0; } else { S.flail = 1; S.flailT = t; } apply(); },
     // v8: knocked about: 1 = lost its left forearm, 2 = lost its jaw too (and the skull sits crooked)
