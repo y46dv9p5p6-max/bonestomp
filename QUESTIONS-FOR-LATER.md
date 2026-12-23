@@ -20,7 +20,7 @@ These are the choices I made on my own overnight because you were asleep. Each o
 9. The toy archers stand on the front and side walls, and the catapult sits front-right next to the castle. Is that where you'd want them?
 
 ## Events
-10. **Lava geysers** also appear on the meadow map, where they still look like lava. Should they be mud or water geysers there?
+10. **Geysers on the meadow:** I picked the default myself. They're **water geysers** there (blue, same rules), and lava on the lava map. Change it?
 11. **Bounty** and **Combo challenge** pay about 20 to 70 coins depending on the wave. The new **Bounty hunter** upgrade doubles that.
 
 ## Phones

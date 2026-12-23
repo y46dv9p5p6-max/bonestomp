@@ -1496,7 +1496,7 @@ function impact(x, z) {
 function hurt(amount, why, x, z) {
   run.energy -= amount;
   const p = new THREE.Vector3(x, 1.6, z);
-  pow(why === 'spikes' ? ['YEOUCH!', 'OWW!'] : why === 'boom' ? ['SINGED!', 'HOT HOT!'] : ['OUCH!', 'MY TOE!'], p, 'hurt');
+  pow(why === 'spikes' ? ['YEOUCH!', 'OWW!'] : why === 'boom' ? ['SINGED!', 'HOT HOT!'] : why === 'splash' ? ['SPLOOSH!', 'SOAKED!'] : ['OUCH!', 'MY TOE!'], p, 'hurt');
   floater(`-${amount} energy`, p.clone().add(new THREE.Vector3(0, -0.7, 0)), 'bad');
   if (why === 'spikes') call('playSpikeHurt'); else call('playOuch');
   foot.stub?.();
@@ -1623,12 +1623,18 @@ const GEYSER = {
 };
 const GEYSER_R = 1.05, GEYSER_WARN = 1.5;
 const geysers = [];
+// v8f: on the meadow the geysers are water: same rules, blue
+GEYSER.colWater = GEYSER.col.clone();
+{ const c = GEYSER.colWater.attributes.color, lo = new THREE.Color(0x1e88e5), hi = new THREE.Color(0xd8f6ff), t = new THREE.Color(), p = GEYSER.colWater.attributes.position; for (let i = 0; i < c.count; i++) { t.copy(lo).lerp(hi, p.getY(i)); c.setXYZ(i, t.r, t.g, t.b); } }
+GEYSER.glowWater = new THREE.MeshBasicMaterial({ color: 0x4fc3ff, transparent: true, opacity: 0.45, depthWrite: false });
+GEYSER.edgeWater = new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.9, depthWrite: false });
+const wetMap = () => mapPref() !== 'lava';
 function geyser(x, z) {
-  const g = new THREE.Group(); g.position.set(x, 0.03, z);
-  const d = new THREE.Mesh(GEYSER.disc, GEYSER.glow.clone()), r = new THREE.Mesh(GEYSER.ring, GEYSER.edge), c = new THREE.Mesh(GEYSER.col, GEYSER.lava.clone());
+  const g = new THREE.Group(); g.position.set(x, 0.03, z); const wet = wetMap();
+  const d = new THREE.Mesh(GEYSER.disc, (wet ? GEYSER.glowWater : GEYSER.glow).clone()), r = new THREE.Mesh(GEYSER.ring, wet ? GEYSER.edgeWater : GEYSER.edge), c = new THREE.Mesh(wet ? GEYSER.colWater : GEYSER.col, GEYSER.lava.clone());
   d.scale.setScalar(GEYSER_R); r.scale.setScalar(GEYSER_R); c.visible = false; d.renderOrder = r.renderOrder = 1;
   g.add(d, r, c); scene.add(g);
-  geysers.push({ g, d, r, c, x, z, t: 0, done: false });
+  geysers.push({ g, d, r, c, x, z, t: 0, done: false, wet });
   callAt(x, 'playGraveRumble');
 }
 function updateGeysers(dt) {
@@ -1638,18 +1644,19 @@ function updateGeysers(dt) {
       const k = q.t / GEYSER_WARN;
       q.d.material.opacity = 0.25 + 0.35 * k + 0.15 * Math.sin(q.t * (8 + 18 * k));
       q.r.scale.setScalar(GEYSER_R * (1.15 - 0.15 * k));
-      if (Math.random() < dt * 6) fx.ember(new THREE.Vector3(q.x + rnd(-0.6, 0.6), 0.1, q.z + rnd(-0.6, 0.6)));
+      if (!q.wet && Math.random() < dt * 6) fx.ember(new THREE.Vector3(q.x + rnd(-0.6, 0.6), 0.1, q.z + rnd(-0.6, 0.6)));
       continue;
     }
     if (!q.done) {   // ERUPT
       q.done = true; q.c.visible = true; q.r.visible = false;
       callAt(q.x, 'playMeteorImpact'); addTrauma(0.22);
-      fx.splat(new THREE.Vector3(q.x, 0.4, q.z), 1.1, 0xff7a1a); fx.ember(new THREE.Vector3(q.x, 0.4, q.z), 14); fx.ring(q.x, q.z, GEYSER_R * 1.2, 0xffa31f);
+      if (q.wet) { fx.splat(new THREE.Vector3(q.x, 0.4, q.z), 1.1, 0x5cc8ff); fx.ring(q.x, q.z, GEYSER_R * 1.2, 0xbfefff); }
+      else { fx.splat(new THREE.Vector3(q.x, 0.4, q.z), 1.1, 0xff7a1a); fx.ember(new THREE.Vector3(q.x, 0.4, q.z), 14); fx.ring(q.x, q.z, GEYSER_R * 1.2, 0xffa31f); }
       world.impact?.(q.x, q.z, 1.1, 1);
       const n = enemies.stomp(q.x, q.z, GEYSER_R, st, { blast: true })?.hits | 0;
-      if (n >= 2) pow([`${n}× LAVA!`, 'ERUPTION!'], new THREE.Vector3(q.x, 2.2, q.z), 'big');
+      if (n >= 2) pow(q.wet ? [`${n}× SPLASH!`, 'WHOOSH!'] : [`${n}× LAVA!`, 'ERUPTION!'], new THREE.Vector3(q.x, 2.2, q.z), 'big');
       const fp = foot.root.position;
-      if (fp.y < 1.2 && Math.hypot(fp.x - q.x, fp.z - q.z) < GEYSER_R + 0.15 && !run.rageT) { hurt(Math.round(5 * st.hurtMult), 'boom', fp.x, fp.z); fx.ember(fp.clone(), 8); }
+      if (fp.y < 1.2 && Math.hypot(fp.x - q.x, fp.z - q.z) < GEYSER_R + 0.15 && !run.rageT) { hurt(Math.round(5 * st.hurtMult), q.wet ? 'splash' : 'boom', fp.x, fp.z); if (!q.wet) fx.ember(fp.clone(), 8); }
     }
     const k = (q.t - GEYSER_WARN) / 0.9;   // the lava column shoots up and sinks back
     q.c.scale.set(1 - 0.4 * k, Math.sin(Math.min(1, k) * Math.PI) * 3.2 + 0.01, 1 - 0.4 * k);
@@ -1976,7 +1983,7 @@ async function start(data) {
     shrine: (x, z) => addProp('shrine', x, z, 3, blessing),
     wind: dir => { fx.wind(dir); addTrauma(0.2); },
     lucky: s => { run.luckyT = s; },
-    meteor, geyser, bounty: startBounty, challenge: startChallenge,
+    meteor, geyser, wet: wetMap, bounty: startBounty, challenge: startChallenge,
     shake: addTrauma,
     coinDrop: (x, z) => fx.rainCoin(x, z),
     lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },

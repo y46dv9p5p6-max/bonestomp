@@ -179,7 +179,8 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
       w: () => 1.4,
       start() {
         sfx.playGroundBreak?.();
-        hooks.banner('Lava geysers!', 'Lure skeletons onto the glowing rings, and keep your foot off them!', 'boss', 'meteor');
+        const wet = hooks.wet?.();
+        hooks.banner(wet ? 'Geysers!' : 'Lava geysers!', `Lure skeletons onto the ${wet ? 'bubbling' : 'glowing'} rings, and keep your foot off them!`, 'boss', wet ? 'storm' : 'meteor');
         return { life: 9, gap: 0.4, n: 0 };
       },
       tick(a, dt) {
