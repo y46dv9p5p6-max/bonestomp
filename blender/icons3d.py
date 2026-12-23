@@ -273,6 +273,33 @@ def _():
         P('#f6ecd6', [box((x, -0.1, z), (r * 1.6, r, r), rot=(0.3, 0.6, x))])
     sparkle((-0.7, -0.2, 0.55), 0.13)
 
+@icon('archers')
+def _():
+    """a little stone turret with a drawn bow and a red-fletched arrow"""
+    P('#d8d0c2', [cyl((0.1, 0.1, -0.35), 0.38, 0.4, 0.75, seg=24)], voxel=0.014, smooth=2)
+    P('#d8d0c2', [box((0.1 + math.cos(a) * 0.36, 0.1 + math.sin(a) * 0.36, 0.1), (0.13, 0.13, 0.16), rot=(0, 0, a)) for a in [k / 6 * 2 * PI for k in range(6)]], voxel=0.012, smooth=1)
+    P(INK, [box((0.1, -0.29, -0.3), (0.06, 0.04, 0.22))], M(INK, rough=0.6, coat=0))
+    bow = arc((-0.1, -0.35, 0.45), 0.42, 0.045, -70, 70, n=18, plane='xz')
+    P('#9a5a2c', bow, M('#9a5a2c', rough=0.45, coat=0.3))
+    P('#f4ead6', capsule((0.04, -0.35, 0.05), (0.04, -0.35, 0.85), 0.008, seg=4), M('#f4ead6', rough=0.5, coat=0))
+    P('#8a5a2e', capsule((-0.62, -0.36, 0.45), (0.5, -0.36, 0.45), 0.025, seg=8), M('#8a5a2e', rough=0.5, coat=0.2))
+    P('#5a5e68', [cyl((-0.68, -0.36, 0.45), 0.06, 0.0, 0.14, rot=(0, -PI / 2, 0), seg=8)], M('#5a5e68', rough=0.3, metal=0.6, coat=0.3))
+    P('#d9352a', [box((0.48, -0.36, 0.45 + dz), (0.14, 0.012, 0.07), rot=(0, 0, 0)) for dz in (-0.04, 0.04)], M('#d9352a', rough=0.4, coat=0.4))
+
+@icon('catapult')
+def _():
+    """a toy wooden catapult with a boulder in its cup"""
+    W_ = M('#9a5a2c', rough=0.5, coat=0.25)
+    for sx in (-1, 1): P('#9a5a2c', [box((0.0, sx * 0.3, -0.5), (0.95, 0.09, 0.09))], W_)
+    P('#9a5a2c', [box((0.35, 0.0, -0.5), (0.09, 0.7, 0.09)), box((-0.35, 0.0, -0.5), (0.09, 0.7, 0.09))], W_)
+    for sx in (-1, 1): P('#9a5a2c', [box((0.05, sx * 0.3, -0.2), (0.09, 0.09, 0.62), rot=(0, 0.15, 0))], W_)
+    P('#9a5a2c', capsule((0.1, 0, -0.15), (-0.55, 0, 0.55), 0.05, seg=8), W_)
+    P('#6b3d1e', [cyl((-0.6, 0, 0.6), 0.16, 0.12, 0.1, rot=(0, -0.8, 0), seg=16)], M('#6b3d1e', rough=0.6, coat=0.1))
+    P('#8d8478', [sphere((-0.62, 0, 0.78), 0.2)], M('#8d8478', rough=0.8, coat=0), voxel=0.012, smooth=1, lump=0.02)
+    for (x, sy) in ((0.4, -1), (0.4, 1), (-0.4, -1), (-0.4, 1)):
+        P('#5a5e68', [cyl((x, sy * 0.37, -0.55), 0.13, 0.13, 0.05, rot=(PI / 2, 0, 0), seg=18)], M('#5a5e68', rough=0.35, metal=0.5, coat=0.3))
+    sparkle((0.55, -0.2, 0.6), 0.13)
+
 @icon('wide')
 def _():
     grass_disc((0, 0, -0.35), 0.85)

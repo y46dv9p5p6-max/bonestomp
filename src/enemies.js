@@ -1102,6 +1102,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
 
   return {
     spawn, spawnAt, stomp, update, pushBack, area, list, freeze,
+    // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
+    poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },
     get alive() { return list.filter(alive).length; },
     // who is closest to stealing (thieves already carrying loot first)

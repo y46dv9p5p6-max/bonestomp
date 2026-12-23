@@ -72,6 +72,8 @@ export const NODES = [
   { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Skeletons at your castle take 40% longer to bash it, per rank. More time to stomp them!', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
   { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts skeletons away from your castle.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
   { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'walls'], desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
+  { id: 'archers', b: 'garden', name: 'Archer tower', desc: 'Archers on your castle shoot the nearest skeleton. Every arrow counts as a stomp. They shoot faster with each rank.', cost: [260, 600, 1300], x: 372, lv: 5.55, req: 'walls' },
+  { id: 'catapult', b: 'garden', name: 'Catapult', desc: 'Every 10 seconds your castle lobs a boulder into the biggest crowd of enemies.', cost: 1600, x: 404, lv: 6.75, req: 'archers' },
   { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the skeleton closest to your castle every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
 ];
 // v6 economy: progress has to be earned. Every price is 1.6x (rounded to a friendly number).
@@ -127,6 +129,8 @@ export function stats(owned) {
     crossMult: 1 - 0.3 * r('thorns'),
     sprinkler: has('sprinkler'),
     gnome: has('gnome'),
+    archers: r('archers'),
+    catapult: has('catapult'),
     icepack: has('icepack'),
     aftershock: has('aftershock'),
     goldrush: has('goldrush'),

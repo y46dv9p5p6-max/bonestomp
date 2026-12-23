@@ -639,8 +639,8 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
-  clearPowers(); clearProps(); hoardLevel();
+    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+  clearPowers(); clearProps(); clearShots(); hoardLevel();
   state = 'run';
 
   $('title').hidden = true; $('tree').hidden = true;
@@ -687,7 +687,7 @@ function endRun(fell) {
   // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
   run.queue.length = 0;
   enemies.crumbleAll?.();
-  clearPowers(); clearProps(); events.reset();
+  clearPowers(); clearProps(); clearShots(); events.reset();
   save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
@@ -1445,6 +1445,89 @@ function hurt(amount, why, x, z) {
   if (why === 'stub' && run.stubs <= 2) floater('Don\'t stomp the tombstones!', p.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
 }
 
+// ---------------------------------------------------------------- v8f: castle defences (archer tower, catapult)
+const shots = [];
+const DEF = {
+  shaft: new THREE.CylinderGeometry(0.016, 0.016, 0.46, 5).rotateX(Math.PI / 2),
+  tip: new THREE.ConeGeometry(0.035, 0.1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.27),
+  fletch: new THREE.BoxGeometry(0.006, 0.07, 0.1).translate(0, 0, -0.2),
+  rock: new THREE.DodecahedronGeometry(0.26, 1),
+  wood: new THREE.MeshStandardMaterial({ color: 0x8a5a2e, roughness: 0.6 }),
+  iron: new THREE.MeshStandardMaterial({ color: 0x5a5e68, roughness: 0.4, metalness: 0.5 }),
+  red: new THREE.MeshStandardMaterial({ color: 0xd9352a, roughness: 0.5 }),
+  stone: new THREE.MeshStandardMaterial({ color: 0x8d8478, roughness: 0.85, flatShading: true }),
+};
+function makeShot(kind) {
+  if (kind === 'rock') { const m = new THREE.Mesh(DEF.rock, DEF.stone); m.castShadow = true; return m; }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(DEF.shaft, DEF.wood), new THREE.Mesh(DEF.tip, DEF.iron));
+  const f1 = new THREE.Mesh(DEF.fletch, DEF.red), f2 = new THREE.Mesh(DEF.fletch, DEF.red); f2.rotation.z = Math.PI / 2; g.add(f1, f2);
+  g.scale.setScalar(1.8);   // readable from the game camera
+  return g;
+}
+function launch(kind, from, to, T, arc, onHit) {
+  const m = makeShot(kind); m.position.copy(from); scene.add(m);
+  shots.push({ m, kind, from: from.clone(), to: to.clone(), T, t: 0, arc, onHit });
+}
+const shotP = new THREE.Vector3();
+function updateShots(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i]; s.t += dt;
+    const k = Math.min(1, s.t / s.T), k2 = Math.min(1, k + 0.02);
+    s.m.position.lerpVectors(s.from, s.to, k); s.m.position.y += s.arc * 4 * k * (1 - k);
+    if (s.kind === 'rock') s.m.rotation.set(s.t * 7, s.t * 5, 0);
+    else { shotP.lerpVectors(s.from, s.to, k2); shotP.y += s.arc * 4 * k2 * (1 - k2); if (k < 1) s.m.lookAt(shotP); }
+    if (k >= 1) { scene.remove(s.m); shots.splice(i, 1); s.onHit?.(); }
+  }
+}
+function clearShots() { for (const s of shots) scene.remove(s.m); shots.length = 0; }
+// where the castle's archers and catapult shoot from (top of the keep, a bit toward the target)
+function castleMuzzle(tx, tz, up = 0) {
+  const H = HOARD(), top = world.home?.top?.() || new THREE.Vector3(H.x, 2.2, H.z);
+  const d = Math.hypot(tx - H.x, tz - H.z) || 1;
+  return new THREE.Vector3(H.x + (tx - H.x) / d * 0.5, top.y - 0.5 + up, H.z + (tz - H.z) / d * 0.5);
+}
+function updateDefences(dt) {
+  if (st.archers) {
+    run.arrowT -= dt;
+    if (run.arrowT <= 0) {
+      const tgt = enemies.threats().find(e => e.hd < 7.5 && !e.under);
+      if (tgt) {
+        run.arrowT = [0, 5.5, 4, 2.8][Math.min(3, st.archers)];
+        const lead = 0.5 * (tgt.speed || 0.6), H = HOARD(), dh = Math.hypot(tgt.x - H.x, tgt.z - H.z) || 1;
+        const to = new THREE.Vector3(tgt.x - (tgt.x - H.x) / dh * lead, 0.7, tgt.z - (tgt.z - H.z) / dh * lead);
+        const from = castleMuzzle(to.x, to.z);
+        callAt(to.x, 'playArrowShoot');
+        launch('arrow', from, to, 0.5, 0.9, () => {
+          if (enemies.list.includes(tgt) && Math.hypot(tgt.x - to.x, tgt.z - to.z) < 0.8 && enemies.poke(tgt, st)) {
+            callAt(tgt.x, 'playBoneHit'); fx.bones(new THREE.Vector3(tgt.x, 0.7, tgt.z), 2, false);
+            if (run.arrowHints++ < 1) floater('Castle archers!', new THREE.Vector3(tgt.x, 2, tgt.z), 'gain');
+          } else { callAt(to.x, 'playArrowMiss'); fx.dirt(to.x, to.z, 5); }
+        });
+      } else run.arrowT = 0.4;
+    }
+  }
+  if (st.catapult) {
+    run.rockT -= dt;
+    if (run.rockT <= 0) {
+      // aim at the spot with the most enemies around it
+      let best = null, bn = 0;
+      for (const e of enemies.threats()) { if (e.hd > 9) continue; const n = enemies.threats().filter(o => Math.hypot(o.x - e.x, o.z - e.z) < 1.4).length; if (n > bn) { bn = n; best = e; } }
+      if (best) {
+        run.rockT = 10;
+        const to = new THREE.Vector3(best.x, 0.15, best.z), from = castleMuzzle(to.x, to.z, 0.3);
+        call('playMeteorWhistle');
+        launch('rock', from, to, 1.05, 3.2, () => {
+          const r = enemies.stomp(to.x, to.z, 1.35, st, { blast: true });
+          call('playMeteorImpact'); addTrauma(0.35); fx.dust(to.x, to.z, 1.2); fx.dirt(to.x, to.z, 16); fx.ring(to.x, to.z, 1.6, 0xffd9a0);
+          for (let i = 0; i < 6; i++) addPart(new THREE.Mesh(GEO.chip, DEF.stone), to.clone().add(new THREE.Vector3(0, 0.2, 0)), new THREE.Vector3(rnd(-3, 3), rnd(2, 5), rnd(-3, 3)), { settle: rnd(0.8, 1.4), half: 0.05 });
+          if (r?.hits) pow(['KA-THUNK!', 'BOULDER!', 'CRUNCH!'], to.clone().add(new THREE.Vector3(0, 1, 0)), 'big');
+        });
+      } else run.rockT = 0.5;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- main loop
 function update(rdt) {
   // hit-stop freezes the action for a few frames; slow motion after big hits
@@ -1453,6 +1536,7 @@ function update(rdt) {
   else if (slowT > 0) { slowT -= rdt; dt = rdt * 0.3; }
   now += dt;
   world.update(dt, now);
+  updateShots(dt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
@@ -1490,6 +1574,7 @@ function update(rdt) {
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
       call('playLevelUp');
     }
+    updateDefences(dt);
     if (st.gnome) {
       run.gnomeT -= dt;
       if (run.gnomeT <= 0) {
@@ -1678,7 +1763,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); post.render(); });
   window.__game = { foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
-    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality };
+    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
