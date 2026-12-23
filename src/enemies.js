@@ -241,7 +241,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'skeleton') {
       if (wave >= 3 && Math.random() < 0.1) { e.elite = true; e.knocks = -1; e.speed *= 0.88; m.root.scale.setScalar(1.25); m.setAngry?.(1); }
       else m.root.scale.setScalar(rnd(0.9, 1.1));
-      if (!e.elite && Math.random() < 0.3 && m.joints?.head) { const k = HAT.kinds[Math.random() * HAT.kinds.length | 0]; e.hat = HAT.make[k](); if (k !== 'flower') e.hat.scale.setScalar(1.3); e.hat.traverse(o => { if (o.isMesh) o.castShadow = true; }); m.joints.head.add(e.hat); }
+      if (!e.elite && Math.random() < 0.3 && m.joints?.head) { const k = HAT.kinds[Math.random() * HAT.kinds.length | 0]; e.hat = HAT.make[k](); if (k !== 'flower') e.hat.scale.setScalar(1.3); e.hat.traverse(o => { if (o.isMesh) o.castShadow = SHADOW_FULL; }); m.joints.head.add(e.hat); }
     }
     if (mode === 'rise') {
       e.climb = CLIMB.has(type) && !!m.setRise;
