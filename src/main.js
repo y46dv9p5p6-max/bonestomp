@@ -654,7 +654,7 @@ function startRun() {
   foot.setGear(st.gear);
   enemies.clear();
   ground.reset(); events.reset();
-  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
     crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
@@ -750,7 +750,7 @@ function drawTree() {
     const gearBefore = st.gear;
     save.coins -= cost; save.owned[id] = (save.owned[id] | 0) + 1; persist();
     st = withPerks(stats(save.owned)); foot.setGear(st.gear);
-    world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+    world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
     call('playBuy');
     if (st.gear !== gearBefore) setTimeout(() => call('playLevelUp'), 180);
     drawTree(); hud();
@@ -1499,6 +1499,66 @@ const DEF = {
   red: new THREE.MeshStandardMaterial({ color: 0xd9352a, roughness: 0.5 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8d8478, roughness: 0.85, flatShading: true }),
 };
+// v8f: the defences you bought show up on the castle: toy archers on the front wall, a catapult on the plinth
+const DV = { g: null, archers: [], cat: null, arm: null, armT: 9, lastArcher: 0 };
+const DVM = {
+  skin: new THREE.MeshStandardMaterial({ color: 0xf2d2b0, roughness: 0.6 }),
+  helm: new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.3, metalness: 0.6 }),
+};
+function buildDefenceVisuals() {
+  const home = world.home; if (!home?.root || DV.g) return;
+  DV.g = new THREE.Group(); home.root.add(DV.g);   // castle-local units (the castle group is scaled)
+  const body = new THREE.CylinderGeometry(0.038, 0.05, 0.11, 10), head = new THREE.SphereGeometry(0.036, 12, 10), helm = new THREE.SphereGeometry(0.04, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const bow = new THREE.TorusGeometry(0.06, 0.008, 6, 14, Math.PI);
+  for (const [x, z] of [[-0.3, 0.62], [0.3, 0.62], [-0.64, 0.02], [0.64, 0.02]]) {
+    const a = new THREE.Group(), side = Math.abs(x) > 0.5;
+    const b = new THREE.Mesh(body, DEF.red); b.position.y = 0.055;
+    const h = new THREE.Mesh(head, DVM.skin); h.position.y = 0.145;
+    const hm = new THREE.Mesh(helm, DVM.helm); hm.position.y = 0.152;
+    const bw = new THREE.Mesh(bow, DEF.wood); bw.position.set(0.045, 0.09, 0.03); bw.rotation.set(0, Math.PI / 2, Math.PI / 2);
+    a.add(b, h, hm, bw); a.scale.setScalar(1.55); a.position.set(x, side ? 0.66 : 0.6, z); a.rotation.y = side ? Math.sign(x) * Math.PI / 2 : 0;
+    a.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    a.visible = false; DV.g.add(a); DV.archers.push(a);
+  }
+  // catapult beside the castle, front right on the plinth
+  const c = new THREE.Group(), box = (w, h, d, x, y, z, m = DEF.wood) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; c.add(o); return o; };
+  box(0.34, 0.04, 0.05, 0, 0.05, -0.08); box(0.34, 0.04, 0.05, 0, 0.05, 0.08); box(0.05, 0.04, 0.2, 0.12, 0.05, 0); box(0.05, 0.04, 0.2, -0.12, 0.05, 0);
+  box(0.04, 0.2, 0.04, 0.03, 0.15, -0.08); box(0.04, 0.2, 0.04, 0.03, 0.15, 0.08); box(0.04, 0.04, 0.2, 0.03, 0.24, 0);
+  const wheel = new THREE.CylinderGeometry(0.045, 0.045, 0.025, 14).rotateX(Math.PI / 2);
+  for (const [x, z] of [[0.12, 0.11], [-0.12, 0.11], [0.12, -0.11], [-0.12, -0.11]]) { const w = new THREE.Mesh(wheel, DEF.iron); w.position.set(x, 0.045, z); c.add(w); }
+  const arm = new THREE.Group(); arm.position.set(0.0, 0.11, 0);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.03), DEF.wood); beam.position.x = -0.13; arm.add(beam);
+  const cup = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), DEF.wood); cup.position.set(-0.3, 0.02, 0); arm.add(cup);
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.045, 0), DEF.stone); rock.position.set(-0.3, 0.06, 0); arm.add(rock); arm.userData.rock = rock;
+  arm.rotation.z = -0.35; c.add(arm);
+  c.scale.setScalar(1.35); c.position.set(1.12, 0.02, 0.62); c.rotation.y = -0.75; c.visible = false;
+  DV.g.add(c); DV.cat = c; DV.arm = arm;
+}
+function showDefences() {
+  buildDefenceVisuals(); if (!DV.g) return;
+  const n = [0, 2, 3, 4][Math.min(3, save.owned.archers | 0)];
+  DV.archers.forEach((a, i) => { a.visible = i < n; });
+  DV.cat.visible = !!save.owned.catapult;
+}
+function updateDefenceVisuals(dt) {
+  if (!DV.g) return;
+  DV.g.visible = (world.home?.level | 0) < 3;
+  DV.archers.forEach((a, i) => { if (a.visible) a.children[0].scale.y = 1 + 0.04 * Math.sin(now * 3 + i * 1.7); });
+  if (DV.arm) {   // the catapult arm whips over, then cranks back down
+    DV.armT += dt;
+    const t = DV.armT;
+    DV.arm.rotation.z = t < 0.18 ? -0.35 + (t / 0.18) * 2.0 : t < 1.6 ? 1.65 - Math.min(1, (t - 0.18) / 1.4) * 2.0 : -0.35;
+    DV.arm.userData.rock.visible = t > 1.4;
+  }
+}
+// where a shot leaves the castle: the archer nearest the target, or the catapult cup
+function defenceMuzzle(kind, tx, tz) {
+  if (!DV.g?.visible) return null;
+  if (kind === 'rock' && DV.cat?.visible) { DV.armT = 0; const v = new THREE.Vector3(-0.3, 0.06, 0); DV.arm.localToWorld(v); return v; }
+  let best = null, bd = 1e9;
+  for (const a of DV.archers) { if (!a.visible) continue; const v = a.localToWorld(new THREE.Vector3(0, 0.12, 0.05)); const d = Math.hypot(v.x - tx, v.z - tz); if (d < bd) { bd = d; best = v; } }
+  return best;
+}
 function makeShot(kind) {
   if (kind === 'rock') { const m = new THREE.Mesh(DEF.rock, DEF.stone); m.castShadow = true; return m; }
   const g = new THREE.Group();
@@ -1619,7 +1679,7 @@ function updateDefences(dt) {
         run.arrowT = [0, 5.5, 4, 2.8][Math.min(3, st.archers)];
         const lead = 0.5 * (tgt.speed || 0.6), H = HOARD(), dh = Math.hypot(tgt.x - H.x, tgt.z - H.z) || 1;
         const to = new THREE.Vector3(tgt.x - (tgt.x - H.x) / dh * lead, 0.7, tgt.z - (tgt.z - H.z) / dh * lead);
-        const from = castleMuzzle(to.x, to.z);
+        const from = defenceMuzzle('arrow', to.x, to.z) || castleMuzzle(to.x, to.z);
         callAt(to.x, 'playArrowShoot');
         launch('arrow', from, to, 0.5, 0.9, () => {
           if (enemies.list.includes(tgt) && Math.hypot(tgt.x - to.x, tgt.z - to.z) < 0.8 && enemies.poke(tgt, st)) {
@@ -1638,7 +1698,7 @@ function updateDefences(dt) {
       for (const e of enemies.threats()) { if (e.hd > 9) continue; const n = enemies.threats().filter(o => Math.hypot(o.x - e.x, o.z - e.z) < 1.4).length; if (n > bn) { bn = n; best = e; } }
       if (best) {
         run.rockT = 10;
-        const to = new THREE.Vector3(best.x, 0.15, best.z), from = castleMuzzle(to.x, to.z, 0.3);
+        const to = new THREE.Vector3(best.x, 0.15, best.z), from = defenceMuzzle('rock', to.x, to.z) || castleMuzzle(to.x, to.z, 0.3);
         call('playMeteorWhistle');
         launch('rock', from, to, 1.05, 3.2, () => {
           const r = enemies.stomp(to.x, to.z, 1.35, st, { blast: true });
@@ -1659,7 +1719,7 @@ function update(rdt) {
   else if (slowT > 0) { slowT -= rdt; dt = rdt * 0.3; }
   now += dt;
   world.update(dt, now);
-  updateShots(dt);
+  updateShots(dt); updateDefenceVisuals(dt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
@@ -1873,7 +1933,7 @@ async function start(data) {
     lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },
   } });
   sky = createSky(scene);
-  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome });
+  world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   post = createPost(renderer, scene, camera);
   setGfx(gfxPref()); setMap(mapPref());
   run.clinkHints = 0; run.phaseHints = 0; run.fuseHints = 0;
