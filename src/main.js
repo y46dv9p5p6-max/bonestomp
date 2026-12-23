@@ -65,7 +65,9 @@ function resize() {
   const P = WORLD.PLAY || { x0: -W / 2, x1: W / 2, z0: -D / 2, z1: D / 2 };
   const fitW = (P.x1 - P.x0) * (camera.aspect < 0.8 ? 0.93 : 0.98), fitD = (P.z1 - P.z0) * 0.56;
   const d = Math.max((fitW / 2) / (Math.tan(half) * camera.aspect), fitD / Math.tan(half));
-  camBase.copy(camTarget).add(new THREE.Vector3(0, 0.72, 0.69).normalize().multiplyScalar(d));
+  // v8f: on tall phone screens look down more steeply, so the field fills more of the height
+  const tall = clamp((0.8 - camera.aspect) / 0.35, 0, 1);
+  camBase.copy(camTarget).add(new THREE.Vector3(0, 0.72 + 0.3 * tall, 0.69 - 0.27 * tall).normalize().multiplyScalar(d));
   camera.position.copy(camBase);
   camera.lookAt(camTarget);
   camera.updateProjectionMatrix();
@@ -1685,7 +1687,7 @@ function updateGoal(dt) {
     goal.marker.position.set(e.x, Math.max(0, e.y) + 2.2 + 0.12 * Math.sin(now * 6), e.z); goal.marker.rotation.y += dt * 3;
   } else if (run.combo >= goal.target && now - run.lastKill < st.comboWindow) { winGoal(foot.root.position.clone().setY(1.4)); return; }
   if (goal.t <= 0) { floater(goal.kind === 'bounty' ? 'The bounty got away…' : 'Challenge missed…', foot.root.position.clone().setY(1.8), 'bad'); endGoal(); return; }
-  el.hidden = false;
+  if (el.hidden) { el.hidden = false; const hb = document.querySelector('.hud')?.getBoundingClientRect(); el.style.top = `${Math.round((hb?.bottom || 66) + 8)}px`; }   // just under the HUD, however it wraps
   el.innerHTML = (goal.kind === 'bounty' ? `🎯 Stomp the <b>marked skeleton</b>` : `🔥 Reach a <b>×${goal.target}</b> combo (now ×${run.combo})`) +
     ` · ${Math.ceil(goal.t)}s<span class="bar"><i style="width:${(goal.t / goal.T * 100).toFixed(1)}%"></i></span>`;
 }
@@ -1967,7 +1969,9 @@ async function start(data) {
   label.textContent = save.runs ? `Best wave so far: ${save.bestWave}` : '';
   $('start').disabled = false;
   // v8f: the foot is the only way in; this line just says so (it is not a button)
-  $('loadTxt').textContent = save.camp ? `👉 Click the giant foot to carry on at wave ${save.camp.wave}!` : '👉 Click the giant foot to start!';
+  const verb = TOUCH ? 'Tap' : 'Click';
+  $('loadTxt').textContent = save.camp ? `👉 ${verb} the giant foot to carry on at wave ${save.camp.wave}!` : `👉 ${verb} the giant foot to start!`;
+  if (TOUCH) $('tapfoot').lastChild.textContent = 'Tap me!';
   state = 'title';
   const clock = new THREE.Clock();
   let frameN = 0;
