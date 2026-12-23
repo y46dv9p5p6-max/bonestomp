@@ -433,7 +433,7 @@ function hud() {
     if (run.luckyT > 0) pw.push(['EVENT_ICONS', 'lucky', 'Lucky', run.luckyT]);
     if (run.blood) pw.push(['EVENT_ICONS', 'bloodmoon', 'Coins ×3', 0]);
     if (run.mega > 0) pw.push(['POWER_ICONS', 'mega', `Mega ×${run.mega}`, 0]);
-    if (run.mod) pw.push(['MOD_ICONS', run.mod, MODS[run.mod].name, 0]);
+    if (run.mod) pw.push(IC.MOD_ICONS?.[run.mod] ? ['MOD_ICONS', run.mod, MODS[run.mod].name, 0] : ['ENEMY_ICONS', MOD_ENEMY[run.mod] || 'skeleton', MODS[run.mod].name, 0]);
   }
   const key = pw.map(a => a[2] + (a[3] ? Math.ceil(a[3]) : '')).join('|');
   if (key !== lastPw) {
@@ -634,6 +634,8 @@ function waveList(n, mod) {
 }
 const qType = q => (typeof q === 'string' ? q : q.type);
 const graveCount = n => Math.min(world.graves.length, 3 + n);
+// v8f: modifiers without their own icon show the enemy they're about
+const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
 function startWave(n) {
   const boss = n % 8 === 0;
   const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
@@ -647,7 +649,7 @@ function startWave(n) {
   if (n % 24 === 0) { banner(`Boss wave ${n}`, 'The Magma Titan is coming! Stomp it only while it has cooled down.', 'boss', icon('ENEMY_ICONS', 'titan')); call('playBossWarning'); }
   else if (n % 16 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
-  else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', { hounds: 'hound', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' }[run.mod] || 'mage')); call('playWaveModifier'); call('playWave'); }
+  else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', MOD_ENEMY[run.mod] || 'skeleton')); call('playWaveModifier'); call('playWave'); }
   else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
   else if (n === 1) { banner('Wave 1', 'Protect your castle! Three hits and it falls.'); call('playWave'); }
   else { banner(`Wave ${n}`); call('playWave'); }
@@ -1697,6 +1699,8 @@ function startBounty(e, T, reward) {
   endGoal();
   const marker = new THREE.Group(); marker.add(new THREE.Mesh(MARK.cone, MARK.mat));
   const rg = new THREE.Mesh(GEYSER.ring, GEYSER.edge); rg.scale.setScalar(0.6); rg.position.y = -2.15; marker.add(rg);
+  MARK.beam ||= new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 3.2, 12, 1, true).translate(0, 1.6 - 2.1, 0), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+  marker.add(MARK.beam); marker.scale.setScalar(1.35);
   scene.add(marker);
   if (st.hunter) { T += 5; reward *= 2; }
   goal = { kind: 'bounty', e, t: T, T, reward, marker };
@@ -1718,6 +1722,7 @@ function updateGoal(dt) {
     const e = goal.e;
     if (!enemies.list.includes(e)) { const p = new THREE.Vector3(e.x, 1, e.z); if (goal.killed) winGoal(p); else { endGoal(); } return; }
     goal.marker.position.set(e.x, Math.max(0, e.y) + 2.2 + 0.12 * Math.sin(now * 6), e.z); goal.marker.rotation.y += dt * 3;
+    goal.marker.children[1].scale.setScalar(0.6 * (1 + 0.12 * Math.sin(now * 8)));
   } else if (run.combo >= goal.target && now - run.lastKill < st.comboWindow) { winGoal(foot.root.position.clone().setY(1.4)); return; }
   if (goal.t <= 0) { floater(goal.kind === 'bounty' ? 'The bounty got away…' : 'Challenge missed…', foot.root.position.clone().setY(1.8), 'bad'); endGoal(); return; }
   if (el.hidden) { el.hidden = false; const hb = document.querySelector('.hud')?.getBoundingClientRect(); el.style.top = `${Math.round((hb?.bottom || 66) + 8)}px`; }   // just under the HUD, however it wraps
