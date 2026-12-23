@@ -556,11 +556,11 @@ function setGfx(v) {
 }
 // v8: map theme (experimental lava map is the default; the meadow stays one click away)
 function mapPref() { try { const v = localStorage.getItem('bonestomp-map'); if (v) return v; } catch { /* no storage */ } return 'lava'; }
-function setMap(v) {
+function setMap(v, keep = true) {
   world.setTheme?.(v);
   MAT.dust.color.setHex(v === 'lava' ? 0x6e625a : 0xc9e88f); MAT.soil.color.setHex(v === 'lava' ? 0x4a3b33 : 0x8a5a36);   // v8b: ash, not grass bits, on the lava map
   $('mapBtn').textContent = v === 'lava' ? 'Map: lava' : 'Map: meadow';
-  try { localStorage.setItem('bonestomp-map', v); } catch { /* no storage */ }
+  if (keep) try { localStorage.setItem('bonestomp-map', v); } catch { /* no storage */ }
 }
 function hurtFlash() { if (reduced) return; const h = $('hurt'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); }
 
@@ -778,6 +778,7 @@ function startWave(n) {
   run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
   run.finisher = false;
   run.wave = n; run.queue = waveList(n, run.mod); run.spawnT = 1.4; run.fenceLeft = st.fence; run.iceUsed = false;
+  if (n > 1 && n % 10 === 1 && state === 'run') flipMap();   // v8h: every 10 waves the island flips over
   world.setGraves(graveCount(n));
   const types = run.queue.map(qType);
   const fresh = Object.keys(INTRO).find(t => types.includes(t) && !run.seen.has(t));
@@ -797,6 +798,8 @@ function startWave(n) {
   for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
 }
 function startRun() {
+  if (world?.theme?.() && world.theme() !== mapPref()) setMap(mapPref(), false);   // v8h: a new run starts on your own map (the island may have flipped)
+  flip.t = -1; if (world?.root) { world.root.rotation.x = 0; world.root.position.y = 0; }
   for (const g of world.allGraves?.(99) || []) world.sealGrave(g, false);   // v8h: old seals crumble
   sfx.initAudio();
   call('startMusic');
@@ -1355,6 +1358,55 @@ function boneSpear() {
   for (const y of [-0.65, 0.65]) for (const x of [-0.08, 0.08]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat); b.position.set(x, y, 0); g.add(b); }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
 }
+// ---------- v8h: the island flips over every 10 waves (meadow <-> lava) and brings a new map twist ----------
+const TWISTS = {
+  meteors: { name: 'Meteor shower', desc: 'Fireballs fall from the sky: keep your foot out of the red circles (they squash skeletons too).' },
+  wind: { name: 'Gale', desc: 'A strong wind pushes the skeletons sideways, and it keeps changing direction.' },
+  tremors: { name: 'Tremors', desc: 'Now and then the ground shakes and throws every skeleton back.' },
+};
+const flip = { t: -1 };
+function flipMap() {
+  flip.t = 0; flip.swapped = false; flip.to = world.theme?.() === 'lava' ? 'meadow' : 'lava';
+  const keys = Object.keys(TWISTS).filter(k => k !== run.twist); run.twist = pick(keys); run.twT = 6; run.windDir = 1;
+  run.spawnT = Math.max(run.spawnT, 3); call('playWhoosh', 1); call('duckMusic', 0.5, 2);
+  setTimeout(() => { if (state === 'run') banner('The island flipped!', `${TWISTS[run.twist].name}: ${TWISTS[run.twist].desc}`, 'gold'); }, 1900);
+}
+function updateFlip(dt) {
+  if (flip.t < 0) return;
+  flip.t += dt; const T = 1.8, k = Math.min(1, flip.t / T), e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+  world.root.rotation.x = e * Math.PI * 2; world.root.position.y = Math.sin(k * Math.PI) * 1.4;
+  addTrauma(0.02);
+  if (!flip.swapped && k >= 0.5) { flip.swapped = true; setMap(flip.to, false); }
+  if (k >= 1) { flip.t = -1; world.root.rotation.x = 0; world.root.position.y = 0; addTrauma(0.55); fx.ring(0, 0, 4, 0xffffff); fx.dirt(0, 0, 30); call('playBruteFall'); }
+}
+function updateTwist(dt) {
+  if (!run.twist || state !== 'run' || run.cardsOpen) return;
+  run.twT -= dt;
+  if (run.twist === 'wind') {
+    for (const e of enemies.list) if (e.mode === 'walk' && !e.T.boss && !e.T.still) e.x = clamp(e.x + run.windDir * 0.45 * dt, -W / 2 + 0.5, W / 2 - 0.5);
+    if (run.twT <= 0) { run.twT = rnd(9, 13); run.windDir = -run.windDir; fx.wind(run.windDir); call('playWind'); }
+  } else if (run.twist === 'meteors') {
+    if (run.twT <= 0 && run.queue.length + enemies.list.length > 0) {
+      run.twT = rnd(7, 10);
+      const fp = foot.root.position, spots = [[rnd(-6, 6), rnd(-4, 3.5)], [rnd(-6, 6), rnd(-4, 3.5)]];
+      if (Math.random() < 0.5) spots.push([fp.x + rnd(-0.5, 0.5), fp.z + rnd(-0.5, 0.5)]);
+      const H = HOARD();
+      for (const [x, z] of spots) {
+        if (Math.hypot(x - H.x, z - H.z) < H.r + 0.8) continue;   // never on the castle
+        const k = addMark(x, z, 0.9, 1.4, 0xff7a1a, 'rain');
+        const o = new THREE.Mesh(GEO.puff, MAT.fire); o.scale.setScalar(2.4); o.position.set(x + 3, 14, z - 2);
+        scene.add(o); tyr.spears.push({ o, x, z, vy: -12, mark: k, kind: 'meteor', vx: -3 / 1.1, vz: 2 / 1.1 });
+      }
+    }
+  } else if (run.twist === 'tremors') {
+    if (run.twT <= 0.9 && !run.twWarn) { run.twWarn = true; call('playGroundBreak'); }
+    if (run.twWarn) addTrauma(0.03);
+    if (run.twT <= 0) {
+      run.twT = rnd(13, 17); run.twWarn = false;
+      if (enemies.list.length) { enemies.area(0, 0, 30, 'push', st); pow(['QUAKE!'], new THREE.Vector3(0, 2.5, 0), 'big'); addTrauma(0.5); for (let i = 0; i < 4; i++) world.crack?.(rnd(-5, 5), rnd(-3.5, 3), 1); }
+    }
+  }
+}
 function onShrinkAim(e, a) { addMark(a.x, a.z, 0.95, 0.9, 0xb04bff, 'shrink'); }
 function onShrinkZap(e, a) {
   for (const k of [...tyr.marks]) if (k.kind === 'shrink' && Math.hypot(k.x - a.x, k.z - a.z) < 0.1) dropMark(k);
@@ -1410,6 +1462,13 @@ function updateTyrant(dt) {
   }
   for (const s of [...tyr.spears]) {
     s.vy -= 20 * dt; s.o.position.y += s.vy * dt; s.o.rotation.x += dt * 2;
+    if (s.vx) { s.o.position.x += s.vx * dt; s.o.position.z += s.vz * dt; if (Math.random() < dt * 30) fx.puff?.(s.o.position.clone(), 1); }
+    if (s.o.position.y <= 0.5 && s.kind === 'meteor') {   // a meteor: a small explosion that squashes skeletons and stuns the foot
+      scene.remove(s.o); tyr.spears.splice(tyr.spears.indexOf(s), 1); if (tyr.marks.includes(s.mark)) dropMark(s.mark);
+      fx.explosion(s.x, s.z, 0.9); call('playExplosion'); addTrauma(0.25); enemies.area(s.x, s.z, 0.9, 'hit', st);
+      const fp = foot.root.position; if (Math.hypot(fp.x - s.x, fp.z - s.z) < 0.95) stunFoot(1.1);
+      continue;
+    }
     if (s.o.position.y <= 0.5) {
       scene.remove(s.o); tyr.spears.splice(tyr.spears.indexOf(s), 1); if (tyr.marks.includes(s.mark)) dropMark(s.mark);
       fx.bones(new THREE.Vector3(s.x, 0.4, s.z), 6, true); fx.dirt(s.x, s.z, 8); fx.ring(s.x, s.z, 0.8, 0xfff0d8, false); addTrauma(0.12);
@@ -2338,6 +2397,7 @@ function update(rdt) {
   updateXray();
   footSlow = updateHooks(dt);
   updateTyrant(dt);
+  updateFlip(rdt); updateTwist(dt);
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
