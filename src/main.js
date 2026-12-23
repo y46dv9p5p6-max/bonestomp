@@ -575,6 +575,9 @@ const INTRO = {
   balloon: ['Balloon Bones!', 'They float in on three balloons. Every stomp pops one!'],
   viking: ['Shieldbeards!', 'Their big shield blocks two stomps. Break it, then squash them.'],
   priest: ['Bone Priests!', 'They stay back and raise bonelings from the ground. Get them first!'],
+  spook: ['Ghost Bones!', 'They fade in and out. While they are see-through your foot goes right through: stomp when they turn solid.'],
+  stilts: ['Stilt Bones!', 'Tall and fast on stilts. The first stomp knocks the stilts away and it crashes down.'],
+  trick: ['Trickster Bones!', 'Stomp it and POOF, there are three! Only one is real, the fakes just vanish.'],
   barrel: ['Barrel Rollers!', 'They roll in fast. The first stomp smashes the barrel.'],
   pogo: ['Pogo Bones!', 'Boing! You can only stomp them when they touch the ground.'],
   ninja: ['Shadow Bones!', 'They dodge your stomps! Hit them again right after they dodge.'],
@@ -596,9 +599,11 @@ const INTRO = {
 // v6: slower progression, a new skeleton every couple of waves
 // v7: twenty skeleton kinds; a new one shows up almost every wave
 // v8f: three new kinds slotted in (halfbones 4, magma 9, warden 13); the rest moved back a little
-const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, halfbones: 4, knight: 5, archer: 6, balloon: 7, hound: 8, magma: 9, pogo: 10, bomber: 11, viking: 12,
-  twin: 13, ninja: 14, big: 15, totem: 16, digger: 17, drummer: 18, cannon: 19, priest: 20, frost: 21, mage: 22, rider: 23 };
-const WEIGHT = { halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
+// v8g: wave 1 only plain skeletons; waves 2-5 add one new kind each; from wave 6 two new kinds a wave (all 26 by wave 16)
+const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, halfbones: 4, knight: 5,
+  archer: 6, stilts: 6, balloon: 7, hound: 7, magma: 8, spook: 8, pogo: 9, bomber: 9, viking: 10, trick: 10, twin: 11, ninja: 11,
+  big: 12, totem: 12, digger: 13, drummer: 13, cannon: 14, priest: 14, frost: 15, mage: 15, rider: 16 };
+const WEIGHT = { spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
   ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
 const MODS = {
@@ -625,9 +630,28 @@ const MODS = {
   bounties: { name: 'WANTED!', desc: 'A bounty on a skeleton every few seconds', min: 4 },
 };
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// v8g: from wave 6 the mix changes every wave: plain skeletons and bonelings always, this wave's new kinds always, plus a
+// rotating set of older kinds. Each wave swaps some of them out (1 a wave up to wave 10, 2 up to 15, then 3).
+function waveRoster(n) {
+  const all = Object.keys(UNLOCK).filter(t => UNLOCK[t] <= n);
+  if (n <= 5) return all;
+  const core = ['skeleton', 'boneling'], fresh = all.filter(t => UNLOCK[t] === n), old = all.filter(t => !core.includes(t) && !fresh.includes(t));
+  const cap = Math.min(old.length, 3 + Math.floor((n - 5) / 3));
+  let keep = (run.roster || []).filter(t => old.includes(t));
+  const swap = n <= 10 ? 1 : n <= 15 ? 2 : 3;
+  shuffle(keep); keep = keep.slice(0, Math.max(0, Math.min(keep.length - swap, cap)));
+  const lastFresh = (run.roster || []).filter(t => UNLOCK[t] === n - 1);   // last wave's new kinds stay one more wave
+  for (const t of lastFresh) if (!keep.includes(t) && keep.length < cap) keep.push(t);
+  const pool = shuffle(old.filter(t => !keep.includes(t) && !(run.roster || []).includes(t)));
+  const pool2 = shuffle(old.filter(t => !keep.includes(t) && !pool.includes(t)));
+  for (const t of [...pool, ...pool2]) { if (keep.length >= cap) break; keep.push(t); }
+  run.roster = [...keep, ...fresh];
+  return [...core, ...fresh, ...keep];
+}
 function waveList(n, mod) {
   const w = {};
-  for (const [t, u] of Object.entries(UNLOCK)) if (u <= n || mod === 'chaos') w[t] = mod === 'chaos' ? 1 : WEIGHT[t];
+  for (const t of waveRoster(n)) w[t] = WEIGHT[t];
+  if (mod === 'chaos') for (const [t, u] of Object.entries(UNLOCK)) if (u <= n) w[t] = 1;
   if (mod === 'swarm') w.boneling = (w.boneling || 0) + 8;
   if (mod === 'giants') w.big = (w.big || 0) + 4;
   if (mod === 'armored') w.knight = (w.knight || 0) + 7;
@@ -671,7 +695,8 @@ const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bom
 function startWave(n) {
   for (const w of [5, 10, 20, 30]) if (n >= w) trophy('w' + w);
   const boss = n % 8 === 0;
-  const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
+  const ME = { ...MOD_ENEMY, giants: 'big', armored: 'knight', swarm: 'boneling' };   // v8g: a mod only once its enemy has been met
+  const pool = Object.keys(MODS).filter(k => Math.max(MODS[k].min, ME[k] && UNLOCK[ME[k]] ? UNLOCK[ME[k]] + 1 : 0) <= n);
   run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
   run.finisher = false;
   run.wave = n; run.queue = waveList(n, run.mod); run.spawnT = 1.4; run.fenceLeft = st.fence; run.iceUsed = false;
@@ -699,7 +724,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, trickHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
@@ -1047,6 +1072,9 @@ function onHit(e, pos, kind) {
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
   else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'stilts') { pow(['TIMBER!', 'WHOOPS!'], pos, 'big'); addTrauma(0.15); hitstop(0.05); }
+  else if (kind === 'trick') { pow(['POOF!', 'TRICKED!'], pos, 'big'); if (run.trickHints++ < 2) floater('Only one is real!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); }
+  else if (kind === 'decoy') { pow(['FAKE!', 'NOPE!', 'POOF!'], pos, 'small'); }
   else if (kind === 'snap') { if (goal?.e === e) goal.killed = true; pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Split in two! Squash both halves', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
   else if (kind === 'popout') { pow(['POP!', 'OUTTA THERE!', 'GOTCHA!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Popped it out of its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }

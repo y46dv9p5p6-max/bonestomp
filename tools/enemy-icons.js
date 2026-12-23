@@ -7,13 +7,13 @@ const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'assets', 'icons3d');
 const only = process.argv.slice(2);
 const TYPES = ['skeleton', 'boneling', 'knight', 'archer', 'hound', 'bomber', 'big', 'digger', 'mage', 'rider', 'golden', 'brute', 'king',
-  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost', 'halfbones', 'magma', 'twin', 'titan'].filter(t => !only.length || only.includes(t));
+  'balloon', 'viking', 'priest', 'barrel', 'pogo', 'ninja', 'drummer', 'totem', 'cannon', 'frost', 'halfbones', 'magma', 'twin', 'titan', 'spook', 'stilts', 'trick'].filter(t => !only.length || only.includes(t));
 
 const page = `<!doctype html><html><body style="margin:0;background:transparent">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { TYPES, loadModels } from '/src/enemies.js';
+import { TYPES, loadModels, dress } from '/src/enemies.js';
 const S = 256;
 const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 r.setSize(S, S); r.setPixelRatio(1); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.outputColorSpace = THREE.SRGBColorSpace;
@@ -32,6 +32,7 @@ window.shoot = async (type) => {
   const skin = mat => m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = mat; });
   if (type === 'magma' || type === 'titan') skin(new THREE.MeshPhysicalMaterial({ color: 0xffa020, roughness: 0.35, clearcoat: 0.6, emissive: 0xff6a00, emissiveIntensity: 0.9 }));
   if (type === 'twin') skin(new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.45, clearcoat: 0.5, emissive: 0x6a2aa8, emissiveIntensity: 0.28 }));
+  dress(type, m);   // v8g: ghost skin, stilts, jester hat
   sc.add(m.root);
   try { m.setWalk?.(1.1, 1); m.setAngry?.(0.35); m.update?.(0.016, 1.3); m.setWalk?.(1.1, 1); } catch (e) { /* not every model has every pose */ }
   if (type === 'halfbones') { m.setHalf?.('torso'); m.setWalk?.(0.6, 1); }

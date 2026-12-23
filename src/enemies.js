@@ -12,6 +12,7 @@ const PL = () => WORLD.PLAY || { x0: -6.6, x1: 6.6, z0: -5, z1: 3.6 };
 const cx = (x, m = 0) => clamp(x, PL().x0 - m, PL().x1 + m), cz = (z, m = 0) => clamp(z, PL().z0 - m, PL().z1 + m);
 
 const rnd = (a, b) => a + Math.random() * (b - a);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const clamp = THREE.MathUtils.clamp;
 const smooth = t => t * t * (3 - 2 * t);
 
@@ -88,6 +89,11 @@ export const TYPES = {
   totem: { hp: 1, speed: [0.5, 0.6], coins: 9, size: 0.42, rise: 1.3, h: 2.4, cross: 1, model: 'crew', opts: { variant: 'totem' }, bones: true, heavy: true },
   cannon: { hp: 1, speed: [0.4, 0.48], coins: 8, size: 0.5, rise: 1.1, h: 1.4, cross: 1, model: 'crew', opts: { variant: 'cannon' }, bones: true },
   frost: { hp: 1, speed: [0.6, 0.7], coins: 7, size: 0.4, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'frost' }, bones: true },
+  // v8g: three new skeletons
+  spook: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.34, rise: 1.1, h: 1.4, cross: 1, model: 'skeleton', bones: true },
+  stilts: { hp: 1, speed: [0.9, 1.05], coins: 6, size: 0.4, rise: 1.0, h: 2.1, cross: 1, model: 'skeleton', bones: true },
+  trick: { hp: 1, speed: [0.58, 0.68], coins: 9, size: 0.36, rise: 1.0, h: 1.5, cross: 1, model: 'skeleton', bones: true },
+  decoy: { hp: 1, speed: [0.58, 0.68], coins: 0, size: 0.36, rise: 0.3, h: 1.5, cross: 0, model: 'skeleton', bones: true },
   mimic: { hp: 3, speed: [0.5, 0.6], coins: 20, size: 0.46, rise: 0.9, h: 0.8, cross: 1.5 },
   brute: { hp: 6, speed: [0.3, 0.34], coins: 40, size: 0.75, rise: 1.8, h: 1.9, cross: 3, boss: true, pieces: ['', 'helmet', 'shield', 'bone'] },
   // v8f boss: the Magma Titan, a giant Magma Bones. Only hurts when cooled; when it heats up, lava geysers burst around your foot
@@ -96,7 +102,7 @@ export const TYPES = {
 };
 // v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
 // whacks them back down into the grave, and three whacks there smash them for good
-const CLIMB = new Set(['skeleton', 'knight', 'big', 'mage', 'archer', 'bomber', 'digger', 'viking', 'priest', 'ninja', 'drummer', 'frost', 'pogo', 'golden', 'halfbones', 'magma', 'twin']);
+const CLIMB = new Set(['skeleton', 'knight', 'big', 'mage', 'archer', 'bomber', 'digger', 'viking', 'priest', 'ninja', 'drummer', 'frost', 'pogo', 'golden', 'halfbones', 'magma', 'twin', 'spook', 'trick']);
 const CLIMB_T = 2.0;
 const ss01 = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
 function climbY(p, H0) {          // how deep the figure is at climb progress p (matches climbPose)
@@ -152,6 +158,48 @@ const HAT = (() => {
   };
   return { kinds: Object.keys(make), make };
 })();
+// v8g: Ghost Bones fade between solid and see-through; Stilt Bones totter on wooden stilts; the Trickster wears a jester hat
+const SPOOK = {
+  solid: new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, roughness: 0.4, clearcoat: 0.6, emissive: 0x3a8cff, emissiveIntensity: 0.3 }),
+  ghost: new THREE.MeshPhysicalMaterial({ color: 0xbfe4ff, roughness: 0.3, emissive: 0x5aaaff, emissiveIntensity: 0.7, transparent: true, opacity: 0.22, depthWrite: false }),
+};
+const SPOOK_CYCLE = 3.6, SPOOK_SOLID = 1.9;
+const STILT_H = 0.62;
+const STILT = (() => {
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc98a4b, roughness: 0.6 }), strap = new THREE.MeshStandardMaterial({ color: 0xe8433a, roughness: 0.5 });
+  const pole = new THREE.CylinderGeometry(0.03, 0.026, STILT_H + 0.1, 8).translate(0, -(STILT_H + 0.1) / 2 - 0.21, 0);
+  const foot = new THREE.CylinderGeometry(0.06, 0.07, 0.035, 10).translate(0, -STILT_H - 0.3, 0);
+  const band = new THREE.CylinderGeometry(0.05, 0.05, 0.045, 10).translate(0, -0.24, 0);
+  return { wood, strap, pole, foot, band };
+})();
+function jesterHat() {
+  const g = new THREE.Group(), M = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 });
+  const purple = M(0x8a3cff), green = M(0x2fc46a), gold = M(0xffd23f);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.07, 16), gold); band.position.y = 0.03; g.add(band);
+  for (const s of [-1, 1]) {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 12), s < 0 ? purple : green);
+    horn.position.set(s * 0.12, 0.17, 0); horn.rotation.z = -s * 0.95; g.add(horn);
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), gold); bell.position.set(s * 0.26, 0.25, 0); g.add(bell);
+  }
+  g.position.set(0, 0.4, 0); g.scale.setScalar(1.25); return g;
+}
+const skinAll = (m, mat) => m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name) && !o.userData.keep) o.material = mat; });
+// apply a type's look to a freshly built model (also used by tools/enemy-icons.js)
+export function dress(type, m) {
+  const X = {};
+  if (type === 'spook') skinAll(m, SPOOK.solid);
+  if (type === 'stilts' && m.joints?.L?.knee) {
+    X.stilts = [];
+    for (const leg of [m.joints.L, m.joints.R]) {
+      const g = new THREE.Group();
+      for (const [geo, mat] of [[STILT.pole, STILT.wood], [STILT.foot, STILT.wood], [STILT.band, STILT.strap]]) { const o = new THREE.Mesh(geo, mat); o.castShadow = true; o.userData.keep = 1; g.add(o); }
+      leg.knee.add(g); X.stilts.push(g);
+    }
+    m.joints.fig.position.y = STILT_H;
+  }
+  if ((type === 'trick' || type === 'decoy') && m.joints?.head) { X.hat = jesterHat(); X.hat.traverse(o => { if (o.isMesh) o.userData.keep = 1; }); m.joints.head.add(X.hat); }
+  return X;
+}
 const TETHER_GEO = new THREE.CylinderGeometry(0.05, 0.05, 1, 8, 1, true).translate(0, 0.5, 0);
 const TETHER_MAT = new THREE.MeshBasicMaterial({ color: 0xc07bff, transparent: true, opacity: 0.75, depthWrite: false });
 const TWIN_MAT = new THREE.MeshPhysicalMaterial({ color: 0xe9dcff, roughness: 0.45, clearcoat: 0.5, emissive: 0x6a2aa8, emissiveIntensity: 0.28 });
@@ -232,6 +280,10 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
     if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
     if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
+    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy') e.dress = dress(type, m);
+    if (type === 'spook') { e.ft = rnd(0, SPOOK_SOLID * 0.6); e.fade = 0; }
+    if (type === 'stilts') e.stilt = !!e.dress.stilts;
+    if (type === 'decoy') e.life = 9;
     if (type === 'hlegs') m.setHalf?.('legs');
     if (type === 'htorso') m.setHalf?.('torso');
     e.dodgeCD = 0; e.drumBuff = 0;
@@ -371,6 +423,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if ((e.type === 'hopper' && e.airborne) || (e.type === 'bat' && e.y > 0.75) || (e.type === 'pogo' && e.y > 0.45)) { res.air++; continue; }
         // ghost phased out: the foot goes right through
         if (e.type === 'ghost' && e.fade > 0.5 && !st.goggles) { res.phased++; hooks.onHit(e, at(e, 0.6), 'phased'); continue; }
+        if (e.type === 'spook' && e.fade > 0.5) { res.phased++; hooks.onHit(e, at(e, 0.8), 'phased'); continue; }
         // Magma Bones glowing hot: the foot gets burned and the skeleton shrugs it off (water boots ignore the heat)
         if ((e.type === 'magma' || e.type === 'titan') && e.heat % e.cyc < e.hotT && !st.mitts) { if (opts.blast) continue; res.burned = (res.burned || 0) + 1; hooks.onHit(e, at(e, 0.6), 'burn'); hooks.onBurn?.(at(e, 0.5)); continue; }
         // a digger tunnelling under the lawn: the foot just hits dirt
@@ -493,7 +546,35 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         remove(e);
         return;
       }
+      case 'stilts':
+        if (e.stilt && !opts.blast) {          // the stilts get knocked out from under it: it crashes down flat
+          e.stilt = false;
+          for (const g of e.dress.stilts) g.visible = false;
+          e.m.joints.fig.position.y = 0; e.speed = rnd(0.5, 0.6);
+          e.mode = 'down'; e.mt = 0; e.vy = 0; e.y = 0;
+          fx.bones(at(e, 0.3), 3, false); fx.puff(at(e, 0.3), 6); fx.dirt?.(e.x, e.z, 6); say(e.x, 'playBarrelBreak');
+          hooks.onHit(e, at(e, 1.6), 'stilts');
+          return;
+        }
+        kill(e, 'smash'); return;
+      case 'trick':
+        if (!e.split && !opts.blast) {         // poof! three of them now, and only one is real
+          e.split = true;
+          const H = HOARD(), d = Math.hypot(e.x - H.x, e.z - H.z) || 1, ox = -(e.z - H.z) / d, oz = (e.x - H.x) / d;
+          const spots = shuffle([0, -1.1, 1.1].map(k => [cx(e.x + ox * k), cz(e.z + oz * k)]));
+          e.x = spots[0][0]; e.z = spots[0][1];
+          for (let i = 1; i < 3; i++) { const c = make('decoy', spots[i][0], spots[i][1], 1, 'walk'); c.speed = e.speed; c.m.root.rotation.y = e.m.root.rotation.y; fx.puff(at(c, 0.7), 8); }
+          fx.puff(at(e, 0.7), 8); e.flash = 0; say(e.x, 'playTeleport');
+          hooks.onHit(e, at(e, 1.6), 'trick');
+          return;
+        }
+        kill(e, 'smash'); return;
+      case 'decoy':
+        fx.puff(at(e, 0.7), 12); say(e.x, 'playPoof');
+        hooks.onHit(e, at(e, 1.2), 'decoy');
+        remove(e); return;
       case 'hlegs': case 'htorso': kill(e, 'smash'); return;
+      case 'spook': kill(e, 'ghost'); return;
       case 'magma': kill(e, 'magma'); return;
       case 'twin': kill(e, 'smash'); return;
       case 'boneling': kill(e, 'tiny'); return;
@@ -592,6 +673,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     e.x += (e.x - H.x) / hd * d; e.z += (e.z - H.z) / hd * d;
   }
   function startAttack(e) {
+    if (e.type === 'decoy') { fx.puff(at(e, 0.7), 12); say(e.x, 'playPoof'); remove(e); return; }
     e.mode = 'attack'; e.mt = 0;
     const H = HOARD(); e.m.root.rotation.y = Math.atan2(H.x - e.x, H.z - e.z);
     say(e.x, 'playAttackWindup');
@@ -918,6 +1000,20 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             }
             break;
           }
+          case 'spook': {    // fades between solid and see-through; flickers just before it turns solid
+            const was = e.fade; e.ft += dt;
+            const c = e.ft % SPOOK_CYCLE, target = c < SPOOK_SOLID ? 0 : 1;
+            e.fade += (target - e.fade) * Math.min(1, dt * 6);
+            const flick = c > SPOOK_CYCLE - 0.45 && Math.sin(e.ft * 45) > 0;
+            const k = e.fade > 0.5 && !flick ? 'ghost' : 'solid';
+            if (e.skin !== k) { e.skin = k; skinAll(m, SPOOK[k]); }
+            if ((was < 0.5) !== (e.fade < 0.5)) say(e.x, 'playGhostPhase', e.fade >= 0.5 ? 1 : 0);
+            break;
+          }
+          case 'decoy':
+            e.life -= dt;
+            if (e.life <= 0) { fx.puff(at(e, 0.7), 10); remove(e); continue; }
+            break;
           case 'magma': {    // heats up and cools down on a rhythm; flickers just before it gets hot again
             e.heat += dt;
             const c = e.heat % MAGMA_CYCLE;

@@ -30,6 +30,8 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 ### The skeleton crew
 
+Wave 1 has only plain skeletons, and waves 2 to 5 each add one new kind. From wave 6 two new kinds join every wave, and the mix changes from wave to wave: plain skeletons and bonelings always come, plus that wave's new kinds and a rotating set of older ones.
+
 | Enemy | From wave | How to beat it |
 |---|---|---|
 | Skeleton | 1 | Three stomps: the first knocks it back and knocks off an arm (cracked, crooked skull), the second knocks it flat, the third smashes it. Stomping one while it climbs out pops it straight out of its grave (that counts as the first hit). Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
@@ -38,23 +40,26 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 | Half-Bones | 4 | One stomp snaps it in two: the legs run on and the top half crawls; squash both |
 | Bone Knight | 5 | The first stomp knocks off its helmet and shield |
 | Archer | 6 | Shoots arrows at your foot; keep moving |
+| Stilt Bones | 6 | Tall and fast on stilts; the first stomp knocks the stilts away and it crashes down |
 | Balloon Bones | 7 | Floats on 3 balloons; each stomp pops one |
-| Bone Hound | 8 | Fast and zig-zags |
-| Magma Bones | 9 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock: it leaves a lava puddle that burns other skeletons walking through |
-| Pogo Bones | 10 | Only hittable when it touches the ground |
-| Bomb skeleton | 11 | Blows up everything nearby when stomped |
-| Shieldbeard | 12 | Its shield blocks two stomps |
-| Bone Buddies | 13 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
-| Shadow Bones | 14 | Dodges with a cartwheel |
-| Big Bones | 15 | Takes four stomps, and bonelings burst out of the heap |
-| Bone Tower | 16 | Three stacked skeletons; each stomp knocks one off |
-| Digger | 17 | Can't be hit while tunnelling |
-| War Drummer | 18 | Makes nearby skeletons faster |
-| Cannoneer | 19 | Lobs cannonballs at your foot; leave the red ring |
-| Bone Priest | 20 | Raises bonelings from the ground |
-| Frost Bones | 21 | Freezes everything around it when stomped; then shatter them |
-| Skull Mage | 22 | Teleports forward; stomp it while it's charging |
-| Bone Rider | 23 | The first stomp knocks the rider off the hound |
+| Bone Hound | 7 | Fast and zig-zags |
+| Magma Bones | 8 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock: it leaves a lava puddle that burns other skeletons walking through |
+| Ghost Bones | 8 | Fades in and out; while it's see-through your foot goes right through, so stomp when it's solid |
+| Pogo Bones | 9 | Only hittable when it touches the ground |
+| Bomb skeleton | 9 | Blows up everything nearby when stomped |
+| Shieldbeard | 10 | Its shield blocks two stomps |
+| Trickster Bones | 10 | The first stomp splits it into three; only one is real, the fakes pop for nothing |
+| Bone Buddies | 11 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
+| Shadow Bones | 11 | Dodges with a cartwheel |
+| Big Bones | 12 | Takes four stomps, and bonelings burst out of the heap |
+| Bone Tower | 12 | Three stacked skeletons; each stomp knocks one off |
+| Digger | 13 | Can't be hit while tunnelling |
+| War Drummer | 13 | Makes nearby skeletons faster |
+| Cannoneer | 14 | Lobs cannonballs at your foot; leave the red ring |
+| Bone Priest | 14 | Raises bonelings from the ground |
+| Frost Bones | 15 | Freezes everything around it when stomped; then shatter them |
+| Skull Mage | 15 | Teleports forward; stomp it while it's charging |
+| Bone Rider | 16 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
 | Bone Brute, Skeleton King, Magma Titan | bosses on waves 8, 16 and 24 (and every 8th wave after): the Titan can only be hurt while it has cooled, and makes lava geysers erupt when it heats up |
 

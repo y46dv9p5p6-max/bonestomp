@@ -42,6 +42,13 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     { E.clear(); const g = mk('magma', 3, 3); g.heat = 0.1; const en = G.run.energy; S(3, 3); const burned = !gone(g) && G.run.energy < en;
       g.heat = 3.0; step(1); S(g.x, g.z); step(10);
       log.push(['magma: hot stomp burns the foot, cooled stomp smashes it', burned && gone(g)]); }
+    { E.clear(); const g = mk('spook', 3, 3); g.ft = 2.4; g.fade = 1; S(3, 3, 0.4); const through = !gone(g); g.ft = 0.2; g.fade = 0; S(3, 3, 0.4); step(10);
+      log.push(['ghost bones: see-through stomp passes, solid stomp smashes it', through && gone(g)]); }
+    { E.clear(); const s = mk('stilts', 3, 3); S(3, 3, 0.4); const down = !gone(s) && s.mode === 'down' && !s.stilt; S(s.x, s.z, 0.4); step(10);
+      log.push(['stilt bones: first stomp knocks the stilts away, second smashes it', down && gone(s)]); }
+    { E.clear(); const t = mk('trick', 0, -4); S(0, -4, 0.3); const dec = E.list.filter(e => e.type === 'decoy'); const split = dec.length === 2 && !gone(t);
+      for (const d of dec) S(d.x, d.z, 0.25); const fakesGone = !E.list.some(e => e.type === 'decoy') && !gone(t); S(t.x, t.z, 0.3); step(10);
+      log.push(['trickster: splits into three, fakes pop, the real one smashes', split && fakesGone && gone(t)]); }
     { E.clear(); E.spawn('twin', { x: 4, z: 3 }, 13); step(60); let tw = E.list.filter(e => e.type === 'twin'); const two = tw.length === 2;
       S(tw[0].x, tw[0].z, 0.05); step(70); const back = E.list.filter(e => e.type === 'twin').length === 2;
       tw = E.list.filter(e => e.type === 'twin'); const apart = tw.length === 2 && Math.hypot(tw[0].x - tw[1].x, tw[0].z - tw[1].z) > 0.9; S(tw[0].x, tw[0].z, 0.05); step(3); S(tw[1].x, tw[1].z, 0.05); step(70);
