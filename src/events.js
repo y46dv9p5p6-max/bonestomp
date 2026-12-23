@@ -38,8 +38,11 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
     },
     storm: {
       w: () => 1.5,
-      start() { sfx.playThunder?.(); hooks.mood('storm', 1); hooks.banner('Lightning storm!', 'The sky zaps your enemies for you', 'night', 'storm'); return { life: 9, zap: 1.2 }; },
+      // v8g: the sky darkens and the rain sets in over ~1.5 s, and clears up the same way at the end
+      start() { sfx.playThunder?.(); hooks.mood('storm', 0.05); hooks.banner('Lightning storm!', 'The sky zaps your enemies for you', 'night', 'storm'); return { life: 10, zap: 1.8 }; },
       tick(a, dt) {
+        { const k = Math.min(1, a.t / 1.5, (a.life - a.t) / 1.8); hooks.mood('storm', k * k * (3 - 2 * k)); }
+        if (a.life - a.t < 1.6) return;   // no more zaps while it clears
         a.zap -= dt;
         if (a.zap > 0) return;
         a.zap = rnd(0.45, 0.9);
