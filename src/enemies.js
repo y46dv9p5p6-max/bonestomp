@@ -305,6 +305,19 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     list.push(e);
     return e;
   }
+  // v8h: a conga line dances out of one grave: a skeleton in a party hat leads, bonelings follow
+  function conga(grave, wave, n = 6) {
+    const lead = spawn('skeleton', grave, wave); lead.conga = true;
+    if (lead.hat) { lead.hat.removeFromParent(); lead.hat = null; }
+    if (lead.m.joints?.head) { lead.hat = HAT.make.party(); lead.hat.scale.setScalar(1.3); lead.m.joints.head.add(lead.hat); }
+    const line = [lead];
+    for (let i = 1; i < n; i++) {
+      const c = make('boneling', grave.x, grave.z, wave, 'rise');
+      c.follow = line[i - 1]; c.conga = true; c.mt = -i * 0.4;   // they climb out one after another
+      line.push(c);
+    }
+    return line;
+  }
   function spawn(type, grave, wave) {
     if (TYPES[type].still) {   // a Grabby Hand bursts out of the lawn right next to the hoard
       const H = HOARD(), a = rnd(0, Math.PI * 2), rr = rnd(2.5, 3.1);
@@ -823,6 +836,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   // the accessory flies off
   function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
   function kill(e, how, tag) {
+    e.dead = true;
     dropLoot(e); dropHat(e);
     if (e.type === 'twin' && e.buddy && list.includes(e.buddy) && alive(e.buddy)) {
       const b = e.buddy;
@@ -955,7 +969,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         const wb = Math.sin(t * e.wobF + e.wob) * wobA * clamp(vl / 3, 0.15, 1) * (e.loot ? 0.5 : 1);
         let dx = vx + vz * wb, dz = vz - vx * wb;
         if (e.panic > 0) dx += e.side * 1.6;
-        const len = Math.hypot(dx, dz) || 1;
+        let len = Math.hypot(dx, dz) || 1;
         let sp = e.speed * (1 + 0.18 * e.angry) * (e.panic > 0 ? 2.1 : 1) * (e.slow > 0 ? 0.45 : 1) * (isNight() ? 1.15 : 1) * slowAll;
         if (e.loot) sp *= (e.T.boss ? 1.1 : 1.25) * (st.slowLoot ? 0.65 : 1);
         if (e.type === 'hound' && st.goggles) sp *= 0.7;
@@ -964,6 +978,15 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if (st.scare && e.hd < 3.4) sp *= 0.7;
         if (!e.T.flies) sp *= slowAt(e.x, e.z);
         if ((e.T.boss || e.T.heavy) && e.hurt > 0.3) sp *= 0.2;
+        if (e.follow) {    // v8h: conga line: dance along right behind the one in front
+          const f = e.follow;
+          if (list.includes(f) && !f.dead && !f.scatter && (f.mode === 'walk' || f.mode === 'crossing' || f.mode === 'rise')) {
+            const fa = f.m.root.rotation.y, tx = f.x - Math.sin(fa) * 0.62, tz = f.z - Math.cos(fa) * 0.62;
+            dx = tx - e.x; dz = tz - e.z; const dd = Math.hypot(dx, dz); len = dd || 1;
+            sp = f.mode === 'rise' ? 0 : Math.min(dd * 2.4, f.speed * 2.2) * slowAll;
+          } else { e.follow = null; e.scatter = true; e.panic = 1.4; e.side = Math.random() < 0.5 ? -1 : 1; say(e.x, 'playYelp'); }
+        }
+        if (e.conga) { e.dance = (e.dance || 0) + dt * 7; m.root.rotation.z = Math.sin(e.dance) * 0.18; e.y = Math.abs(Math.sin(e.dance)) * 0.08; }
         switch (e.type) {
           case 'hopper': {   // moves only while airborne, and can't be stomped up there
             const cyc = 0.78, ground = 0.26, prev = e.hop % cyc;
@@ -1340,7 +1363,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   function setShadowDetail(full) { if (SHADOW_FULL === full) return; SHADOW_FULL = full; for (const e of list) shadowify(e.m); }
   return {
     setShadowDetail,
-    spawn, spawnAt, stomp, update, pushBack, area, list, freeze,
+    spawn, spawnAt, conga, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },

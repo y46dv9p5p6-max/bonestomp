@@ -2266,6 +2266,14 @@ export const playZap = sound('zap', (t) => {
   grains(t, 14, 0.3, 0.16, 2500, 8000, { curve: 1, dmin: 0.002, dmax: 0.008, width: 0.4 });
 }, 2.2);
 
+// v8h: conga line! "da-da-da-da-da-DA" on brass over a bouncy bass, with a woodblock on the off-beats.
+export const playConga = sound('conga', (t) => {
+  const B = 0.14, notes = [[0, 67], [1, 67], [2, 67], [3, 65], [4, 67], [5.5, 72]];
+  for (const [i, n] of notes) brass(t + i * B, mtof(n), i === 5.5 ? 0.5 : 0.11, i === 5.5 ? 0.07 : 0.05, { pan: 0.1 });
+  for (const [i, n] of [[0, 43], [2, 50], [4, 43], [5.5, 48]]) tone({ type: 'triangle', t: t + i * B, attack: 0.005, dur: 0.16, f0: mtof(n), gain: 0.12 });
+  for (let i = 0; i < 6; i++) noise({ t: t + (i + 0.5) * B, attack: 0.0005, dur: 0.03, gain: 0.12, type: 'bandpass', freq: 1800, Q: 6, pan: -0.2 });
+}, 1.6);
+
 // Golden skeleton appears: magical rising sparkle.
 export const playGoldShimmer = sound('goldShimmer', (t) => {
   const notes = [72, 74, 76, 79, 81, 84, 86, 88, 91, 93, 96];
@@ -2693,7 +2701,7 @@ export const playPowerSpawn = sound('powerSpawn', (t) => {
 // The streak (0..5, several pops in a row) climbs the major pentatonic: the flourish is
 // transposed (never more than 5 semitones of buffer pitch shift), the head lifts a little.
 
-const POWER_KINDS = ['heart', 'magnet', 'freeze', 'mega', 'bomb', 'clock', 'double'];
+const POWER_KINDS = ['heart', 'magnet', 'freeze', 'mega', 'bomb', 'clock', 'double', 'zap'];
 const BUB_STEPS = [0, 2, 4, 7, 9, 12];   // semitones per streak step (major pentatonic)
 const BUB_BURST = 0.03;                  // the membrane bursts this long after the call
 const BUB_FX_AT = 0.04;                  // flourish layer start (just after the burst)
@@ -2856,6 +2864,13 @@ const BUB_FLOURISH = {
     ding(D, m(84), 1.4, 0.13, { rev: 0.3 });
     ding(D + 0.06, m(91), 1.1, 0.06, { rev: 0.3, pan: 0.2 });
     bubShower(t + 0.08, 11, 0.75, 0.04, m.semi);
+  },
+  // v8h: crackly and electric: a buzzing rise, a bright zap chord and a rumble
+  zap(t, m, w) {
+    tone({ type: 'square', t, attack: 0.005, dur: 0.16, pts: [[0, m(48)], [0.16, m(72)]], gain: 0.05 * w, vibrato: { rate: 55, depth: 30 }, filter: { type: 'lowpass', freq: 3000, Q: 2 } });
+    [60, 67, 72, 79].forEach((x, i) => ding(t + 0.12 + i * 0.035, m(x), 0.9, 0.07 * w, { rev: 0.3, pan: (i - 1.5) * 0.2 }));
+    thump({ t: t + 0.12, f0: 90, f1: 38, glide: 0.2, dur: 0.5, gain: 0.1 * w, drive: 1.4 });
+    bubShower(t + 0.1, 9, 0.6, 0.035, m.semi);
   },
 };
 

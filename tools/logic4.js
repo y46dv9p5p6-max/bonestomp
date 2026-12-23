@@ -42,6 +42,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     { E.clear(); const g = mk('magma', 3, 3); g.heat = 0.1; const en = G.run.energy; S(3, 3); const burned = !gone(g) && G.run.energy < en;
       g.heat = 3.0; step(1); S(g.x, g.z); step(10);
       log.push(['magma: hot stomp burns the foot, cooled stomp smashes it', burned && gone(g)]); }
+    { E.clear(); G.aimAt?.(-9, 9); const line = E.conga(G.world.graves.find(g => g.x > 2) || G.world.graves[0], 5, 5); step(120); const ok = line.every(e => E.list.includes(e) && e.mode === 'walk');
+      const gaps = line.slice(1).every((e, i) => Math.hypot(e.x - line[i].x, e.z - line[i].z) < 1.6);
+      for (let k = 0; k < 6; k++) S(line[0].x, line[0].z, 0.3); step(8); const scatter = line.slice(1).every(e => !e.follow);
+      log.push(['conga line: dancers follow the leader and scatter once it falls' + (ok && gaps && scatter ? '' : ' ' + [ok, gaps, scatter, line.map(e => e.mode).join('.')].join('/')), ok && gaps && scatter]); }
+    { E.clear(); const a = mk('skeleton', 2, 0), b = mk('skeleton', 3.5, 0); G.run.zapT = 3; G.impact(0, 0); G.run.zapT = 0; step(2);
+      log.push(['thunder stomps: a stomp zaps the skeletons around it', a.flash > 0 || a.mode !== 'walk' || gone(a)]); }
     { E.clear(); const g = mk('spook', 3, 3); g.ft = 2.4; g.fade = 1; S(3, 3, 0.4); const through = !gone(g); g.ft = 0.2; g.fade = 0; S(3, 3, 0.4); step(10);
       log.push(['ghost bones: see-through stomp passes, solid stomp smashes it', through && gone(g)]); }
     { E.clear(); const s = mk('stilts', 3, 3); S(3, 3, 0.4); const down = !gone(s) && s.mode === 'down' && !s.stilt; S(s.x, s.z, 0.4); step(10);

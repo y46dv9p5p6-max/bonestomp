@@ -1240,6 +1240,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     crkData[i] = Math.round(k * 255); crkTexData.needsUpdate = true;
   }
   function resetGround() {
+    for (const p of prints) p.m.visible = false;
     for (const c of cells.values()) crack(c.x, c.z, 0);
     for (const cr of craters) cr.age = Math.max(cr.age, CRATER_LIFE - 1.5);
   }
@@ -1287,6 +1288,40 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   };
   const rimGeo = ev(G.pit_rim);
 
+  // ---- v8h: footprints: every stomp leaves a print that fades (on lava it glows hot and cools down)
+  const printTex = canvasTex(128, 192, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    const blob = (x, y, rx, ry, a = 0, al = 1) => { g.save(); g.translate(x, y); g.rotate(a); g.globalAlpha = al; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 6.283); g.fill(); g.restore(); };
+    g.filter = 'blur(3px)'; g.fillStyle = '#fff';
+    blob(64, 120, 34, 50, 0.08); blob(60, 168, 26, 20); blob(66, 92, 38, 26, 0.1, 0.9);   // sole, heel, ball
+    for (const [x, y, r] of [[34, 44, 15], [58, 34, 12], [78, 36, 10], [95, 44, 9], [108, 56, 8]]) blob(x, y, r, r * 1.2);   // toes
+  }, false);
+  const printGeo = flatQuad(1);
+  const prints = [];
+  function footprint(x, z, rot = 0, size = 1) {
+    if (!onFieldXZ(x, z)) return;
+    let p = prints.length >= 12 ? prints.shift() : null;
+    if (!p) {
+      const mat = new THREE.MeshStandardMaterial({ color: 0x2a1a0c, alphaMap: printTex, transparent: true, depthWrite: false, roughness: 0.95,
+        emissive: 0xff5a10, emissiveMap: printTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      p = { m: new THREE.Mesh(printGeo, mat) }; p.m.renderOrder = 1; p.m.receiveShadow = true; root.add(p.m);
+    }
+    p.age = 0; p.lava = theme === 'lava';
+    p.m.material.color.set(p.lava ? 0x2a1a0c : 0x1c4a0e);
+    p.m.position.set(x, 0.014, z); p.m.rotation.y = rot; p.m.scale.set(size * 1.05, 1, size * 1.55); p.m.visible = true;
+    prints.push(p);
+  }
+  function updatePrints(dt) {
+    for (const p of prints) {
+      if (!p.m.visible) continue;
+      p.age += dt;
+      const k = Math.max(0, 1 - p.age / 7), fade = Math.min(1, k * 3);
+      p.m.material.opacity = (p.lava ? 0.7 : 0.38) * fade * Math.min(1, p.age * 12);
+      p.m.material.emissiveIntensity = p.lava ? 2.6 * Math.exp(-p.age * 0.7) : 0;
+      if (k <= 0) p.m.visible = false;
+    }
+  }
+  const onFieldXZ = (x, z) => inRoundRect(x, z, HX - 0.4, HZ - 0.4, RC);
   // ---- craters
   const CRATER_LIFE = 25;
   const craters = [];
@@ -3183,6 +3218,7 @@ void main() {
   const winterInfo = () => ({ on: WS.on, moving: WS.S !== WS.target, front: WS.front, dir: WS.dir, frozenAt: x => WS.on && MOOD_U.uIce.value > 0 && iceMaskJS(x) > 0.5 });
   function setCam(cam) { MOOD_U.uCamW.value = cam.matrixWorld; }
   function update(dt, t) {
+    updatePrints(dt);
     dt = Math.min(dt || 0, 0.1);
     updateWinter(dt);
     T += dt;
@@ -3254,7 +3290,7 @@ void main() {
     setTheme, theme: () => theme, themes: THEMES,
     update,
     // v3: ground damage, events and garden upgrades
-    crack, crater, hole, spawnProp, resetGround,
+    crack, crater, hole, spawnProp, resetGround, footprint,
     setUpgrades, sprinklerBurst,
     // v8f performance: 1 = every ground tuft, 0.5 = half of them
     setDetail(k) { for (const im of tuftMeshes) im.count = Math.max(1, Math.round(im.userData.full * Math.max(0.2, Math.min(1, k)))); },

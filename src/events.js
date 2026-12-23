@@ -55,6 +55,24 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
       },
       end() { hooks.mood('storm', 0); },
     },
+    // v8h: a conga line dances toward the castle; squash every dancer before they reach it for a bonus
+    conga: {
+      w: () => (wave() >= 3 ? 1.2 : 0),
+      start() {
+        const n = 5 + Math.min(4, Math.floor(wave() / 4));
+        const line = enemies.conga?.(pick(graves()), wave(), n);
+        if (!line) return { life: 0.1 };
+        hooks.banner('Conga line!', `Squash all ${n} dancers for a big bonus!`, 'gold', 'stampede');
+        sfx.playConga?.();
+        return { life: 40, line, n };
+      },
+      tick(a) {
+        const left = a.line.filter(e => enemies.list.includes(e));
+        if (left.length) return;
+        if (a.line.every(e => e.dead)) hooks.congaBonus?.(a.line[a.line.length - 1], a.n);
+        a.life = a.t;
+      },
+    },
     tremor: {
       w: () => 1,
       start() {

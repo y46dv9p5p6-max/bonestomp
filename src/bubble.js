@@ -15,6 +15,7 @@ export const KINDS = {
   bomb: { color: 0xff8a2a, name: 'Bomb!' },
   clock: { color: 0xb07dff, name: 'Slow motion!' },
   double: { color: 0xffd23f, name: 'Double coins!' },
+  zap: { color: 0x5ab8ff, name: 'Thunder stomps!' },
 };
 
 // ------------------------------------------------------------------ shared stuff
@@ -144,6 +145,15 @@ function buildItem(kind) {
       const h2 = add(new THREE.BoxGeometry(0.025, 0.1, 0.02), hand, [0, 0.035, 0.05]);
       h1.geometry.translate(0, 0.02, 0);
       spin = t => { h1.rotation.z = -t * 6; h2.rotation.z = -t * 0.5; h1.position.set(0, 0, 0.045); h2.position.set(0, 0, 0.05); };
+      break;
+    }
+    case 'zap': {        // v8h: a little storm cloud with a lightning bolt hanging under it
+      const cloud = s.toy(0xeef4ff, { roughness: 0.35, sheen: 0.5, sheenColor: 0xbfd8ff }), dark = s.toy(0x9fb0d0, { roughness: 0.45 });
+      for (const [x, y, r] of [[-0.12, 0.06, 0.09], [0, 0.11, 0.12], [0.12, 0.06, 0.09], [-0.05, 0.02, 0.09], [0.06, 0.02, 0.09]]) add(new THREE.SphereGeometry(r, 18, 14), y < 0.05 ? dark : cloud, [x, y, 0]);
+      const bolt = new THREE.Shape();
+      [[0.03, -0.02], [-0.07, -0.16], [0.0, -0.16], [-0.04, -0.3], [0.08, -0.12], [0.01, -0.12], [0.06, -0.02]].forEach(([x, y], i) => (i ? bolt.lineTo(x, y) : bolt.moveTo(x, y)));
+      const bm = add(extrude(bolt, 0.05, 0.02), s.toy(0xffd21f, { emissive: 0xffa200, emissiveIntensity: 0.6 }));
+      spin = t => { bm.visible = Math.sin(t * 9) > -0.7; bm.scale.setScalar(1 + 0.08 * Math.sin(t * 17)); };
       break;
     }
     case 'double': {

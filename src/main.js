@@ -326,6 +326,15 @@ const fx = {
     fx.ring(x, z, r, 0xffb35c);
     fx.dirt(x, z, 16);
   },
+  // v8h: a crackling arc of lightning along the ground from one point to another
+  arc(x0, z0, x1, z1) {
+    const pts = [], n = 8, d = Math.hypot(x1 - x0, z1 - z0) || 1, px = -(z1 - z0) / d, pz = (x1 - x0) / d;
+    for (let i = 0; i <= n; i++) { const k = i / n, j = i && i < n ? rnd(-0.28, 0.28) : 0; pts.push(new THREE.Vector3(x0 + (x1 - x0) * k + px * j, 0.55 + Math.sin(k * Math.PI) * 0.6 + (i && i < n ? rnd(-0.15, 0.15) : 0), z0 + (z1 - z0) * k + pz * j)); }
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1), 20, 0.045, 5), MAT.bolt);
+    scene.add(m);
+    setTimeout(() => { scene.remove(m); m.geometry.dispose(); }, 140);
+    fx.star(new THREE.Vector3(x1, 0.6, z1), 1.1);
+  },
   // lightning bolt from the sky to (x, z)
   bolt(x, z) {
     const pts = [];
@@ -461,6 +470,7 @@ function hud() {
     if (run.magnetT > 0) pw.push(['POWER_ICONS', 'magnet', 'Magnet', run.magnetT]);
     if (run.clockT > 0) pw.push(['POWER_ICONS', 'clock', 'Slow-mo', run.clockT]);
     if (run.doubleT > 0) pw.push(['POWER_ICONS', 'double', 'Coins ×2', run.doubleT]);
+    if (run.zapT > 0) pw.push(['POWER_ICONS', 'zap', 'Thunder', run.zapT]);
     if (run.luckyT > 0) pw.push(['EVENT_ICONS', 'lucky', 'Lucky', run.luckyT]);
     if (run.blood) pw.push(['EVENT_ICONS', 'bloodmoon', 'Coins ×3', 0]);
     if (run.mega > 0) pw.push(['POWER_ICONS', 'mega', `Mega ×${run.mega}`, 0]);
@@ -724,7 +734,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, trickHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, trickHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
@@ -1265,6 +1275,7 @@ const POWERS = {
   bomb: { name: 'Bomb!', color: '#ff8c3a', glyph: '●' },
   clock: { name: 'Slow motion!', color: '#b48cff', glyph: '◷' },
   double: { name: 'Double coins!', color: '#ffd23f', glyph: '×2' },
+  zap: { name: 'Thunder stomps!', color: '#6cc0ff', glyph: 'ϟ' },
 };
 const orbs = [], popping = [];
 let popStreak = 0, lastPop = -9;
@@ -1314,12 +1325,13 @@ function collect(o) {
       case 'bomb': bombBlast(o.x, o.z); break;
       case 'clock': run.clockT = 8; slowmo(0.35); break;
       case 'double': run.doubleT = 15; break;
+      case 'zap': run.zapT = 7; call('playThunder'); floater('Every stomp zaps!', pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain'); break;
     }
   });
 }
 function removeOrb(o, dispose = true) { if (dispose) o.b.dispose(); const i = orbs.indexOf(o); if (i >= 0) orbs.splice(i, 1); }
 function clearPowers() { for (const o of [...orbs]) removeOrb(o); for (const o of popping) o.b.dispose(); popping.length = 0; }
-const TIMERS = ['magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
+const TIMERS = ['zapT', 'magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
 function updatePowers(dt) {
   winterStep();
   const fp = foot.root.position;
@@ -1537,6 +1549,15 @@ document.addEventListener('pointerover', e => { if (e.target.closest?.('button')
 const stomp = { t: 0.5, squash: 0 };
 let restT = 0, lie = 0;
 const CRACK_CHANCE = 0.1;
+// v8h: Thunder stomps: every stomp arcs lightning to the two nearest skeletons around it
+function chainZap(x, z, r) {
+  const near = enemies.list.filter(e => e.mode !== 'rise' && e.mode !== 'dead' && e.type !== 'decoy' && Math.hypot(e.x - x, e.z - z) > r * 0.6 && Math.hypot(e.x - x, e.z - z) < 4.5)
+    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, 2);
+  let fx0 = x, fz0 = z;
+  for (const e of near) { fx.arc(fx0, fz0, e.x, e.z); enemies.strike(e, st); fx0 = e.x; fz0 = e.z; }
+  if (near.length) { callAt(x, 'playZap'); addTrauma(0.08); }
+  fx.ring(x, z, r * 1.3, 0x8fd2ff);
+}
 function impact(x, z) {
   run.stomps++;
   let r = st.radius;
@@ -1546,6 +1567,8 @@ function impact(x, z) {
   else if (run.mega > 0) { run.mega--; opts.crit = true; r *= 2; }
   else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
   const res = enemies.stomp(x, z, r, st, opts);
+  if (run.zapT > 0) chainZap(x, z, r);
+  world.footprint?.(x, z, foot.root.rotation.y, Math.min(2.2, 0.55 + r * 0.55));
   stompPowers(x, z, r); stompProps(x, z, r);
   if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
   callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);
@@ -2129,6 +2152,12 @@ async function start(data) {
     meteor, geyser, wet: wetMap, bounty: startBounty, challenge: startChallenge,
     shake: addTrauma,
     coinDrop: (x, z) => fx.rainCoin(x, z),
+    congaBonus: (e, n) => {   // v8h: the whole conga line got squashed
+      const c = Math.round(n * 6 * coinBoost()), pos = new THREE.Vector3(e.x, 1.4, e.z);
+      save.coins += c; run.coins += c; flyCoins(pos, c);
+      pow(['CONGA CRUSHED!'], pos, 'big power'); floater(`+${c} coins`, pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain');
+      fx.sparkle(e.x, e.z); call('playLevelUp'); addTrauma(0.2);
+    },
     lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },
   } });
   sky = createSky(scene);
