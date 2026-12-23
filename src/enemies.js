@@ -108,6 +108,9 @@ export const TYPES = {
   titan: { hp: 12, speed: [0.26, 0.3], coins: 100, size: 0.8, rise: 2.0, h: 2.2, cross: 4, boss: true, bones: true, model: 'skeleton', opts: { variant: 'big' }, pieces: ['', '', '', ''] },
   // v8h: MEGA boss every 15 waves: only hurt by stomping its fist while it lies on the ground after a slam
   tyrant: { hp: 14, speed: [0.2, 0.23], coins: 260, size: 1.0, rise: 2.4, h: 4.3, cross: 6, boss: true, mega: true, bones: true, model: 'skeleton', opts: { variant: 'big' }, pieces: ['', '', '', ''] },
+  // v8h: more mini bosses with their own trick
+  warden: { hp: 6, speed: [0.3, 0.34], coins: 60, size: 0.6, rise: 1.8, h: 2.4, cross: 4, boss: true, bones: true, model: 'skeleton', opts: { variant: 'knight' }, pieces: ['', '', '', ''] },
+  ringer: { hp: 5, speed: [0.28, 0.32], coins: 60, size: 0.6, rise: 1.8, h: 2.4, cross: 4, boss: true, bones: true, model: 'skeleton', pieces: ['', '', '', ''] },
   king: { hp: 10, speed: [0.28, 0.32], coins: 80, size: 0.75, rise: 2.0, h: 1.9, cross: 4, boss: true, bones: true, pieces: ['', 'crown', 'cape', 'scepter'] },
 };
 // v8: these climb out of their grave hand over hand (skeleton.js climbPose); a stomp while they climb
@@ -227,6 +230,25 @@ export function dress(type, m) {
       leg.knee.add(g); X.stilts.push(g);
     }
     m.joints.fig.position.y = STILT_H;
+  }
+  if (type === 'warden' && m.joints?.body) {   // v8h: a tall tower shield with an iron rim and a skull boss, carried in front
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 0.7 }), iron = new THREE.MeshStandardMaterial({ color: 0x9aa2ae, roughness: 0.3, metalness: 0.8 }), red = new THREE.MeshStandardMaterial({ color: 0xc8322a, roughness: 0.5 });
+    const sh = new THREE.Group(); sh.position.set(0, 0.62, 0.32); m.joints.body.add(sh); X.shield = sh;
+    const add = (g, mt, p, r) => { const o = new THREE.Mesh(g, mt); o.position.set(...p); if (r) o.rotation.set(...r); o.castShadow = true; o.userData.keep = 1; sh.add(o); return o; };
+    add(new THREE.BoxGeometry(0.62, 0.95, 0.07), wood, [0, 0, 0]);
+    add(new THREE.BoxGeometry(0.66, 0.06, 0.09), iron, [0, 0.47, 0]); add(new THREE.BoxGeometry(0.66, 0.06, 0.09), iron, [0, -0.47, 0]);
+    add(new THREE.BoxGeometry(0.06, 0.98, 0.09), iron, [0.31, 0, 0]); add(new THREE.BoxGeometry(0.06, 0.98, 0.09), iron, [-0.31, 0, 0]);
+    add(new THREE.BoxGeometry(0.5, 0.12, 0.08), red, [0, 0.16, 0.01]); add(new THREE.BoxGeometry(0.12, 0.6, 0.08), red, [0, 0.05, 0.012]);
+    add(new THREE.SphereGeometry(0.11, 14, 10), iron, [0, 0.05, 0.06]);
+  }
+  if (type === 'ringer' && m.joints?.body) {   // v8h: a big brass bell hung from a yoke on its back
+    const brass = new THREE.MeshPhysicalMaterial({ color: 0xe0a83a, roughness: 0.25, metalness: 0.8, clearcoat: 0.6 }), wood = new THREE.MeshStandardMaterial({ color: 0x7a4a2a, roughness: 0.7 });
+    const yk = new THREE.Group(); yk.position.set(0, 1.0, -0.12); m.joints.body.add(yk);
+    const add = (g, mt, par, p, r) => { const o = new THREE.Mesh(g, mt); o.position.set(...p); if (r) o.rotation.set(...r); o.castShadow = true; o.userData.keep = 1; par.add(o); return o; };
+    add(new THREE.CylinderGeometry(0.035, 0.035, 0.7, 8), wood, yk, [0, 0.35, 0]); add(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8), wood, yk, [0, 0.7, 0], [0, 0, Math.PI / 2]);
+    const bell = new THREE.Group(); bell.position.set(0, 0.68, 0); yk.add(bell); X.bell = bell;
+    const prof = [[0.02, 0], [0.09, -0.02], [0.13, -0.1], [0.15, -0.22], [0.2, -0.32], [0.21, -0.35], [0.0, -0.35]].map(([x, y]) => new THREE.Vector2(x, y));
+    add(new THREE.LatheGeometry(prof, 20), brass, bell, [0, 0, 0]); add(new THREE.SphereGeometry(0.05, 10, 8), brass, bell, [0, -0.36, 0]);
   }
   if (type === 'tyrant') {   // v8h: obsidian bones glowing red from inside, curling horns, a spiked iron crown, spiked pauldrons
     skinAll(m, TYRANT.bone);
@@ -415,7 +437,9 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     if (type === 'twin') m.root.traverse(o => { if (o.isMesh && !/eye|pupil|socket|glint/i.test(o.name)) o.material = TWIN_MAT; });
     if (type === 'magma') { e.heat = rnd(0, 1.2); e.hotT = MAGMA_HOT; e.cyc = MAGMA_CYCLE; magmaSkin(e, 'hot'); }
     if (type === 'titan') { e.heat = 0; e.hotT = 3.0; e.cyc = 5.6; magmaSkin(e, 'hot'); m.root.scale.setScalar(1.45); }
-    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || type === 'tyrant' || T.gem) e.dress = dress(type, m);
+    if (type === 'spook' || type === 'stilts' || type === 'trick' || type === 'decoy' || type === 'grappler' || type === 'tyrant' || type === 'warden' || type === 'ringer' || T.gem) e.dress = dress(type, m);
+    if (type === 'warden') { m.root.scale.setScalar(1.6); e.wa = m.root.rotation.y; }
+    if (type === 'ringer') { m.root.scale.setScalar(1.55); e.bellT = 4; }
     if (type === 'tyrant') { m.root.scale.setScalar(2.3); e.hp += 3 * Math.max(0, Math.floor(wave / 15) - 1); e.maxHp = e.hp; e.tp = 'walk'; e.atkT = 4; e.tt = 0; e.speed = 0.17; }   // slow and steady, whatever the wave
     if (type === 'spook') { e.ft = rnd(0, SPOOK_SOLID * 0.6); e.fade = 0; }
     if (type === 'stilts') e.stilt = !!e.dress.stilts;
@@ -536,6 +560,10 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     KNOCK = st.knock || 1;
     for (const e of [...list]) {
       if (!hittable(e)) continue;
+      if (e.type === 'warden' && e.mode === 'walk' && Math.hypot(e.x - x, e.z - z) < r + e.T.size * 1.6) {   // v8h: the shield blocks everything from the front
+        const toS = Math.atan2(x - e.x, z - e.z), fa = e.m.root.rotation.y, diff = Math.abs(Math.atan2(Math.sin(toS - fa), Math.cos(toS - fa)));
+        if (diff < 1.45 && !opts.quake) { res.clinks++; e.flash = 0.3; hooks.onHit(e, at(e, 1.6), 'shieldblock'); continue; }
+      }
       if (e.T.mega && e.mode !== 'rise') {   // v8h: the Tyrant: only its fist on the ground can be hurt
         if (e.tp === 'down' && Math.hypot(e.fistX - x, e.fistZ - z) < r + 0.75) { res.hits++; e.flash = 1; hit(e, st, opts); }
         else if (Math.hypot(e.x - x, e.z - z) < r + e.T.size * 2.3) { res.clinks++; e.flash = 0.3; hooks.onHit(e, at(e, 2.5), 'tyrantblock'); }
@@ -810,7 +838,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         hooks.onHit(e, at(e, 2.4), 'tyrant');
         return;
       }
-      case 'brute': case 'king': case 'titan': {
+      case 'brute': case 'king': case 'titan': case 'warden': case 'ringer': {
         e.hp -= (opts.blast ? 2 : dmg) + (st.whack ? 1 : 0);
 
         e.hurt = 1; e.z -= 0.35; e.angry = Math.min(3, e.angry + 1);
@@ -1265,6 +1293,23 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
             } else sp *= 0.15;
             break;
           }
+          case 'warden': {   // v8h: walks on, but slowly turns its shield to face the foot: get round behind it
+            const fp = hooks.footPos?.();
+            if (fp) { const want = Math.atan2(fp.x - e.x, fp.z - e.z); let d = Math.atan2(Math.sin(want - e.wa), Math.cos(want - e.wa)); e.wa += clamp(d, -1.15 * dt, 1.15 * dt); }
+            e.faceLock = true; e.faceX = e.x + Math.sin(e.wa); e.faceZ = e.z + Math.cos(e.wa);
+            e.stepT -= dt; if (e.stepT <= 0) { e.stepT = 0.9; say(e.x, 'playBigStep'); }
+            break;
+          }
+          case 'ringer': {   // v8h: swings its bell (watch it wobble), then GONG: a shockwave that stuns the foot and speeds up every skeleton
+            e.bellT -= dt; const b = e.dress?.bell;
+            if (e.bellT < 1.1) { sp = 0; if (b) b.rotation.z = Math.sin((1.1 - e.bellT) * 14) * 0.6 * (1.1 - e.bellT); if (!e.warned) { e.warned = true; hooks.onBell?.(e, 'warn'); } }
+            if (e.bellT <= 0) {
+              e.bellT = e.hp <= e.maxHp / 2 ? rnd(4, 5) : rnd(5.5, 7); e.warned = false; if (b) b.rotation.z = 0;
+              for (const o of list) if (o !== e && alive(o) && !o.T.boss) o.drumBuff = 3;
+              hooks.onBell?.(e, 'gong');
+            }
+            break;
+          }
           case 'tyrant': {   // v8h MEGA boss: stalks, marks the ground under the foot, slams it (its fist then lies there: stomp it!), rains bones
             const fp = hooks.footPos?.(), rage = e.hp <= e.maxHp / 2, J = m.joints;
             const arms = k => { if (J?.AL?.sh) { J.AL.sh.rotation.x = -2.6 * k; J.AR.sh.rotation.x = -2.6 * k; J.AL.sh.rotation.z = -0.3 * k; J.AR.sh.rotation.z = 0.3 * k; } };
@@ -1489,7 +1534,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         e.x = clamp(e.x + dx / len * sp * dt, -xl, xl);
         e.z = clamp(e.z + dz / len * sp * dt, -D2, D2);
         if (e.lootM) { e.lootM.rotation.y += dt * 5; e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28 + 0.06 * Math.sin(t * 9 + e.wob); }
-        const want = e.draw > 0 && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);   // (golden stagger: dx,dz already point at the castle)
+        const want = (e.draw > 0 || e.faceLock) && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);   // (golden stagger: dx,dz already point at the castle)
         let diff = want - m.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         m.root.rotation.y += diff * Math.min(1, dt * 6);
         if (e.type !== 'hopper' && !e.T.flies && e.type !== 'pogo' && !(e.type === 'balloon' && e.balloons > 0)) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }

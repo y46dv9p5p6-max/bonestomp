@@ -699,7 +699,9 @@ function waveRoster(n) {
   run.roster = [...keep, ...fresh];
   return [...core, ...fresh, ...keep];
 }
-const isMega = n => n % 15 === 0;   // v8h: every 15th wave is a MEGA boss wave
+const isMega = n => n % 15 === 0;
+// v8h: the new mini bosses come in between the old ones: Shield Warden on waves 12, 28, 44..., Bell Ringer on 20, 36, 52...
+const miniBoss = n => (n >= 12 && n % 8 === 4 && !isMega(n) ? (((n - 12) / 8) % 2 ? 'ringer' : 'warden') : null);   // v8h: every 15th wave is a MEGA boss wave
 function waveList(n, mod) {
   if (isMega(n)) {   // only the Tyrant and a few minions trickling in
     const pool = waveRoster(n).filter(t => !['boneling', 'decoy'].includes(t)), q = ['skeleton', 'tyrant'];
@@ -751,6 +753,7 @@ function waveList(n, mod) {
   // v8 randomness: sometimes a whole grave party bursts out at once
   if (n >= 4 && Math.random() < Math.min(0.7, 0.35 + 0.025 * Math.max(0, n - 20))) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (isMega(n)) return q;
+  if (miniBoss(n)) q.splice(5, 0, miniBoss(n));
   if (n % 24 === 0) q.splice(5, 0, 'titan');
   else if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
@@ -764,7 +767,7 @@ const graveCount = n => Math.min(world.graves.length, 3 + n);
 const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
 function startWave(n) {
   for (const w of [5, 10, 20, 30]) if (n >= w) trophy('w' + w);
-  const boss = n % 8 === 0 || isMega(n);
+  const boss = n % 8 === 0 || isMega(n) || !!miniBoss(n);
   const ME = { ...MOD_ENEMY, giants: 'big', armored: 'knight', swarm: 'boneling' };   // v8g: a mod only once its enemy has been met
   const pool = Object.keys(MODS).filter(k => Math.max(MODS[k].min, ME[k] && UNLOCK[ME[k]] ? UNLOCK[ME[k]] + 1 : 0) <= n);
   run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
@@ -776,6 +779,8 @@ function startWave(n) {
   // v8f: the banners now match the boss that really comes (it used to announce the King on wave 10)
   world.setMood?.('bloodmoon', isMega(n) ? 1 : 0);
   if (isMega(n)) { banner(`MEGA BOSS · wave ${n}`, 'The Skeleton Tyrant rises! Dodge its slams, then stomp its fist while it lies on the ground.', 'boss', icon('ENEMY_ICONS', 'tyrant')); call('playBossWarning'); addTrauma(0.5); }
+  else if (miniBoss(n) === 'warden') { banner(`Boss wave ${n}`, 'The Shield Warden is coming! Its shield blocks every stomp from the front: get round behind it.', 'boss', icon('ENEMY_ICONS', 'warden')); call('playBossWarning'); }
+  else if (miniBoss(n) === 'ringer') { banner(`Boss wave ${n}`, 'The Bell Ringer is coming! When the bell wobbles, get your foot away: GONG!', 'boss', icon('ENEMY_ICONS', 'ringer')); call('playBossWarning'); }
   else if (n % 24 === 0) { banner(`Boss wave ${n}`, 'The Magma Titan is coming! Stomp it only while it has cooled down.', 'boss', icon('ENEMY_ICONS', 'titan')); call('playBossWarning'); }
   else if (n % 16 === 0) { banner(`Boss wave ${n}`, 'The Skeleton King is coming!', 'boss', icon('ENEMY_ICONS', 'king')); call('playBossWarning'); }
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
@@ -1089,7 +1094,7 @@ function pickCard(p, el) {
   st = withPerks(stats(save.owned));
   setTimeout(() => { $('cards').hidden = true; banner(p.name + '!', p.desc, p.rare ? 'gold' : '', perkIcon(p)); }, 480);
 }
-const BOSS_NAME = { king: 'Skeleton King', brute: 'Bone Brute', titan: 'Magma Titan', tyrant: 'Skeleton Tyrant' };
+const BOSS_NAME = { king: 'Skeleton King', brute: 'Bone Brute', titan: 'Magma Titan', tyrant: 'Skeleton Tyrant', warden: 'Shield Warden', ringer: 'Bell Ringer' };
 // v8f: the Magma Titan heats up: lava geysers burst under the foot and around the Titan
 function onTitanHeat(e) {
   const fp = foot.root.position;
@@ -1226,6 +1231,7 @@ function onHit(e, pos, kind) {
   else if (kind === 'pop') { pow(['TA-DA!', 'SURPRISE!'], pos, 'small'); return; }
   else if (kind === 'knockoff') { pow(['KNOCKED OFF!', 'YEEHAW!'], pos, 'big'); hitstop(0.08); addTrauma(0.25); punch(0.5, pos); }
 
+  else if (kind === 'shieldblock') { if (now - (tyr.shieldT || -9) > 0.7) { tyr.shieldT = now; pow(['CLANG!', 'BLOCKED!'], pos, 'small'); call('playArmorClang', 1); if ((tyr.wHints = (tyr.wHints || 0) + 1) <= 3) floater('Get behind the shield!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
   else if (kind === 'tyrantblock') { if (now - (tyr.blockT || -9) > 0.8) { tyr.blockT = now; pow(['CLANG!', 'TOO TOUGH!'], pos, 'small'); call('playArmorClang', 1); if (tyr.fistHints < 3 && e.tp !== 'down') floater('Wait for it to slam, then stomp its fist!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); } }
   else if (kind === 'tyrant') { pow(['CRUNCH!', 'KRAK!', 'WHAM!'], pos, 'big'); hitstop(0.1); addTrauma(0.35); punch(0.7, pos); fx.ring(e.fistX, e.fistZ, 1.2, 0xffd23f); }
   else if (kind === 'gem') {   // v8h: a gem skeleton took a hit
@@ -1298,7 +1304,7 @@ const castleLevel = () => (run.hp <= 0 ? 3 : castleStage() >> 1);
 function setCastleLook(animate) { world.home?.setWear?.(castleStage() & 1); world.home?.setDamage?.(castleLevel(), animate); }
 // how hard each kind hits the castle: tiny ones barely scratch it, big ones and bosses hurt
 const TINY_HIT = new Set(['boneling', 'mini', 'hlegs', 'htorso', 'bat', 'slime', 'slime2', 'slime3', 'shroom', 'beetle', 'hopper', 'hand']);
-const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40, tyrant: 30, grappler: 6 };
+const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40, tyrant: 30, grappler: 6, warden: 26, ringer: 24 };
 function castleDamage(e) {
   const base = e.type in HIT_DMG ? HIT_DMG[e.type] : TINY_HIT.has(e.type) ? 3 : e.T?.boss ? 28 : 6;
   const w = run.wave, k = 1 + 0.015 * (Math.min(w, 20) - 1) + 0.04 * Math.max(0, w - 20);   // v8h: from wave 20 hits grow faster
@@ -1343,6 +1349,15 @@ function boneSpear() {
   for (const y of [-0.65, 0.65]) for (const x of [-0.08, 0.08]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat); b.position.set(x, y, 0); g.add(b); }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; }); return g;
 }
+function onBell(e, kind) {   // v8h: the Bell Ringer
+  if (kind === 'warn') { addMark(e.x, e.z, BELL_R, 1.1, 0xffc23a, 'bell'); return; }
+  for (const k of [...tyr.marks]) if (k.kind === 'bell') dropMark(k);
+  fx.ring(e.x, e.z, BELL_R * 1.05, 0xffc23a); addTrauma(0.35); call('playThunder'); call('playClink');
+  pow(['GONG!!'], new THREE.Vector3(e.x, 3.4, e.z), 'big');
+  const fp = foot.root.position; if (Math.hypot(fp.x - e.x, fp.z - e.z) < BELL_R) stunFoot(1.3);
+  floater('Skeletons speed up!', new THREE.Vector3(e.x, 2.6, e.z), 'bad');
+}
+const BELL_R = 2.6;
 function onTyrant(e, kind, d = {}) {
   if (kind === 'mark') { for (const [x, z] of d.spots) addMark(x, z, d.r, d.T); call('playBossWarning'); }
   else if (kind === 'slam') {
@@ -2268,6 +2283,8 @@ const BOOK_EXTRA = {
   emerald: ['Emerald Skeleton!', 'Rare. Two stomps, and it drops two power bubbles. It slips away if it reaches the castle.'],
   sapphire: ['Sapphire Skeleton!', 'Rare. Two stomps; when it shatters, an ice burst freezes every skeleton around it.'],
   amethyst: ['Amethyst Skeleton!', 'Rare. Two stomps; it shatters into three little crystal runners, and each one pays.'],
+  warden: ['BOSS: Shield Warden!', 'Waves 12, 28, 44... Its huge shield always turns toward your foot and blocks every stomp from the front. It turns slowly: circle round and stomp its back.'],
+  ringer: ['BOSS: Bell Ringer!', 'Waves 20, 36, 52... When its bell starts to wobble, pull your foot away: the GONG stuns a foot close by and makes every skeleton run faster for a while.'],
   tyrant: ['MEGA BOSS: Skeleton Tyrant!', 'Every 15th wave. Stomping its body does nothing: get out of the red circles, and when its fist slams down, stomp the glowing fist. At half health it gets furious.'],
   diamond: ['Diamond Skeleton!', 'The rarest of all. Four stomps, and it pays a fortune. Don\'t let it get away!'],
 };
@@ -2275,7 +2292,7 @@ const GEM_TYPES = ['ruby', 'emerald', 'sapphire', 'amethyst', 'diamond'];
 function openBook() {
   const INFO = t => INTRO[t] || BOOK_EXTRA[t];
   save.book.skeleton = 1;   // everyone has met these
-  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', ...GEM_TYPES, 'brute', 'king', 'titan', 'tyrant']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
+  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', ...GEM_TYPES, 'brute', 'warden', 'ringer', 'king', 'titan', 'tyrant']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
   const met = order.filter(t => save.book[t]).length;
   $('bookList').innerHTML = order.map(t => {
     const ok = save.book[t], [name, how] = INFO(t);
@@ -2494,7 +2511,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTyrant, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onBossVariant, onHooked, onHookMiss, onTyrant, onBell, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });

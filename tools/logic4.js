@@ -59,6 +59,13 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       const r0 = S(t.x, t.z); let slam = false; for (let i = 0; i < 80 && t.tp !== 'down'; i++) { G.tick(1, 0.03); if (t.tp === 'rainwind') { t.tp = 'walk'; t.atkT = 0.05; } }
       const stunned = G._tyr().stun > 0; let hit = 0; if (t.tp === 'down') hit = S(t.fistX, t.fistZ).hits;
       log.push([`tyrant: body clang ${r0.clinks}, slam stuns ${stunned}, fist hit ${hit}, hp ${hp0}->${t.hp}, mega wave 15 ${JSON.stringify(G.waveList?.(15)?.slice(0, 3) ?? '')}`, r0.clinks === 1 && stunned && hit === 1 && t.hp === hp0 - 1]); E.clear(); }
+    // v8h: Shield Warden blocks from the front, takes hits from behind; Bell Ringer's gong stuns a foot close by and speeds skeletons up
+    { E.clear(); G.aimAt(0, 3.6); for (let i = 0; i < 20; i++) G.tick(1, 0.03);
+      const w = E.spawnAt('warden', 0, 1.8, 12, 'walk'); w.y = 0; w.speed = 0; w.variant = null; for (let i = 0; i < 60; i++) E.update(0.05, i * 0.05);
+      const fa = w.m.root.rotation.y, hp0 = w.hp; const front = S(w.x + Math.sin(fa) * 0.6, w.z + Math.cos(fa) * 0.6, 0.4); const back = S(w.x - Math.sin(fa) * 0.6, w.z - Math.cos(fa) * 0.6, 0.4);
+      E.clear(); const rg = E.spawnAt('ringer', 2, 3, 20, 'walk'); rg.y = 0; rg.speed = 0; rg.bellT = 0.2; const sk = mk('skeleton', 3, 3.5); sk.speed = 1;
+      G.aimAt(2.5, 3.2); for (let i = 0; i < 25; i++) G.tick(1, 0.03); const stun = G._tyr().stun > 0, fast = sk.drumBuff > 0;
+      log.push([`warden: front blocked ${front.clinks === 1 && front.hits === 0}, back hits ${back.hits}; ringer gong stuns ${stun}, speeds up ${fast}`, front.clinks === 1 && back.hits === 1 && w.hp < hp0 && stun && fast]); E.clear(); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);
