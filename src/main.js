@@ -652,9 +652,9 @@ function exhausted() {
   // damaged). If that was its last life it falls and the next run starts over at wave 1. Coins are never taken.
   const left = run.lives - 1;
   if (left <= 0) {
-    save.camp = null; run.lives = 0;
+    wipeOut(); run.lives = 0;
     world.home?.collapse?.(); call('playCastleCollapse'); addTrauma(0.8); updateCastleHud();
-    banner('Your foot gave out!', 'With nobody stomping, the skeletons wrecked your castle. Back to wave 1!', 'boss', icon('CASTLE_ICONS', 'castlehit'));
+    banner('Your foot gave out!', 'With nobody stomping, the skeletons wrecked your castle. Everything is gone: start over from zero!', 'boss', icon('CASTLE_ICONS', 'castlehit'));
     endRun(true);
     return;
   }
@@ -678,7 +678,7 @@ function endRun(fell) {
 }
 function showTree() {
   state = 'tree';
-  $('treeTitle').textContent = run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell!' : 'Your foot needs a rest';
+  $('treeTitle').textContent = run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
   $('again').textContent = run.brk ? `Keep stomping · wave ${run.wave + 1}` : save.camp ? `Carry on at wave ${save.camp.wave}` : 'Start over at wave 1';
 
   $('sum').innerHTML = '';
@@ -941,6 +941,7 @@ function onHit(e, pos, kind) {
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
   else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'popout') { pow(['POP!', 'OUTTA THERE!', 'GOTCHA!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Popped it out of its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
   else if (kind === 'flip') pow(['FLIP!', 'TOPPLE!'], pos);
@@ -1032,12 +1033,16 @@ function onHomeHit(e, dmg = 1) {
   if (run.lives === 1) { call('playCastleWarning'); $('castle')?.classList.add('danger'); }
   updateCastleHud();
 }
+// v8d: the castle fell: the run is over for good. Coins and the whole skill tree are gone, back to wave 1
+function wipeOut() {
+  save.camp = null; save.coins = 0; save.owned = { bare: 1 }; persist();
+}
 function castleFell() {
   world.home?.collapse?.();
   call('playCastleCollapse'); call('stopMusic');
   slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
-  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins, then start over at wave 1!`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
-  save.camp = null;
+  banner('Your castle fell!', `You reached wave ${run.wave}. Everything is gone: start over with no coins and no upgrades.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  wipeOut();
   updateCastleHud();
   endRun(true);
 }

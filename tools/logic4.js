@@ -29,12 +29,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       S(sk.x, sk.z); const f1 = sk.mode === 'flung'; step(20); const back = sk.mode === 'walk' && Math.hypot(sk.x - 3, sk.z + 1) > 0.4;
       S(sk.x, sk.z); const down = sk.mode === 'down' && !gone(sk); S(sk.x, sk.z);
       log.push(['skeleton: knocked back, knocked flat on the 2nd stomp, smashed on the 3rd', f1 && back && down && gone(sk)]); }
-    // v8: climbing out of the grave: a stomp whacks it back down; three whacks smash it
-    { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); const climbs = c.climb && c.mode === 'rise' && c.y < -1;
-      c.mt = c.riseT * 0.3; S(c.x, c.z); const backDown = c.mode === 'rise' && c.mt <= c.riseT * 0.06;
-      c.mt = c.riseT * 0.3; S(c.x, c.z); c.mt = c.riseT * 0.3; S(c.x, c.z);
+    // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
+    { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
+      c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);
+      step(30); S(c.x, c.z); const down = c.mode === 'down'; S(c.x, c.z);
       const c2 = E.spawn('skeleton', { x: -4, z: -3 }, 1); for (let i = 0; i < 60; i++) step(1);
-      log.push(['climb: whacked back into the grave, 3 whacks smash it, otherwise it climbs out', climbs && backDown && gone(c) && c2.mode === 'walk' && c2.y >= 0]); }
+      log.push(['climb: a stomp pops it out of the grave (1st hit), 2 more finish it, otherwise it climbs out', climbs && popped && down && gone(c) && c2.mode === 'walk' && c2.y >= 0]); }
     // big bones: 4 hits at damage 1, then splits into 2 bonelings
     E.clear(); let bg = mk('big', 0, -2); const before = E.list.length;
     for (let i = 0; i < 4; i++) { bg.z = -2; bg.x = 0; S(0, -2, 0.6); }

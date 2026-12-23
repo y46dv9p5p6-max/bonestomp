@@ -271,14 +271,15 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
         continue;
       }
-      // still climbing out of the grave: protected
+      // v8d: stomped while climbing out: it is popped straight out of the grave in a burst of dirt and takes the hit
       if (e.mode === 'rise' && e.climb && e.mt > e.riseT * 0.06) {
-        // v8: whack-a-skeleton: back down into the grave it goes (three whacks and it is done for)
-        res.hits++; e.flash = 0.8; e.whacks++;
-        fx.dirt(e.x, e.z, 10); fx.bones(at(e, 0.1), 2, false); say(e.x, 'playMoleBonk');
-        if (e.whacks >= 3 || opts.blast || (opts.crit && Math.random() < 0.5)) { e.y = 0; kill(e, 'smash'); continue; }
-        e.mt = Math.min(e.mt, e.riseT * 0.05);
-        hooks.onHit(e, at(e, 0.3), 'whack');
+        res.hits++; e.flash = 1;
+        e.mode = 'walk'; e.mt = 0; e.y = 0; e.m.setRise(0, false); e.climb = false;
+        fx.dirt(e.x, e.z, 18); fx.dust?.(e.x, e.z, 0.5); say(e.x, 'playDig');
+        if (hit(e, st, opts) === 'armor') res.armor++;
+        if (e.mode === 'flung') { e.vy *= 1.8; e.fvx *= 0.55; e.fvz *= 0.55; }   // a higher hop up out of the hole
+        else if (e.mode === 'walk' && list.includes(e)) e.vy = 4;
+        hooks.onHit(e, at(e, 0.6), 'popout');
         continue;
       }
       if (e.mode === 'rise' && e.mt < (e.riseT || e.T.rise) * 0.85) {

@@ -13,10 +13,10 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 - Point at the skeletons. The foot stomps on its own.
 - Skeletons climb out of graves in a ring around your **castle**, hand over hand. Stomp one while it climbs to whack it back into its grave (three whacks smash it).
-- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three it falls and you start over at wave 1.
+- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three it falls, the run is over for good: coins and the whole skill tree are reset and you start from zero at wave 1.
 - Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
-- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). If that was its last life, it falls and you start over at wave 1. Coins are never lost.
+- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). If that was its last life, it falls and you start from zero (no coins, no upgrades, wave 1).
 - Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
 - Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
 - Two maps: the experimental **lava** map and the **meadow** (button in the top bar).
@@ -25,7 +25,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 | Enemy | From wave | How to beat it |
 |---|---|---|
-| Skeleton | 1 | Three stomps: the first knocks it back toward its grave, the second knocks it flat, the third smashes it. Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
+| Skeleton | 1 | Three stomps: the first knocks it back and knocks off an arm (cracked, crooked skull), the second knocks it flat, the third smashes it. Stomping one while it climbs out pops it straight out of its grave (that counts as the first hit). Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
 | Boneling | 2 | Tiny and comes in packs; one stomp each |
 | Barrel Roller | 3 | Rolls in fast; the first stomp smashes the barrel |
 | Bone Knight | 4 | The first stomp knocks off its helmet and shield |

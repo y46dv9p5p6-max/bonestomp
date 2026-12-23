@@ -1332,7 +1332,7 @@ export function build(opts = {}) {
     }
     if (NEWV.includes(variant)) applyNew(pk);
     if (S.climb) climbPose();
-    if (S.dmg >= 2) head.rotation.z += 0.22;
+    if (S.dmg >= 1) head.rotation.z += S.dmg >= 2 ? 0.34 : 0.28;   // knocked crooked
     // anger glint
     glint.visible = an > 0.02;
     glint.scale.setScalar(0.5 + 0.5 * an + Math.sin(t * 8) * 0.08 * an);
@@ -1401,7 +1401,35 @@ export function build(opts = {}) {
     // t = time in seconds; the heap twitches while you keep calling it. setFlail(null) stops it.
     setFlail(t) { if (t == null || t === false) { S.flail = 0; } else { S.flail = 1; S.flailT = t; } apply(); },
     // v8: knocked about: 1 = lost its left forearm, 2 = lost its jaw too (and the skull sits crooked)
-    setDamage(n) { S.dmg = n; if (AL.elbow) AL.elbow.visible = n < 1; if (jaw) jaw.visible = n < 2; apply(); },
+    // v8d: visible damage. 1st hit: the whole left arm is knocked off and the skull cracks and tilts; 2nd: the jaw goes too
+    setDamage(n) {
+      S.dmg = n;
+      if (AL.sh) AL.sh.visible = n < 1; else if (AL.elbow) AL.elbow.visible = n < 1;
+      if (jaw) jaw.visible = n < 2;
+      if (n >= 1 && !head.userData.crack) {
+        const sk = head.children.find(c => c.isMesh && c.geometry);
+        if (sk) {
+          sk.geometry.computeBoundingBox(); const bb = sk.geometry.boundingBox, c0 = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+          const crack = new THREE.Group(), mat = m.paint, t = Math.max(0.012, sz.x * 0.07);
+          // a jagged crack from the crown down toward the eye socket, lying on the skull's (ellipsoid) surface
+          const pts = [[-0.08, 0.5], [0.1, 0.36], [-0.04, 0.22], [0.14, 0.08], [0.06, -0.04]].map(([x, y]) => {
+            const px = c0.x + sz.x * x, py = c0.y + sz.y * y, u = (px - c0.x) / (sz.x / 2), v = (py - c0.y) / (sz.y / 2);
+            return new THREE.Vector3(px, py, c0.z + (sz.z / 2) * Math.sqrt(Math.max(0.05, 1 - u * u - v * v)) * 0.97);
+          });
+          for (let i = 0; i < pts.length - 1; i++) {
+            const a2 = pts[i], b2 = pts[i + 1], L2 = a2.distanceTo(b2);
+            const seg = new THREE.Mesh(new THREE.BoxGeometry(t, L2 + t * 0.8, t * 1.6), mat);
+            seg.position.copy(a2).add(b2).multiplyScalar(0.5);
+            seg.lookAt(seg.position.clone().add(new THREE.Vector3(0, 0, 1)));
+            seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b2.clone().sub(a2).normalize());
+            crack.add(seg);
+          }
+          head.add(crack); head.userData.crack = crack;
+        }
+      }
+      if (head.userData.crack) head.userData.crack.visible = n >= 1;
+      apply();
+    },
     setRise(k, climb) { S.rise = clamp01(k); if (climb !== undefined) S.climb = climb; apply(); },
     // per-instance white hit flash (k 0..1); materials are cloned lazily on the first flash
     setFlash(k) { flash(clamp01(k)); },
