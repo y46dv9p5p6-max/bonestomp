@@ -1587,7 +1587,7 @@ function impact(x, z) {
   const res = enemies.stomp(x, z, r, st, opts);
   if (run.zapT > 0) chainZap(x, z, r);
   if (!res.hits) sealStomp(x, z);
-  world.footprint?.(x, z, foot.root.rotation.y, Math.min(2.2, 0.55 + r * 0.55));
+  world.footprint?.(x, z, foot.root.rotation.y, Math.min(1.6, 0.5 + r * 0.45), st.gear);
   stompPowers(x, z, r); stompProps(x, z, r);
   if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
   callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);

@@ -1289,36 +1289,67 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
   };
   const rimGeo = ev(G.pit_rim);
 
-  // ---- v8h: footprints: every stomp leaves a print that fades (on lava it glows hot and cools down)
-  const printTex = canvasTex(128, 192, (g, w, h) => {
+  // ---- v8h: footprints: every stomp leaves a soft print in the ground's own colour that fades away.
+  // The shape follows the foot's gear: bare toes, a sock, a sandal sole, sneaker tread or a chunky boot.
+  const PRINT_KIND = { bare: 'bare', sock: 'sock', sandal: 'sandal', sneaker: 'sneaker', boot: 'boot', steel: 'boot', gold: 'gold' };
+  const printTexes = {};
+  const printTex = kind => printTexes[kind] || (printTexes[kind] = canvasTex(128, 192, (g, w, h) => {
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    const blob = (x, y, rx, ry, a = 0, al = 1) => { g.save(); g.translate(x, y); g.rotate(a); g.globalAlpha = al; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 6.283); g.fill(); g.restore(); };
-    g.filter = 'blur(3px)'; g.fillStyle = '#fff';
-    blob(64, 120, 34, 50, 0.08); blob(60, 168, 26, 20); blob(66, 92, 38, 26, 0.1, 0.9);   // sole, heel, ball
-    for (const [x, y, r] of [[34, 44, 15], [58, 34, 12], [78, 36, 10], [95, 44, 9], [108, 56, 8]]) blob(x, y, r, r * 1.2);   // toes
-  }, false);
+    const blob = (x, y, rx, ry, a = 0) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 6.283); g.fill(); g.restore(); };
+    const sole = (pad = 0) => {      // a shoe outline: wide at the ball, narrow waist, round heel
+      g.beginPath(); g.moveTo(64, 14 - pad);
+      g.bezierCurveTo(104 + pad, 14, 112 + pad, 70, 100 + pad, 104); g.bezierCurveTo(92, 124, 90, 140, 92 + pad, 160);
+      g.bezierCurveTo(94, 186 + pad, 38, 186 + pad, 40 - pad, 160); g.bezierCurveTo(42, 140, 36, 122, 26 - pad, 100);
+      g.bezierCurveTo(14 - pad, 64, 26, 14, 64, 14 - pad); g.fill();
+    };
+    g.fillStyle = '#fff';
+    if (kind === 'bare' || kind === 'sock') {
+      g.filter = kind === 'sock' ? 'blur(5px)' : 'blur(2.5px)';
+      blob(64, 122, 30, 46, 0.08); blob(61, 166, 25, 19); blob(66, 92, 36, 24, 0.1);
+      if (kind === 'bare') for (const [x, y, r] of [[36, 46, 13], [58, 36, 10], [77, 38, 8.5], [93, 46, 7.5], [105, 58, 6.5]]) blob(x, y, r, r * 1.2);
+      else blob(68, 58, 40, 24, 0.12);                 // a sock: the toes blur into one soft pad
+    } else {
+      g.filter = 'blur(1.5px)'; sole();
+      g.filter = 'none'; g.fillStyle = 'rgba(0,0,0,0.55)';
+      if (kind === 'sandal') { g.fillRect(30, 104, 70, 6); }
+      if (kind === 'sneaker') for (let y = 30; y < 176; y += 12) { g.beginPath(); for (let x = 24; x <= 106; x += 10) g.lineTo(x, y + ((x / 10) & 1 ? 4 : -2)); g.lineWidth = 3.5; g.strokeStyle = 'rgba(0,0,0,0.5)'; g.stroke(); }
+      if (kind === 'boot' || kind === 'gold') {
+        g.fillRect(20, 128, 90, 12);                      // the gap in front of the heel block
+        for (let y = 26; y < 120; y += 18) for (let x = 30 + ((y / 18) & 1) * 9; x < 100; x += 18) g.fillRect(x, y, 10, 10);
+        for (let y = 148; y < 178; y += 14) for (let x = 46; x < 88; x += 14) g.fillRect(x, y, 8, 8);
+        if (kind === 'gold') {           // the golden boot stamps a star into its heel
+          g.fillStyle = '#fff'; g.fillRect(44, 144, 44, 36); g.fillStyle = 'rgba(0,0,0,0.6)'; g.beginPath();
+          for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, r = i & 1 ? 6 : 15; g.lineTo(66 + Math.cos(a) * r, 162 + Math.sin(a) * r); }
+          g.fill();
+        }
+      }
+    }
+  }, false));
   const printGeo = flatQuad(1);
   const prints = [];
-  function footprint(x, z, rot = 0, size = 1) {
+  const PRINT_COL = { lava: [0x0a0605, 0.42], meadow: [0x24561a, 0.2] };
+  function footprint(x, z, rot = 0, size = 1, gear = 'bare') {
     if (!onFieldXZ(x, z)) return;
-    let p = prints.length >= 12 ? prints.shift() : null;
+    let p = prints.length >= 10 ? prints.shift() : null;
     if (!p) {
-      const mat = new THREE.MeshStandardMaterial({ color: 0x2a1a0c, alphaMap: printTex, transparent: true, depthWrite: false, roughness: 0.95,
-        emissive: 0xff5a10, emissiveMap: printTex, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: false, roughness: 1,
+        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
       p = { m: new THREE.Mesh(printGeo, mat) }; p.m.renderOrder = 1; p.m.receiveShadow = true; root.add(p.m);
     }
-    p.age = 0; p.lava = theme === 'lava';
-    p.m.material.color.set(p.lava ? 0x2a1a0c : 0x1c4a0e);
-    p.m.position.set(x, 0.014, z); p.m.rotation.y = rot; p.m.scale.set(size * 1.05, 1, size * 1.55); p.m.visible = true;
+    const kind = PRINT_KIND[gear] || 'bare', tex = printTex(kind);
+    if (p.m.material.alphaMap !== tex) { p.m.material.alphaMap = tex; p.m.material.needsUpdate = true; }
+    const [col, op] = PRINT_COL[theme] || PRINT_COL.meadow;
+    p.m.material.color.set(col); p.op = op; p.age = 0;
+    const wide = kind === 'boot' || kind === 'gold' ? 1.12 : 1;
+    p.m.position.set(x, 0.014, z); p.m.rotation.y = rot; p.m.scale.set(size * 1.0 * wide, 1, size * 1.5 * wide); p.m.visible = true;
     prints.push(p);
   }
   function updatePrints(dt) {
     for (const p of prints) {
       if (!p.m.visible) continue;
       p.age += dt;
-      const k = Math.max(0, 1 - p.age / 7), fade = Math.min(1, k * 3);
-      p.m.material.opacity = (p.lava ? 0.7 : 0.38) * fade * Math.min(1, p.age * 12);
-      p.m.material.emissiveIntensity = p.lava ? 2.6 * Math.exp(-p.age * 0.7) : 0;
+      const k = Math.max(0, 1 - p.age / 5);
+      p.m.material.opacity = p.op * Math.min(1, k * 2.5) * Math.min(1, p.age * 10);
       if (k <= 0) p.m.visible = false;
     }
   }

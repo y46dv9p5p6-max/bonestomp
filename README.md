@@ -23,7 +23,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - **Winter storm** (the Freeze bubble and the Blizzard event): a blizzard front sweeps across the map and freezes everything it passes: snowy ground and trees, the lava sea turns to ice, the lava fall freezes, skeletons get stuck in ice blocks. A few seconds later a second storm sweeps back the other way and thaws it all.
 - **Conga line** (random event from wave 3): a skeleton in a party hat dances toward the castle with a line of bonelings behind it. Stomp the leader and the line scatters; squash every dancer for a big coin bonus.
 - **Thunder stomps** bubble: for 7 seconds every stomp also arcs lightning to the two nearest skeletons.
-- **Footprints**: every stomp leaves a print on the ground that fades away; on the lava map it glows hot and cools down.
+- **Footprints**: every stomp leaves a soft print in the ground's own colour that fades after a few seconds. The print matches the foot's gear: bare toes, a sock, a sandal sole, sneaker tread, a lug-soled boot, or the golden boot with a star in its heel.
 - **Seal a grave**: stomp an empty grave 3 times quickly and a stone lid with crossed chains and a glowing rune slams onto it. No skeleton climbs out of it for 15 seconds (at most 2 graves sealed at once).
 - **Trophies** (18) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
 - Only about 1 in 10 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
