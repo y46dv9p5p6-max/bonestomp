@@ -73,7 +73,7 @@ export const NODES = [
   { id: 'scare', b: 'garden', name: 'Scarecrow', desc: 'Skeletons near your castle walk 30% slower.', cost: 120, x: 268, lv: 3.4, req: 'fence' },
   { id: 'thorns', b: 'garden', name: 'Thorn hedge', desc: 'Skeletons at your castle take 40% longer to bash it, per rank. More time to stomp them!', cost: [160, 380], x: 254, lv: 4.6, req: 'scare' },
   { id: 'sprinkler', b: 'garden', name: 'Sprinkler', desc: 'Every 9 seconds a sprinkler blasts skeletons away from your castle.', cost: 450, x: 268, lv: 5.85, req: 'thorns' },
-  { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'walls'], desc: '+1 castle life per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
+  { id: 'walls', b: 'garden', name: 'Stone walls', icon: ['CASTLE_ICONS', 'walls'], desc: '+35 castle HP per rank.', cost: [400, 1400], x: 318, lv: 4.35, req: 'scare' },
   { id: 'archers', b: 'garden', name: 'Archer tower', desc: 'Archers on your castle shoot the nearest skeleton. Every arrow counts as a stomp. They shoot faster with each rank.', cost: [260, 600, 1300], x: 372, lv: 5.55, req: 'walls' },
   { id: 'catapult', b: 'garden', name: 'Catapult', desc: 'Every 10 seconds your castle lobs a boulder into the biggest crowd of enemies.', cost: 1600, x: 404, lv: 6.75, req: 'archers' },
   { id: 'gnome', b: 'garden', name: 'Garden gnome', desc: 'A grumpy gnome bonks the skeleton closest to your castle every 6 seconds.', cost: 850, x: 300, lv: 7.15, req: 'sprinkler' },
@@ -102,6 +102,7 @@ export function stats(owned) {
     gear: [...GEAR_ORDER].reverse().find(has) || 'bare',
     energy: 34 * (has('sock') ? 1.2 : 1) + 10 * r('massage'),   // v8c: a bit more to start with (v7: 28)
     lives: 3 + r('walls'),
+    castleHp: 100 + 35 * r('walls'),   // v8h: the castle has HP now
     windup: 1 + 0.4 * r('thorns'),
     drain: 1 - 0.07 * r('stretch'),
     stompCost: has('iron') ? 0.25 : 0.5,

@@ -101,13 +101,14 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     G.drop('mega', 2, -1); const orb = G.orbs[G.orbs.length - 1]; orb.t = 1;
     const megaBefore = G.run.mega; G.impact(2, -1); orb.b.update(0.05, 0, null); orb.b.update(0.05, 0, null); log.push(['power-up collected', !G.orbs.includes(orb) && G.run.mega >= megaBefore + 5]);
     // v7 castle: a skeleton that reaches the castle winds up and bashes it (one life); stomping during the wind-up saves it
-    E.clear(); { const H = G.world.home || G.world.hoard || { x: 0, z: 3.7, r: 0.95 }; G.run.lives = G.run.maxLives = 3;
+    E.clear(); { const H = G.world.home || G.world.hoard || { x: 0, z: 3.7, r: 0.95 }; G.run.hp = G.run.maxHp = 100;
       const a1 = mk('skeleton', H.x, H.z - 2.2); a1.speed = 1.4; let n = 0; while (a1.mode !== 'attack' && n++ < 400) step(1);
-      const attacking = a1.mode === 'attack'; S(a1.x, a1.z); log.push(['skeleton attacks castle, stomp in wind-up saves it', attacking && G.run.lives === 3]);
+      const attacking = a1.mode === 'attack'; S(a1.x, a1.z); log.push(['skeleton attacks castle, stomp in wind-up saves it', attacking && G.run.hp === 100]);
       E.clear(); const a2 = mk('skeleton', H.x + 0.3, H.z - 1.9); a2.speed = 1.4; n = 0; while (E.list.includes(a2) && n++ < 600) step(1);
-      log.push(['bash costs one castle life', G.run.lives === 2]);
+      log.push(['a skeleton bash costs a few castle HP, not a third', G.run.hp < 100 && G.run.hp >= 90]);
+      G.run.hp = 12;
       for (let k = 0; k < 2; k++) { E.clear(); const a = mk('skeleton', H.x - 0.3, H.z - 1.9); a.speed = 1.4; n = 0; while (E.list.includes(a) && n++ < 600) step(1); }
-      log.push(['three bashes: castle falls, run over', G.run.lives === 0 && G.state === 'rest']);
+      log.push(['castle at 0 HP falls, run over', G.run.hp === 0 && G.state === 'rest']);
       G.startRun(); G.run.energy = 9999; E.clear(); G.run.queue = []; }
     // golden: three stomps
     E.clear(); { const gd = mk('golden', -2, 0); gd.speed = 0; S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive1 = E.list.includes(gd); S(-2, 0); gd.x = -2; gd.z = 0; gd.mode = 'walk'; const alive2 = E.list.includes(gd); S(-2, 0); step(3);

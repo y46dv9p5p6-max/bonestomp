@@ -255,8 +255,25 @@ export function build(opts = {}) {
     const sk = base.joints.head.clone(true); sk.position.set(0, -0.2, 0); sk.scale.setScalar(0.78); sk.rotation.set(0, Math.PI / 2, 0); peek.add(sk);
     const handG = new THREE.SphereGeometry(0.055, 10, 8);
     for (const z of [-0.2, 0.2]) mesh(handG, base.joints.body.children[0].material, peek, [0.02, -0.12, z]);
+    // v8h: once the barrel is smashed it still wears what's left of it: jagged staves round its hips on one hoop
+    const wreck = grp(body, [0, 0.5, 0]);
+    {
+      const N = 14, R0 = 0.215;
+      for (let i = 0; i < N; i++) {
+        if (i === 5) continue;                                     // a stave is missing
+        const a = i / N * Math.PI * 2, h = 0.2 + ((i * 7) % 5) * 0.04;   // jagged broken tops
+        const st = mesh(new THREE.BoxGeometry(0.1, h, 0.035), i % 3 ? m.wood : m.woodD, wreck,
+          [Math.sin(a) * R0, h / 2 - 0.14, Math.cos(a) * R0], [0, a, 0], null, 'wreck');
+        st.rotation.order = 'YXZ'; st.rotation.x = 0.14 + ((i * 3) % 4) * 0.03;   // flaring out a little
+      }
+      for (const y of [-0.1, 0.0]) mesh(g.hoop, m.iron, wreck, [0, y, 0], [Math.PI / 2, 0, 0], [0.74 + y * 0.6, 0.74 + y * 0.6, 1], 'wreck-hoop');
+      const dang = mesh(new THREE.BoxGeometry(0.08, 0.24, 0.03), m.woodD, wreck, [0.2, -0.12, 0.1], [0.1, 0.9, 0.5], null, 'wreck');   // a cracked stave hanging off
+      X.dang = dang;
+    }
     X.on = true; X.roll = 0;
     post = () => {
+      wreck.visible = !X.on;
+      if (X.dang) X.dang.rotation.z = 0.5 + Math.sin(X.t * 9) * 0.25;
       roll.visible = peek.visible = X.on && S.collapsed < 0.3;
       fig.visible = !X.on || S.collapsed >= 0.3;
       brl.rotation.x = X.roll;

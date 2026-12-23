@@ -1862,11 +1862,12 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     };
     const bodies = [0, 1, 2, 3].map(i => build(CP['castle_' + i]));
     // v8g: soot: every lost life makes the castle visibly darker and more scorched (bodies and roofs)
-    const SOOT = [1, 0.6, 0.36, 0.6];
+    const SOOT = [1, 0.74, 0.6, 0.47, 0.36, 0.27, 0.6];   // v8h: 6 stages by HP (index 6 = the collapsed heap)
     const sootMat = (base, k) => { if (k === 1) return base; const m = base.clone(); m.color.setRGB(k * 1.04, k, k * 0.94); m.onBeforeCompile = base.onBeforeCompile; m.customProgramCacheKey = base.customProgramCacheKey; return m; };
     const SOOTM = SOOT.map(k => new Map([[clay, sootMat(clay, k)], [glossM, sootMat(glossM, k)]]));
     const sootify = (o, L) => o.traverse(m => { if (!m.isMesh) return; m.userData.mat0 ||= m.material; const r = SOOTM[L].get(m.userData.mat0); if (r) m.material = r; });
-    bodies.forEach((b, i) => sootify(b, i));
+    bodies.forEach((b, i) => sootify(b, i === 3 ? 6 : i * 2));
+    let wear = 0;   // v8h: the worse half-step inside a damage level (more soot, smoke and fire)
     const roofFL = [build(CP.roof_fl_0), build(CP.roof_fl_1)], roofFR = build(CP.roof_fr), roofK = build(CP.roof_k);
     const flags = [0, 1, 2].map(i => build(CP['flag_' + i], roofK, CP['flag_' + i].pos.clone().sub(CP.roof_k.pos)));
     const flag3 = build(CP.flag_3);
@@ -1954,10 +1955,17 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     const at = (x, y, z) => lp.set(x, y, z).applyMatrix4(pivot.matrixWorld);
     function configure() {
       const L = level;
+      const stage = Math.min(5, L * 2 + wear);
       bodies.forEach((b, i) => { b.visible = i === L; b.position.set(0, 0, 0); b.scale.set(1, 1, 1); });
+      if (L < 3) sootify(bodies[L], stage);
       restore(roofFL[0], pivot); restore(roofFL[1], pivot); restore(roofK, pivot); restore(roofFR, pivot);
       roofFL[0].visible = L === 0; roofFL[1].visible = false;   // v8g: the first hit blows the front-left roof clean off roofK.visible = L < 3; roofFR.visible = L < 3;
-      for (const o of [roofK, roofFR, ...roofFL]) sootify(o, Math.min(L, 2));
+      for (const o of [roofK, roofFR, ...roofFL]) sootify(o, L < 3 ? stage : 4);
+      if (stage === 1) {                                              // v8h: first scratches: the front roofs knocked crooked
+        roofFL[0].quaternion.multiply(roofTilt.setFromEuler(e.set(0.1, 0, 0.2)));
+        roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.02, 0, -0.06)));
+        roofFR.quaternion.multiply(roofTilt.setFromEuler(e.set(-0.05, 0, 0.14)));
+      }
       if (L === 1) {                                                  // v8g: already crooked after the first hit
         roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.04, 0, -0.09)));
         roofFR.quaternion.multiply(roofTilt.setFromEuler(e.set(-0.1, 0, 0.3)));
@@ -2133,22 +2141,23 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       winM.emissiveIntensity = 0.7 + 1.9 * glowK;
       lightH.intensity = lit1 ? 1.8 * glowK * (0.92 + 0.08 * Math.sin(T * 2.7)) : 0;
       haloH.material.opacity = lit1 ? 0.75 * glowK : 0;
-      if ((level === 1 || level === 2) && !col) {                       // v8g: grey smoke after one hit, thick black smoke and fire after two
+      const stg = col || level >= 3 ? 0 : level * 2 + wear;
+      if (stg >= 1) {                                                   // v8h: a wisp, then grey smoke, then flames, black smoke and fire, then ablaze
         smokeT += dt;
         pivot.updateMatrixWorld();
-        const bad = level === 2;
-        const SRC = bad ? [[0.62, 0.62, 0.32], [-0.62, 0.95, 0.3], [0, 1.25, 0.1]] : [[-0.62, 1.0, 0.3]];
-        if (Math.random() < dt * (bad ? 16 : 6)) {
+        const bad = stg >= 3, RATE = [0, 3, 6, 11, 16, 26][stg], FIRE = [0, 0, 5, 12, 22, 38][stg];
+        const SRC = stg >= 4 ? [[0.62, 0.62, 0.32], [-0.62, 0.95, 0.3], [0, 1.25, 0.1]] : stg === 3 ? [[-0.62, 1.0, 0.3], [0.62, 0.62, 0.32]] : [[-0.62, 1.0, 0.3]];
+        if (Math.random() < dt * RATE) {
           const [sx, sy, sz] = SRC[(Math.random() * SRC.length) | 0], src = at(sx + r2(-0.08, 0.08), sy, sz + r2(-0.08, 0.08));
           dust.emit({ x: src.x, y: src.y, z: src.z, vx: r2(0.05, 0.25), vy: r2(0.55, 0.95), vz: r2(-0.08, 0.08), drag: 0.6, g: -0.2,
             life: r2(2.0, 3.0), s0: r2(0.14, 0.2), s1: bad ? r2(0.8, 1.15) : r2(0.55, 0.75),
             col: bad ? [0x3a3438, 0x4a4448, 0x2c272b][(Math.random() * 3) | 0] : [0x9c96a0, 0xaaa4ae, 0x8a8590][(Math.random() * 3) | 0], a: bad ? 0.72 : 0.5 });
         }
         // flames: bright licks at the base of each smoke source
-        if (Math.random() < dt * (bad ? 22 : 5)) {
+        if (Math.random() < dt * FIRE) {
           const [sx, sy, sz] = SRC[(Math.random() * SRC.length) | 0], w = at(sx + r2(-0.09, 0.09), sy - 0.06, sz + r2(-0.05, 0.05));
-          sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-0.15, 0.15), vy: r2(0.5, 1.2), vz: r2(-0.15, 0.15), drag: 1.4, life: r2(0.35, 0.7),
-            s0: bad ? r2(0.18, 0.28) : r2(0.1, 0.16), s1: 0.02, col: [0xff7a1a, 0xffb02e, 0xffe07a][(Math.random() * 3) | 0] });
+          sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-0.15, 0.15), vy: r2(0.5, 1.2) * (stg === 5 ? 1.4 : 1), vz: r2(-0.15, 0.15), drag: 1.4, life: r2(0.35, 0.7),
+            s0: stg === 5 ? r2(0.24, 0.36) : bad ? r2(0.18, 0.28) : r2(0.1, 0.16), s1: 0.02, col: [0xff7a1a, 0xffb02e, 0xffe07a][(Math.random() * 3) | 0] });
         }
       }
     }
@@ -2157,7 +2166,8 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       x: HOARD.x, z: HOARD.z, r: HOARD.r, root: grp,
       get level() { return col ? 3 : level; },
       setDamage, hit, collapse,
-      reset() { stopAnims(); level = 0; sq = sqv = 0; shT = 9; configure(); },
+      setWear(w) { w = w ? 1 : 0; if (w === wear) return; wear = w; if (!col) { configure(); if (w) { dustAt(0, 0.8, 0.35, 8, 0.3, 0x6a6468); debris(0.3, 0.7, 0.35, 4, 0.8); } } },
+      reset() { stopAnims(); level = 0; wear = 0; sq = sqv = 0; shT = 9; configure(); },
       // world position above the castle (for floaters, hearts lost, etc.)
       top() { grp.updateMatrixWorld(); const lv = col ? 3 : level; return grp.localToWorld(new THREE.Vector3(0, lv >= 3 ? 0.95 : lv === 2 ? 1.85 : 2.1, 0.25)); },
       nudge(k) { flagK = Math.min(2, flagK + k * 1.5); sqv += 0.6 * k; },     // nearby stomps: the flag flutters, a tiny wobble
@@ -3383,7 +3393,7 @@ void main() {
     setDetail(k) { for (const im of tuftMeshes) im.count = Math.max(1, Math.round(im.userData.full * Math.max(0.2, Math.min(1, k)))); },
     gnome: () => gnomeH,
     // v7: the castle with 3 lives { x, z, r, root, level, setDamage(0..3, animate = true), hit(power = 1, fromX, fromZ), collapse(), reset(), top() -> Vector3 }
-    home: { x: home.x, z: home.z, r: home.r, root: home.root, get level() { return home.level; }, setDamage: home.setDamage, hit: home.hit, collapse: home.collapse, reset: home.reset, top: home.top },
+    home: { x: home.x, z: home.z, r: home.r, root: home.root, get level() { return home.level; }, setDamage: home.setDamage, setWear: home.setWear, hit: home.hit, collapse: home.collapse, reset: home.reset, top: home.top },
     // compatibility shim for code written for the v5 treasure hoard (no-ops; take() returns the castle top)
     hoard: { x: home.x, z: home.z, r: home.r, root: home.root, setAmount() {}, take: () => home.top(), give() {}, top: home.top, amount: 1 },
     sun, hemi, root,

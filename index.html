@@ -67,18 +67,25 @@ button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
 #cards h2{margin:0;font:700 clamp(30px,5vw,48px)/1 Fredoka,system-ui;text-shadow:0 4px 0 #0005;animation:cardsT .5s cubic-bezier(.3,1.6,.5,1)}
 #cards p{margin:8px 0 22px;opacity:.85;font-size:16px}
 #cardRow{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;padding:0 12px}
-.pcard{width:190px;min-height:250px;border:0;border-radius:22px;padding:18px 14px;background:linear-gradient(170deg,#ffffff,#e7f7ec);color:#1f4a33;box-shadow:0 8px 0 #2f6b48,0 18px 40px #0006;cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:cardIn .55s cubic-bezier(.3,1.5,.5,1) forwards;transition:transform .15s}
-.pcard:hover,.pcard:focus-visible{transform:translateY(-10px) rotate(-1.5deg) scale(1.04);outline:none}
-.pcard .ci{width:84px;height:84px;line-height:0}.pcard .ci svg{width:84px;height:84px}
-.pcard b{font-size:21px;line-height:1.1}.pcard span{font-size:14px;line-height:1.35;opacity:.9}
-.pcard.rare{background:linear-gradient(170deg,#fff4c2,#ffc94a);box-shadow:0 8px 0 #b0700a,0 0 30px #ffd23f99,0 18px 40px #0006;color:#5a3200}
-.pcard.rare::before{content:'RARE';font-size:12px;letter-spacing:2px;background:#ff8a1f;color:#fff;padding:3px 10px;border-radius:9px}
+.pcard{width:190px;min-height:250px;border:0;padding:0;background:none;cursor:pointer;font:inherit;color:inherit;opacity:0;animation:cardIn .55s cubic-bezier(.3,1.5,.5,1) forwards;perspective:640px;display:flex;-webkit-tap-highlight-color:transparent}
+.pcard:focus-visible{outline:none}
+/* v8h: the face is moved by a spring (main.js cardFX): it tilts toward the cursor, swings with the mouse's speed and pops on hover */
+.pface{--edge:#2f6b48;--ring:#ffffff;--glow:#7dffb0;--lift:0px;position:relative;flex:1;box-sizing:border-box;border-radius:22px;padding:18px 14px;background:linear-gradient(170deg,#ffffff,#e7f7ec);color:#1f4a33;display:flex;flex-direction:column;align-items:center;gap:10px;will-change:transform;transform-style:preserve-3d;
+  box-shadow:0 8px 0 var(--edge),var(--sx,0px) calc(18px + var(--lift)) calc(40px + var(--lift)) #0006}
+.pface::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .2s;background:radial-gradient(circle at var(--gx,50%) var(--gy,30%),#ffffffd0,#ffffff00 55%);mix-blend-mode:soft-light}
+.pcard.hot .pface{box-shadow:0 0 0 4px var(--ring),0 0 0 8px var(--glow),0 0 26px 8px var(--glow),0 8px 0 var(--edge),var(--sx,0px) calc(18px + var(--lift)) calc(40px + var(--lift)) #0007;animation:ringPulse 1.1s ease-in-out infinite}
+.pcard.hot .pface::after{opacity:1}
+@keyframes ringPulse{50%{box-shadow:0 0 0 4px var(--ring),0 0 0 9px var(--glow),0 0 38px 12px var(--glow),0 8px 0 var(--edge),var(--sx,0px) calc(18px + var(--lift)) calc(40px + var(--lift)) #0007}}
+.pcard .ci{width:84px;height:84px;line-height:0;transform:translateZ(30px)}.pcard .ci svg{width:84px;height:84px}
+.pcard b{font-size:21px;line-height:1.1;transform:translateZ(18px)}.pcard span{font-size:14px;line-height:1.35;opacity:.9}
+.pcard.rare .pface{--edge:#b0700a;--glow:#ffd23f;background:linear-gradient(170deg,#fff4c2,#ffc94a);color:#5a3200;box-shadow:0 8px 0 var(--edge),0 0 30px #ffd23f99,var(--sx,0px) calc(18px + var(--lift)) calc(40px + var(--lift)) #0006}
+.pcard.rare .pface::before{content:'RARE';font-size:12px;letter-spacing:2px;background:#ff8a1f;color:#fff;padding:3px 10px;border-radius:9px}
 .pcard.picked{animation:cardPick .5s ease-in forwards}.pcard.gone{animation:cardGone .35s ease-in forwards}
 @keyframes cardIn{0%{opacity:0;transform:translateY(80px) rotate(8deg) scale(.7)}100%{opacity:1;transform:none}}
 @keyframes cardPick{0%{transform:scale(1.05)}40%{transform:scale(1.18) rotate(-3deg)}100%{transform:scale(.3) translateY(-300px);opacity:0}}
 @keyframes cardGone{to{transform:translateY(90px) scale(.8);opacity:0}}
 @keyframes cardsT{0%{transform:scale(.3)}100%{transform:scale(1)}}
-@media (max-width:600px){#super{order:6}#super .sbar{width:60px}.pcard{width:150px;min-height:200px;padding:12px 10px}.pcard .ci,.pcard .ci svg{width:60px;height:60px}.pcard b{font-size:17px}}
+@media (max-width:600px){#super{order:6}#super .sbar{width:60px}.pcard{width:150px;min-height:200px}.pface{padding:12px 10px}.pcard .ci,.pcard .ci svg{width:60px;height:60px}.pcard b{font-size:17px}}
 #boss{position:fixed;left:50%;top:70px;
 transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-events:none}
 #boss b{font:700 20px/1 Fredoka,system-ui;color:#fff;text-shadow:0 2px 0 #6b1f12,0 4px 10px #0005}
@@ -110,15 +117,16 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 @keyframes pow{0%{scale:.2;opacity:0}18%{scale:1.25;opacity:1}30%{scale:1}75%{opacity:1}100%{opacity:0;scale:.9;margin-top:-30px}}
 .coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
 .coinfly svg{width:100%;height:100%}
-/* v8g: castle lives: three small bars */
+/* v8h: castle HP: one slim bar (a light chip shows the HP just lost) */
 .lives{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 6px;background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022}
 .lives .hico{width:26px;height:26px}
-.lives .segs{display:flex;gap:3px}
-.lives .segs i{width:14px;height:16px;border-radius:4px;background:linear-gradient(180deg,#ff7a5c,#e0402a);box-shadow:inset 0 -3px 0 #a8281a,0 1px 0 #fff;transition:background .3s,transform .3s}
-.lives .segs i.off{background:#d8cdb8;box-shadow:inset 0 2px 3px #0002;transform:scale(.85)}
-.lives.danger .segs i:not(.off){animation:lifeBlink .8s ease-in-out infinite}
+.lives .cbar{position:relative;display:block;width:70px;height:10px;border-radius:6px;background:#d8cdb8;box-shadow:inset 0 2px 3px #0002;overflow:hidden}
+.lives .cbar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.lives .cbar .trail{background:#fff3c4;transition:width .5s ease-in}
+.lives .cbar .fill{background:linear-gradient(#8fe06a,#46b336);box-shadow:inset 0 -2px 0 #0002;transition:width .2s ease-out}
+.lives.danger .cbar .fill{animation:lifeBlink .8s ease-in-out infinite}
 .lives.hit{animation:lifeShake .45s ease-out}
-@media (max-width:600px){.energy{flex-basis:calc(100% - 92px)!important}.lives{order:5;padding:4px 8px 4px 5px;gap:4px}.lives .hico{width:22px;height:22px}.lives .segs i{width:11px;height:14px}}
+@media (max-width:600px){.energy{flex-basis:calc(100% - 92px)!important}.lives{order:5;padding:4px 8px 4px 5px;gap:4px}.lives .hico{width:22px;height:22px}.lives .cbar{width:54px;height:9px}}
 @keyframes lifeBlink{50%{filter:brightness(1.6);transform:scale(1.12)}}
 @keyframes lifeShake{20%{transform:translateX(-5px) rotate(-3deg)}40%{transform:translateX(5px) rotate(3deg)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
 /* v8g: cloud wipe between maps */
@@ -301,7 +309,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
   <span class="pill" id="pCoins" title="Coins"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="nCoins">0</span></span>
   <span class="pill" id="wave"><i class="hico" id="wIco"></i><span id="waveT">Wave –</span></span>
   <div class="energy" title="Foot energy: drains over time, with every stomp, when an enemy crosses the line, and when you stub your toe"><i class="hico" id="eIco"></i><span>Energy</span><div class="bar" id="eBar"><i id="eFill"></i></div></div>
-  <div class="lives" id="castle" title="Castle lives: a skeleton that reaches the castle takes one. Lose them all and the castle falls." aria-label="Castle lives"><i class="hico" id="cIco"></i><span class="segs" id="cSegs"></span></div>
+  <div class="lives" id="castle" title="Castle HP: skeletons that reach the castle hurt it." aria-label="Castle HP"><i class="hico" id="cIco"></i><span class="cbar" id="cSegs"></span></div>
   <div id="super" title="Super Stomp: fills up as you squash skeletons. When it's full, your next stomp shakes the whole field."><b>SUPER</b><div class="sbar"><i id="sFill"></i></div></div>
   <button id="mapBtn" type="button">Map: lava</button>
   <button id="gfx" type="button">Graphics: fancy</button>
@@ -322,7 +330,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
 <section id="title" class="panel">
   <div class="card">
     <h1>Bonestomp</h1>
-    <p>Toy skeletons climb out of their graves to <b>bash your castle</b>. Three hits and it falls, and you lose everything.</p>
+    <p>Toy skeletons climb out of their graves to <b>bash your castle</b>. If its HP runs out it falls, and you lose everything.</p>
     <p>Point, and your giant foot stomps on its own. When SUPER is full, click for a Super Stomp. When your foot gets tired, spend your coins in the skill tree and carry on.</p>
     <p class="startline" id="loadTxt">Loading…</p><button id="start" type="button" disabled hidden aria-hidden="true" tabindex="-1"></button>
   </div>

@@ -164,6 +164,7 @@ const SPOOK = {
   ghost: new THREE.MeshPhysicalMaterial({ color: 0xbfe4ff, roughness: 0.3, emissive: 0x5aaaff, emissiveIntensity: 0.7, transparent: true, opacity: 0.22, depthWrite: false }),
 };
 const SPOOK_CYCLE = 3.6, SPOOK_SOLID = 1.9;
+const TINY_WIND = new Set(['boneling', 'mini', 'hlegs', 'htorso', 'bat', 'hopper', 'decoy']);
 const STILT_H = 0.62;
 const STILT = (() => {
   const wood = new THREE.MeshStandardMaterial({ color: 0xc98a4b, roughness: 0.6 }), strap = new THREE.MeshStandardMaterial({ color: 0xe8433a, roughness: 0.5 });
@@ -199,6 +200,28 @@ export function dress(type, m) {
   }
   if ((type === 'trick' || type === 'decoy') && m.joints?.head) { X.hat = jesterHat(); X.hat.traverse(o => { if (o.isMesh) o.userData.keep = 1; }); m.joints.head.add(X.hat); }
   return X;
+}
+// v8h: x-ray: a skeleton hidden behind the castle shows as a glowing outline with a faint fill. Every mesh gets a twin
+// child with this material; it only draws where something is in front of it (depthFunc: greater), so it moves with
+// every animation for free and costs nothing while switched off.
+const XRAY = new THREE.ShaderMaterial({
+  uniforms: { uCol: { value: new THREE.Color(0x2f9bff) }, uRim: { value: new THREE.Color(0xd8f2ff) } },
+  vertexShader: `varying vec3 vN; varying vec3 vV;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 uCol; uniform vec3 uRim; varying vec3 vN; varying vec3 vV;
+void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); float e = smoothstep(0.45, 0.9, rim);
+  gl_FragColor = vec4(mix(uCol, uRim, e * 0.55), 0.22 + 0.7 * e); }`,
+  transparent: true, depthWrite: false, depthTest: true, depthFunc: THREE.GreaterDepth,
+});
+function setXray(e, on) {
+  if (!!e.xrayOn === on) return;
+  e.xrayOn = on;
+  if (on && !e.xr) {
+    e.xr = [];
+    const meshes = []; e.m.root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.normal && o.visible !== undefined) meshes.push(o); });
+    for (const o of meshes) { const x = new THREE.Mesh(o.geometry, XRAY); x.userData.xr = 1; x.renderOrder = 20; x.castShadow = x.receiveShadow = false; x.raycast = () => {}; o.add(x); e.xr.push(x); }
+  }
+  if (e.xr) for (const x of e.xr) x.visible = on;
 }
 const TETHER_GEO = new THREE.CylinderGeometry(0.05, 0.05, 1, 8, 1, true).translate(0, 0.5, 0);
 const TETHER_MAT = new THREE.MeshBasicMaterial({ color: 0xc07bff, transparent: true, opacity: 0.75, depthWrite: false });
@@ -834,7 +857,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   // the accessory flies off
-  function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
+  function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.traverse(o => { if (o.userData.xr) o.visible = false; }); h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
   function kill(e, how, tag) {
     e.dead = true;
     dropLoot(e); dropHat(e);
@@ -1272,7 +1295,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         }
       } else if (e.mode === 'attack') {
         // v7: rears back, then bashes the castle (stomp it during the wind-up to stop it!)
-        const W0 = (e.T.boss ? 1.25 : 0.9) * (st.windup || 1), k = Math.min(1, e.mt / W0);
+        // v8h: longer wind-ups, longest for the tiny ones, so there is time to stomp them first
+        const W0 = (e.T.boss ? 1.7 : TINY_WIND.has(e.type) ? 2.0 : e.T.heavy ? 1.5 : 1.35) * (st.windup || 1), k = Math.min(1, e.mt / W0);
         m.setAngry(1); m.setWalk?.(e.phase, 0);
         e.flash = Math.max(e.flash, k > 0.5 ? 0.35 * (0.5 + 0.5 * Math.sin(e.mt * 30)) : 0);
         m.root.rotation.x = -0.4 * Math.sin(k * Math.PI / 2);
@@ -1363,7 +1387,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   function setShadowDetail(full) { if (SHADOW_FULL === full) return; SHADOW_FULL = full; for (const e of list) shadowify(e.m); }
   return {
     setShadowDetail,
-    spawn, spawnAt, conga, stomp, update, pushBack, area, list, freeze,
+    spawn, spawnAt, conga, setXray, stomp, update, pushBack, area, list, freeze,
     // v8f: one ordinary hit (castle archers): counts like a stomp, so a skeleton gets knocked back / flat / smashed
     poke(e, st) { if (!hittable(e) || e.mode === 'rise' || e.mode === 'flung' || e.under) return false; e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, {}); return true; },
     strike(e, st) { if (hittable(e) && e.mode !== 'rise') { e.flash = 1; if (e.frozen) { thaw(e); if (!e.T.boss) { kill(e, 'shatter'); return true; } } hit(e, st, { blast: true }); return true; } return false; },

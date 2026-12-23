@@ -1,6 +1,6 @@
 # Bonestomp
 
-A cartoon browser game. A giant foot follows your pointer and stomps by itself, and toy skeletons climb out of the graves around your little castle to smash it. Three hits and the castle falls.
+A cartoon browser game. A giant foot follows your pointer and stomps by itself, and toy skeletons climb out of the graves around your little castle to smash it. Skeletons that reach the castle chip away its HP; when it runs out, the castle falls.
 
 Made with [three.js](https://threejs.org/). The toys, the foot and the world props are modelled in Blender, and every sound is synthesised in the browser.
 
@@ -13,11 +13,11 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 - Point at the skeletons. The foot stomps on its own.
 - Skeletons climb out of graves in a ring around your **castle**, hand over hand. Stomp one while it climbs to whack it back into its grave (three whacks smash it).
-- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three it falls, the run is over for good: coins and the whole skill tree are reset and you start from zero at wave 1.
+- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it (tiny skeletons wind up longest). The castle has an **HP bar** (100 HP, +35 per Stone walls rank): tiny skeletons do about 3 damage, normal ones 6, big ones and bosses much more. The castle shows 6 damage stages (crooked roofs, a roof blown off, smoke, flames, wrecked, ablaze). At 0 HP it falls and the run is over for good: coins and upgrades are gone and you start again at wave 1.
 - Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
-- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. Running out of energy never hurts the castle: only skeletons that reach it do. The castle has 3 lives, shown as three small bars next to the energy bar.
-- Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
+- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. Running out of energy never hurts the castle: only skeletons that reach it do. The castle keeps the HP it has left.
+- Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and a quarter of the castle's HP repaired.
 - Random events every 25 to 40 seconds: lightning storms, meteor showers, blood moon, blizzards, coin rain, gifts, shrines and more. New: **lava geysers** (lure skeletons onto the glowing rings, keep your foot off them), **Bounty** (stomp the marked skeleton in time for big coins) and **Combo challenge** (reach a target combo within 15 seconds).
 - Wave modifiers change some waves, e.g. SWARM, GIANTS, and the new SPLIT SECOND, HEATWAVE, BUDDY SYSTEM and WANTED (a bounty every few seconds).
 - **Winter storm** (the Freeze bubble and the Blizzard event): a blizzard front sweeps across the map and freezes everything it passes: snowy ground and trees, the lava sea turns to ice, the lava fall freezes, skeletons get stuck in ice blocks. A few seconds later a second storm sweeps back the other way and thaws it all.
@@ -25,6 +25,8 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - **Thunder stomps** bubble: for 7 seconds every stomp also arcs lightning to the two nearest skeletons.
 - **Footprints**: every stomp leaves a soft print in the ground's own colour that fades after a few seconds. The print matches the foot's gear: bare toes, a sock, a sandal sole, sneaker tread, a lug-soled boot, or the golden boot with a star in its heel.
 - **Seal a grave**: stomp an empty grave 3 times quickly and a stone lid with crossed chains and a glowing rune slams onto it. No skeleton climbs out of it for 15 seconds (at most 2 graves sealed at once).
+- **X-ray outlines**: a skeleton hidden behind the castle shows through it as a blue silhouette, so you always know someone is there.
+- **Perk cards** react like real cards: they tilt toward the cursor, swing with the mouse's speed, pop and wiggle when you move onto one, and glow with an outline.
 - **Trophies** (18) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
 - Only about 1 in 10 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
 - **Pause** with Esc, P or the ❚❚ button; the game also pauses by itself when you switch tabs or windows.
@@ -34,36 +36,36 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 ### The skeleton crew
 
-Wave 1 has only plain skeletons, and waves 2 to 5 each add one new kind. From wave 6 two new kinds join every wave, and the mix changes from wave to wave: plain skeletons and bonelings always come, plus that wave's new kinds and a rotating set of older ones.
+Wave 1 has only plain skeletons. After that a new kind joins every 2nd wave (waves 2 to 10), then every 3rd wave (up to 25), every 4th (up to 45) and every 5th wave after that. From wave 6 the mix also changes from wave to wave: plain skeletons and bonelings always come, plus the newest kinds and a rotating set of older ones.
 
 | Enemy | From wave | How to beat it |
 |---|---|---|
 | Skeleton | 1 | Three stomps: the first knocks it back and knocks off an arm (cracked, crooked skull), the second knocks it flat, the third smashes it. Stomping one while it climbs out pops it straight out of its grave (that counts as the first hit). Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
 | Boneling | 2 | Tiny and comes in packs; one stomp each |
-| Barrel Roller | 3 | Rolls in fast; the first stomp smashes the barrel |
-| Half-Bones | 4 | One stomp snaps it in two: the legs run on and the top half crawls; squash both |
-| Bone Knight | 5 | The first stomp knocks off its helmet and shield |
-| Archer | 6 | Shoots arrows at your foot; keep moving |
-| Stilt Bones | 6 | Tall and fast on stilts; the first stomp knocks the stilts away and it crashes down |
-| Balloon Bones | 7 | Floats on 3 balloons; each stomp pops one |
-| Bone Hound | 7 | Fast and zig-zags |
-| Magma Bones | 8 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock: it leaves a lava puddle that burns other skeletons walking through |
-| Ghost Bones | 8 | Fades in and out; while it's see-through your foot goes right through, so stomp when it's solid |
-| Pogo Bones | 9 | Only hittable when it touches the ground |
-| Bomb skeleton | 9 | Blows up everything nearby when stomped |
-| Shieldbeard | 10 | Its shield blocks two stomps |
-| Trickster Bones | 10 | The first stomp splits it into three; only one is real, the fakes pop for nothing |
-| Bone Buddies | 11 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
-| Shadow Bones | 11 | Dodges with a cartwheel |
-| Big Bones | 12 | Takes four stomps, and bonelings burst out of the heap |
-| Bone Tower | 12 | Three stacked skeletons; each stomp knocks one off |
-| Digger | 13 | Can't be hit while tunnelling |
-| War Drummer | 13 | Makes nearby skeletons faster |
-| Cannoneer | 14 | Lobs cannonballs at your foot; leave the red ring |
-| Bone Priest | 14 | Raises bonelings from the ground |
-| Frost Bones | 15 | Freezes everything around it when stomped; then shatter them |
-| Skull Mage | 15 | Teleports forward; stomp it while it's charging |
-| Bone Rider | 16 | The first stomp knocks the rider off the hound |
+| Barrel Roller | 4 | Rolls in fast; the first stomp smashes the barrel |
+| Half-Bones | 6 | One stomp snaps it in two: the legs run on and the top half crawls; squash both |
+| Bone Knight | 8 | The first stomp knocks off its helmet and shield |
+| Archer | 10 | Shoots arrows at your foot; keep moving |
+| Stilt Bones | 13 | Tall and fast on stilts; the first stomp knocks the stilts away and it crashes down |
+| Balloon Bones | 16 | Floats on 3 balloons; each stomp pops one |
+| Bone Hound | 19 | Fast and zig-zags |
+| Magma Bones | 22 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock: it leaves a lava puddle that burns other skeletons walking through |
+| Ghost Bones | 25 | Fades in and out; while it's see-through your foot goes right through, so stomp when it's solid |
+| Pogo Bones | 29 | Only hittable when it touches the ground |
+| Bomb skeleton | 33 | Blows up everything nearby when stomped |
+| Shieldbeard | 37 | Its shield blocks two stomps |
+| Trickster Bones | 41 | The first stomp splits it into three; only one is real, the fakes pop for nothing |
+| Bone Buddies | 45 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
+| Shadow Bones | 50 | Dodges with a cartwheel |
+| Big Bones | 55 | Takes four stomps, and bonelings burst out of the heap |
+| Bone Tower | 60 | Three stacked skeletons; each stomp knocks one off |
+| Digger | 65 | Can't be hit while tunnelling |
+| War Drummer | 70 | Makes nearby skeletons faster |
+| Cannoneer | 75 | Lobs cannonballs at your foot; leave the red ring |
+| Bone Priest | 80 | Raises bonelings from the ground |
+| Frost Bones | 85 | Freezes everything around it when stomped; then shatter them |
+| Skull Mage | 90 | Teleports forward; stomp it while it's charging |
+| Bone Rider | 95 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
 | Bone Brute, Skeleton King, Magma Titan | bosses on waves 8, 16 and 24 (and every 8th wave after): the Titan can only be hurt while it has cooled, and makes lava geysers erupt when it heats up |
 

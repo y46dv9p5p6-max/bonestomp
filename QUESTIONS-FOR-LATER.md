@@ -39,3 +39,7 @@ These are the choices I made on my own overnight because you were asleep. Each o
 ## New skeletons and the wave mix
 17. I read your message as: waves 2-5 add one new kind each, then from wave 6 two new kinds per wave, and the mix of older kinds changes every wave (1 swapped per wave up to wave 10, 2 up to 15, 3 after). Is that what you meant?
 18. Three new skeletons: Ghost Bones (wave 8), Stilt Bones (wave 6), Trickster Bones (wave 10). Keep all three? Should the Trickster's fakes look slightly different, or is guessing the fun?
+
+## Castle HP and the slower unlocks
+19. With a new kind every 2nd, then 3rd, 4th, 5th wave, the last kinds (Skull Mage, Bone Rider) only show up around waves 90-95. Too late? Should the steps grow more slowly?
+20. Castle damage numbers: tiny 3, normal 6, hound 4, knights 8, Big Bones 16, bosses 28-40 (a little more on later waves). Castle 100 HP. Feel right?

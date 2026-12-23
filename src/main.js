@@ -68,7 +68,7 @@ function loadSave(data) {
   if (s && typeof s === 'object') {
     for (const k of ['coins', 'bestWave', 'kills', 'runs']) if (Number.isFinite(s[k])) save[k] = s[k];
     save.owned = normalizeOwned(s.owned);
-    // v8c: where you carry on after your foot gave out: { wave, lost } (lost = castle lives already gone)
+    // v8c: where you carry on after your foot gave out: { wave, hpLost } (castle HP already gone)
     if (s.camp && Number.isFinite(s.camp.wave) && s.camp.wave >= 1) save.camp = { wave: Math.floor(s.camp.wave), lost: Math.max(0, s.camp.lost | 0) };
     // v8f: trophies and the counters behind them survive everything, even a fallen castle
     if (s.trophies && typeof s.trophies === 'object') for (const k in s.trophies) if (TROPHY_BY[k]) save.trophies[k] = 1;
@@ -603,7 +603,7 @@ const INTRO = {
   hand: ['Grabby Hands!', 'They pop up right next to your castle. Stomp them fast!'],
   mole: ['Grave Moles!', 'They tunnel underground. Stomp the dirt mound to knock them out.'],
   mimic: ['Mimics!', 'A treasure chest with legs. Every stomp shakes coins loose!'],
-  brute: ['BOSS: Bone Brute!', 'Knock off its helmet and shield. One bash from it costs two castle lives!'],
+  brute: ['BOSS: Bone Brute!', 'Knock off its helmet and shield. One bash from it hits the castle very hard!'],
   king: ['BOSS: Skeleton King!', 'He summons bonelings. Knock off his crown!'],
 };
 // when each enemy first shows up, and how often it appears after that
@@ -611,10 +611,12 @@ const INTRO = {
 // v6: slower progression, a new skeleton every couple of waves
 // v7: twenty skeleton kinds; a new one shows up almost every wave
 // v8f: three new kinds slotted in (halfbones 4, magma 9, warden 13); the rest moved back a little
-// v8g: wave 1 only plain skeletons; waves 2-5 add one new kind each; from wave 6 two new kinds a wave (all 26 by wave 16)
-const UNLOCK = { skeleton: 1, boneling: 2, barrel: 3, halfbones: 4, knight: 5,
-  archer: 6, stilts: 6, balloon: 7, hound: 7, magma: 8, spook: 8, pogo: 9, bomber: 9, viking: 10, trick: 10, twin: 11, ninja: 11,
-  big: 12, totem: 12, digger: 13, drummer: 13, cannon: 14, priest: 14, frost: 15, mage: 15, rider: 16 };
+// v8h: wave 1 only plain skeletons; then a new kind every 2nd wave (2-10), later every 3rd (13-25), every 4th (29-45)
+// and every 5th wave after that
+const UNLOCK_ORDER = ['boneling', 'barrel', 'halfbones', 'knight', 'archer', 'stilts', 'balloon', 'hound', 'magma', 'spook', 'pogo', 'bomber',
+  'viking', 'trick', 'twin', 'ninja', 'big', 'totem', 'digger', 'drummer', 'cannon', 'priest', 'frost', 'mage', 'rider'];
+const UNLOCK = { skeleton: 1 };
+{ let w = 0; UNLOCK_ORDER.forEach((t, i) => { w += i === 0 ? 2 : i < 5 ? 2 : i < 10 ? 3 : i < 15 ? 4 : 5; UNLOCK[t] = w; }); }
 const WEIGHT = { spook: 1.1, stilts: 1.2, trick: 0.8, halfbones: 1.4, magma: 1, twin: 0.8, skeleton: 5, boneling: 2.2, barrel: 1.4, knight: 1.8, archer: 1.3, balloon: 1.2, hound: 1.4, pogo: 1.2, bomber: 1.1, viking: 1.2,
   ninja: 1.2, big: 0.9, totem: 0.9, digger: 1.1, drummer: 0.7, cannon: 0.8, priest: 0.6, frost: 0.9, mage: 1, rider: 1 };
 // wave modifiers: a random twist on some waves
@@ -652,7 +654,7 @@ function waveRoster(n) {
   let keep = (run.roster || []).filter(t => old.includes(t));
   const swap = n <= 10 ? 1 : n <= 15 ? 2 : 3;
   shuffle(keep); keep = keep.slice(0, Math.max(0, Math.min(keep.length - swap, cap)));
-  const lastFresh = (run.roster || []).filter(t => UNLOCK[t] === n - 1);   // last wave's new kinds stay one more wave
+  const lastFresh = (run.roster || []).filter(t => UNLOCK[t] < n && UNLOCK[t] >= n - 4);   // kinds that are still new stay a bit longer
   for (const t of lastFresh) if (!keep.includes(t) && keep.length < cap) keep.push(t);
   const pool = shuffle(old.filter(t => !keep.includes(t) && !(run.roster || []).includes(t)));
   const pool2 = shuffle(old.filter(t => !keep.includes(t) && !pool.includes(t)));
@@ -686,11 +688,19 @@ function waveList(n, mod) {
   // v8g: the first three waves are a gentle warm-up: fewer enemies, smaller boneling packs, no grave parties
   const packSize = () => (n <= 2 ? 2 + Math.floor(Math.random() * 2) : n <= 4 ? (mod === 'swarm' ? 4 : 2) + Math.floor(Math.random() * 3) : (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2));
   const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
-  const count = n === 1 ? 5 : n === 2 ? 7 : n === 3 ? 10 : n === 4 ? 12 : Math.min(40, 6 + Math.round(1.8 * n));
+  const count = n === 1 ? 5 : n === 2 ? 7 : n === 3 ? 9 : n === 4 ? 11 : Math.min(36, 6 + Math.round(1.6 * n));   // v8h: a little easier
   const rest = [];
   // brand-new enemies get two guaranteed appearances so you can learn them
   for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
-  while (rest.length < count - 2) rest.push(slot(roll()));
+  // v8h: a head budget, so boneling packs can't flood a wave when only a few kinds are unlocked yet
+  const heads = x => (typeof x === 'string' ? 1 : x.n), budget = Math.round(count * (mod === 'swarm' ? 2.2 : n <= 4 ? 1.5 : n <= 8 ? 1.6 : 1.8));
+  let used = 2 + rest.reduce((a, x) => a + heads(x), 0);
+  while (rest.length < count - 2) {
+    let x = slot(roll());
+    if (used + heads(x) > budget) x = 'skeleton';
+    if (used + 1 > budget) break;
+    rest.push(x); used += heads(x);
+  }
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
   // v8 randomness: sometimes a whole grave party bursts out at once
@@ -721,7 +731,7 @@ function startWave(n) {
   else if (boss) { banner(`Boss wave ${n}`, 'The Bone Brute is coming!', 'boss', icon('ENEMY_ICONS', 'brute')); call('playBossWarning'); }
   else if (run.mod) { banner(`Wave ${n} · ${MODS[run.mod].name}`, MODS[run.mod].desc + (fresh ? ` · New: ${INTRO[fresh][0]}` : ''), 'gold', icon('MOD_ICONS', run.mod) || icon('ENEMY_ICONS', MOD_ENEMY[run.mod] || 'skeleton')); call('playWaveModifier'); call('playWave'); }
   else if (fresh) { banner(`Wave ${n}`, INTRO[fresh][0] + ' ' + INTRO[fresh][1], '', icon('ENEMY_ICONS', fresh)); call('playWave'); }
-  else if (n === 1) { banner('Wave 1', 'Protect your castle! Three hits and it falls.'); call('playWave'); }
+  else if (n === 1) { banner('Wave 1', 'Protect your castle! Watch its HP bar at the top.'); call('playWave'); }
   else { banner(`Wave ${n}`); call('playWave'); }
 
   for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
@@ -737,7 +747,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, trickHints: 0, sealHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, trickHints: 0, sealHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, hp: st.castleHp, maxHp: st.castleHp, lives: 1, maxLives: 1, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
@@ -746,12 +756,13 @@ function startRun() {
   // v8c: carry on where the foot gave out, with the castle as damaged as it was (bought Stone walls still add lives)
   const camp = save.camp;
   if (camp) {
-    run.lives = Math.max(1, run.maxLives - camp.lost);
-    world.home?.setDamage?.(castleLevel(), false); updateCastleHud();
+    const lost = camp.hpLost ?? (camp.lost || 0) * run.maxHp / 3;      // older saves counted lives
+    run.hp = Math.max(1, Math.round(run.maxHp - lost));
+    setCastleLook(false); updateCastleHud();
   }
   updateCastleHud();
   startWave(camp ? camp.wave : 1);
-  if (camp) setTimeout(() => { if (state === 'run') floater(run.lives < run.maxLives ? `Back at wave ${camp.wave} · castle ${run.lives}/${run.maxLives}` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
+  if (camp) setTimeout(() => { if (state === 'run') floater(run.hp < run.maxHp ? `Back at wave ${camp.wave} · castle ${Math.ceil(run.hp)}/${run.maxHp} HP` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
   if (st.interest && save.coins > 0) {
     const b = Math.min(250, Math.floor(save.coins * 0.1));
     if (b > 0) { save.coins += b; persist(); setTimeout(() => { banner('Piggy bank', `+${b} coins interest`); call('playBuy'); }, 1800); }
@@ -765,7 +776,7 @@ function exhausted() {
   }
   // v8g: running out of energy never hurts the castle: only skeletons that reach it do. Your foot rests, you upgrade,
   // and you carry on at the same wave with the castle exactly as damaged as it was.
-  save.camp = { wave: run.wave, lost: run.maxLives - run.lives };
+  save.camp = { wave: run.wave, hpLost: run.maxHp - run.hp };
   banner('Your foot is worn out!', `Time for a rest. Upgrade, then carry on at wave ${run.wave}.`, 'boss');
   endRun(false);
 }
@@ -799,10 +810,10 @@ function showTree() {
   $('again').focus({ preventScroll: true });
 }
 // v8c: every 5 waves you made it through without the foot giving out: the skill tree opens mid-run. Power-up
-// cards stay; you come back with full energy and one castle life repaired.
+// cards stay; you come back with full energy and a quarter of the castle's HP repaired.
 function startBreak() {
   state = 'break'; run.brk = true; restT = 0;
-  save.camp = { wave: run.wave + 1, lost: Math.max(0, run.maxLives - run.lives) }; persist();
+  save.camp = { wave: run.wave + 1, hpLost: Math.max(0, run.maxHp - run.hp) }; persist();
   call('playLevelUp');
   showTree(); state = 'break';
 }
@@ -810,10 +821,10 @@ function endBreak() {
   $('tree').hidden = true; run.brk = false;
   st = withPerks(stats(save.owned)); foot.setGear(st.gear);
   run.max = Math.max(run.max, st.energy); run.energy = run.max;
-  const ml = Math.max(run.maxLives, st.lives); run.lives = Math.min(ml, run.lives + 1 + (ml - run.maxLives)); run.maxLives = ml;
-  world.home?.setDamage?.(castleLevel(), false); updateCastleHud();
+  const mh = Math.max(run.maxHp, st.castleHp); run.hp = Math.min(mh, run.hp + Math.round(mh * 0.25) + (mh - run.maxHp)); run.maxHp = mh;   // a quarter repaired
+  setCastleLook(false); updateCastleHud();
   lie = 0; restT = 0; state = 'run'; run.pause = 1.2;
-  floater(`Full energy · castle ${run.lives}/${run.maxLives}`, new THREE.Vector3(0, 3.2, 0), 'gain');
+  floater(`Full energy · castle ${Math.ceil(run.hp)}/${run.maxHp} HP`, new THREE.Vector3(0, 3.2, 0), 'gain');
   call('startMusic');
 }
 function drawTree() {
@@ -922,8 +933,8 @@ const PERKS = [
   { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
-  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); updateCastleHud(); } },
-  { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: ['CASTLE_ICONS', 'walls'], rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
+  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +40% HP back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.hp < run.maxHp, apply: () => {}, now: () => { run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.4)); setCastleLook(false); updateCastleHud(); } },
+  { id: 'stone', name: 'Stone walls', desc: '+35 castle HP for this run (and repairs 35).', icon: ['CASTLE_ICONS', 'walls'], rare: true, apply: () => {}, now: () => { run.maxHp += 35; run.hp += 35; setCastleLook(false); updateCastleHud(); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
   { id: 'midas', name: 'Midas toe', desc: 'All coins ×1.5 for this run.', icon: 'gold', rare: true, apply: s => { s.coinMult *= 1.5; } },
@@ -935,6 +946,60 @@ function withPerks(s) {
   for (const id of run.perks || []) PERKS.find(p => p.id === id)?.apply(s);
   return s;
 }
+// v8h: Balatro-style card juice. Each card face hangs on a spring: it tilts toward the cursor, lags behind and swings
+// with the mouse's speed (so the mouse seems to have weight), pops and wiggles when the cursor arrives, lifts with a
+// deeper shadow, catches a shine where the cursor is, and sways gently while idle.
+const cardFX = (() => {
+  const cards = []; let raf = 0, last = 0;
+  const spring = (x, v, target, k, c, dt) => { v += (k * (target - x) - c * v) * dt; return [x + v * dt, v]; };
+  function add(el, face, i) {
+    const c = { el, face, i, hot: false, px: 0.5, py: 0.5, mvx: 0, lx: null, lt: 0,
+      rx: 0, vrx: 0, ry: 0, vry: 0, rz: 0, vrz: 0, s: 1, vs: 0, y: 0, vy: 0 };
+    const enter = () => {
+      if (c.hot) return; c.hot = true; el.classList.add('hot');
+      c.vs += reduced ? 0 : 2.6; c.vrz += reduced ? 0 : (Math.random() < 0.5 ? -1 : 1) * 70;   // pop + wiggle
+      call('playCardHover');
+    };
+    const leave = () => { c.hot = false; el.classList.remove('hot'); c.lx = null; };
+    el.addEventListener('pointerenter', enter);
+    el.addEventListener('pointerleave', leave);
+    el.addEventListener('focus', enter); el.addEventListener('blur', leave);
+    el.addEventListener('pointermove', ev => {
+      const r = el.getBoundingClientRect(), t = performance.now();
+      c.px = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); c.py = Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height));
+      if (c.lx != null && t > c.lt) c.mvx = c.mvx * 0.6 + 0.4 * (ev.clientX - c.lx) / ((t - c.lt) / 1000);
+      c.lx = ev.clientX; c.lt = t;
+    });
+    cards.push(c);
+    if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  }
+  function tick(t) {
+    const dt = Math.min(0.05, (t - last) / 1000); last = t;
+    for (let j = cards.length - 1; j >= 0; j--) { if (!cards[j].el.isConnected) cards.splice(j, 1); }
+    if (!cards.length) { raf = 0; return; }
+    const T = t / 1000;
+    for (const c of cards) {
+      c.mvx *= Math.exp(-dt * 7);                                     // the mouse's speed fades when it stops
+      const H = c.hot && !reduced;
+      const tRy = H ? (c.px - 0.5) * 26 : Math.sin(T * 1.1 + c.i * 2) * 2.5;
+      const tRx = H ? -(c.py - 0.5) * 22 : Math.cos(T * 1.3 + c.i * 2) * 2;
+      const tRz = (H ? Math.max(-10, Math.min(10, -c.mvx * 0.012)) : 0) + Math.sin(T * 0.9 + c.i * 1.7) * (c.hot ? 0.4 : 1.2);
+      const tS = c.hot ? 1.07 : 1, tY = c.hot ? -14 : Math.sin(T * 1.6 + c.i) * 3;
+      [c.rx, c.vrx] = spring(c.rx, c.vrx, tRx, 170, 13, dt);
+      [c.ry, c.vry] = spring(c.ry, c.vry, tRy, 170, 13, dt);
+      [c.rz, c.vrz] = spring(c.rz, c.vrz, tRz, 210, 9, dt);           // looser: this is the swing
+      [c.s, c.vs] = spring(c.s, c.vs, tS, 260, 16, dt);
+      [c.y, c.vy] = spring(c.y, c.vy, tY, 200, 18, dt);
+      const f = c.face.style;
+      f.transform = `translateY(${c.y.toFixed(2)}px) rotateX(${c.rx.toFixed(2)}deg) rotateY(${c.ry.toFixed(2)}deg) rotateZ(${c.rz.toFixed(2)}deg) scale(${c.s.toFixed(4)})`;
+      f.setProperty('--lift', Math.max(0, -c.y).toFixed(1) + 'px');
+      f.setProperty('--sx', (-c.ry * 0.8).toFixed(1) + 'px');          // the shadow slides away from the tilt
+      f.setProperty('--gx', (c.px * 100).toFixed(1) + '%'); f.setProperty('--gy', (c.py * 100).toFixed(1) + '%');
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  return { add };
+})();
 function offerCards() {
   if (run.cardsOpen) return;
   const pool = PERKS.filter(p => !(p.rare && run.perks.includes(p.id)) && !['shock', 'quake'].some(id => p.id === id && run.perks.includes(id)) && (!p.need || p.need()));
@@ -956,8 +1021,9 @@ function offerCards() {
     const ci = document.createElement('i'); ci.className = 'ci'; ci.innerHTML = perkIcon(p) || icon('ICONS', 'gear');
     const t = document.createElement('b'); t.textContent = p.name;
     const d = document.createElement('span'); d.textContent = p.desc;
-    b.append(ci, t, d);
-    b.addEventListener('pointerenter', () => call('playCardHover'));
+    const face = document.createElement('div'); face.className = 'pface';
+    face.append(ci, t, d); b.append(face);
+    cardFX.add(b, face, i);
     b.addEventListener('click', () => pickCard(p, b));
     row.append(b);
   });
@@ -1160,25 +1226,57 @@ function onSteal(e, pos) {
 // Skeletons that reach the castle rear up and bash it. Every bash costs a life and the castle looks worse;
 // when the last life is gone it collapses and the run is over.
 function hoardLevel() { world.home?.reset?.(); }
-const castleLevel = () => (run.lives <= 0 ? 3 : run.lives === 1 ? 2 : run.lives < run.maxLives ? 1 : 0);
+// v8h: 6 looks by HP: clean, smoke wisp, roof blown off, flames, wrecked, ablaze (3 structural levels, each with a worse half-step)
+const castleStage = () => { const f = run.hp / run.maxHp; return f > 0.8 ? 0 : f > 0.62 ? 1 : f > 0.45 ? 2 : f > 0.3 ? 3 : f > 0.15 ? 4 : 5; };
+const castleLevel = () => (run.hp <= 0 ? 3 : castleStage() >> 1);
+function setCastleLook(animate) { world.home?.setWear?.(castleStage() & 1); world.home?.setDamage?.(castleLevel(), animate); }
+// how hard each kind hits the castle: tiny ones barely scratch it, big ones and bosses hurt
+const TINY_HIT = new Set(['boneling', 'mini', 'hlegs', 'htorso', 'bat', 'slime', 'slime2', 'slime3', 'shroom', 'beetle', 'hopper', 'hand']);
+const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40 };
+function castleDamage(e) {
+  const base = e.type in HIT_DMG ? HIT_DMG[e.type] : TINY_HIT.has(e.type) ? 3 : e.T?.boss ? 28 : 6;
+  return Math.round(base * Math.min(1.5, 1 + 0.015 * (run.wave - 1)));
+}
+// v8h: skeletons hidden behind the castle (as seen from the camera) get a glowing x-ray outline
+const _xc = new THREE.Vector3();
+function updateXray() {
+  if (!enemies?.setXray) return;
+  const H = HOARD(), C = camera.getWorldPosition(_xc), R = (world.home?.r || 1.3) * 0.95, TOP = 2.7;
+  const fell = world.home?.level >= 3;
+  for (const e of enemies.list) {
+    let hide = false;
+    if (!fell && e.mode !== 'gone' && e.y > -0.5) {
+      const py = Math.max(0, e.y) + 0.6, dx = e.x - C.x, dy = py - C.y, dz = e.z - C.z, hh = dx * dx + dz * dz || 1;
+      const t = -((C.x - H.x) * dx + (C.z - H.z) * dz) / hh;
+      if (t > 0 && t < 0.97) {
+        const qx = C.x + dx * t - H.x, qz = C.z + dz * t - H.z, qy = C.y + dy * t;
+        hide = qx * qx + qz * qz < R * R && qy < TOP && Math.hypot(e.x - H.x, e.z - H.z) > R * 0.7;
+      }
+    }
+    enemies.setXray(e, hide);
+  }
+}
 function onAttack(e, pos) {
   run.attacks = (run.attacks || 0) + 1;
   pow(['HUP!', 'BASH!', 'CHARGE!'], pos, 'small hurt');
   if (run.attacks <= 2) floater('Stomp it before it hits your castle!', pos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'bad');
 }
-function onHomeHit(e, dmg = 1) {
+function onHomeHit(e) {
   if (state !== 'run') return;
+  const dmg = castleDamage(e); if (dmg <= 0) return;
   const H = HOARD(), top = world.home?.top?.() || new THREE.Vector3(H.x, 2, H.z);
-  run.lives = Math.max(0, run.lives - dmg);
-  const lvl = castleLevel();
-  call('playCastleHit', Math.min(3, 4 - Math.max(1, run.lives)));
-  hitstop(0.12); addTrauma(0.6 + 0.15 * (3 - run.lives)); punch(1, top); fovKick = Math.max(fovKick, 1.8); hurtFlash();
-  fx.dust(H.x, H.z, 1.4); fx.ring(H.x, H.z, 1.8, 0xff5a3a);
-  if (run.lives <= 0) { castleFell(); return; }
-  world.home?.hit?.(1.2); world.home?.setDamage?.(lvl, true);
-  pow(['CRUNCH!', 'KRAK!', 'OUCH!'], top, 'big hurt');
-  floater(run.lives === 1 ? 'LAST LIFE! Protect the castle!' : `Castle hit! ${run.lives} lives left`, top.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
-  if (run.lives === 1) call('playCastleWarning');
+  const before = castleStage(), big = dmg >= 12;
+  run.hp = Math.max(0, run.hp - dmg);
+  const f = run.hp / run.maxHp;
+  call('playCastleHit', big ? 3 : f < 0.3 ? 2 : 1);
+  hitstop(big ? 0.12 : 0.06); addTrauma((big ? 0.5 : 0.25) + 0.3 * (1 - f)); punch(big ? 1 : 0.5, top); fovKick = Math.max(fovKick, big ? 1.8 : 0.8); hurtFlash();
+  fx.dust(H.x, H.z, big ? 1.4 : 0.8); fx.ring(H.x, H.z, big ? 1.8 : 1.2, 0xff5a3a);
+  if (run.hp <= 0) { castleFell(); return; }
+  world.home?.hit?.(big ? 1.2 : 0.6, e.x, e.z); setCastleLook(true);
+  pow(big ? ['CRUNCH!', 'KRAK!', 'OUCH!'] : ['BONK!', 'TONK!', 'CLACK!'], top, big ? 'big hurt' : 'small hurt');
+  floater(`-${dmg} castle HP`, top.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
+  if (castleStage() > before && castleStage() >= 4) call('playCastleWarning');
+  if (castleStage() === 5 && before < 5) floater('The castle is on fire! Protect it!', top.clone().add(new THREE.Vector3(0, 1.1, 0)), 'bad');
   updateCastleHud(true);
 }
 // v8d: the castle fell: the run is over for good. Coins and the whole skill tree are gone, back to wave 1
@@ -1196,11 +1294,14 @@ function castleFell() {
 }
 function updateCastleHud(hit = false) {
   const el = $('castle'); if (!el) return;
-  const segs = $('cSegs'), n = Math.max(1, run.maxLives || 3);
-  if (segs.children.length !== n) segs.innerHTML = '<i></i>'.repeat(n);
-  [...segs.children].forEach((c, i) => c.classList.toggle('off', i >= run.lives));
-  el.classList.toggle('danger', run.lives === 1 && state === 'run');
-  el.title = `Castle: ${run.lives} of ${n} lives left. A skeleton that reaches the castle takes one.`;
+  const bar = $('cSegs'), mh = Math.max(1, run.maxHp || 100), hp = Math.max(0, run.hp ?? mh), f = hp / mh;
+  if (!bar.firstChild) bar.innerHTML = '<i class="trail"></i><i class="fill"></i>';
+  const [trail, fill] = bar.children;
+  fill.style.width = (f * 100).toFixed(1) + '%';
+  fill.style.background = f > 0.5 ? '' : f > 0.25 ? 'linear-gradient(#ffd84a,#f0a81c)' : 'linear-gradient(#ff7a5c,#e0402a)';
+  if (hit) { clearTimeout(bar._t); bar._t = setTimeout(() => { trail.style.width = fill.style.width; }, 450); } else trail.style.width = fill.style.width;   // the chip of lost HP lingers, then shrinks
+  el.classList.toggle('danger', f <= 0.25 && state === 'run');
+  el.title = `Castle: ${Math.ceil(hp)} of ${mh} HP. Skeletons that reach the castle hurt it: tiny ones a little, big ones a lot.`;
   if (hit) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
 }
 // a cannonball landed
@@ -1959,6 +2060,7 @@ function update(rdt) {
   now += dt;
   world.update(dt, now);
   updateShots(dt); updateDefenceVisuals(dt);
+  updateXray();
 
   if (state === 'run') {
     // waves: spawn the queue, then a short breather when the field is clear
