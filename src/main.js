@@ -49,6 +49,8 @@ const TROPHIES = [
   ['pairs', '💜', 'Double trouble', 'Squash both Bone Buddies 5 times', 60],
   ['bounty', '🎯', 'Wanted', 'Claim 5 bounties', 60],
   ['lure', '⛲', 'Geyser lure', 'Catch 3 skeletons in one geyser', 50],
+  ['seal', '⛓️', 'Grave keeper', 'Seal 10 graves (stomp an empty grave 3 times)', 50],
+  ['conga', '💃', 'Party pooper', 'Squash a whole conga line', 60],
 ].map(([id, ico, name, desc, coins]) => ({ id, ico, name, desc, coins }));
 const TROPHY_BY = Object.fromEntries(TROPHIES.map(t => [t.id, t]));
 function stat(k, n = 1) { save.stat[k] = (save.stat[k] || 0) + n; return save.stat[k]; }
@@ -725,6 +727,7 @@ function startWave(n) {
   for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
 }
 function startRun() {
+  for (const g of world.allGraves?.(99) || []) world.sealGrave(g, false);   // v8h: old seals crumble
   sfx.initAudio();
   call('startMusic');
   run.perks = [];
@@ -734,7 +737,7 @@ function startRun() {
   ground.reset(); events.reset();
   world.setUpgrades?.({ fence: save.owned.fence | 0, scare: !!save.owned.scare, thorns: save.owned.thorns | 0, sprinkler: !!save.owned.sprinkler, gnome: !!save.owned.gnome }); showDefences();
   Object.assign(run, { wave: 0, energy: st.energy, max: st.energy, kills: 0, coins: 0, combo: 0, lastKill: -9, bestCombo: 0, second: false,
-    crossed: 0, lost: 0, trickHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
+    crossed: 0, lost: 0, trickHints: 0, sealHints: 0, roster: null, grabs: 0, pause: 0, sprinkT: 9, stomps: 0, stubs: 0, clinkHints: 0, flingHints: 0, whackHints: 0, phaseHints: 0, fuseHints: 0, digHints: 0, lives: st.lives, maxLives: st.lives, attacks: 0, fell: false, superArmed: false, superK: 0, superReady: false, cardsOpen: false, arrowHits: 0, mega: 0, gnomeT: 6, arrowT: 2, rockT: 4, arrowHints: 0, snapHints: 0, twinHints: 0, wantT: 4, titanHints: 0, iceUsed: false, mod: null, magnetT: 0, zapT: 0, clockT: 0, doubleT: 0, rageT: 0, luckyT: 0, blood: false, seen: new Set(['skeleton']) });
   clearPowers(); clearProps(); clearShots(); clearGeysers(); hoardLevel();
   state = 'run';
 
@@ -1549,6 +1552,21 @@ document.addEventListener('pointerover', e => { if (e.target.closest?.('button')
 const stomp = { t: 0.5, squash: 0 };
 let restT = 0, lie = 0;
 const CRACK_CHANCE = 0.1;
+// v8h: stomp an empty grave three times quickly and a stone lid with chains seals it for 15 s (at most 2 at once)
+function sealStomp(x, z) {
+  const graves = world.allGraves?.(graveCount(run.wave)); if (!graves) return;
+  const g = graves.find(g => Math.hypot(g.x - x, g.z - z) < 0.75); if (!g || g.sealT > 0) return;
+  if (enemies.list.some(e => e.mode === 'rise' && Math.hypot(e.x - g.x, e.z - g.z) < 0.6)) return;
+  if (graves.filter(o => o.sealT > 0).length >= 2) { if (run.sealHints++ < 1) floater('Only two graves can be sealed at once', new THREE.Vector3(g.x, 1.4, g.z), 'bad'); return; }
+  g.sealHits = now - (g.sealLast ?? -9) < 3 ? (g.sealHits || 0) + 1 : 1; g.sealLast = now;
+  world.shakeGrave?.(g, 0.6);
+  const pos = new THREE.Vector3(g.x, 1.3, g.z);
+  if (g.sealHits < 3) { floater(`Seal ${g.sealHits}/3`, pos, 'gain'); callAt(g.x, 'playClink'); return; }
+  g.sealHits = 0; world.sealGrave(g, true, 15);
+  pow(['SEALED!'], pos, 'big'); callAt(g.x, 'playGroundBreak'); addTrauma(0.15);
+  if (run.sealHints++ < 2) floater('No skeletons from this grave for 15 s', pos.clone().add(new THREE.Vector3(0, -0.5, 0)), 'gain');
+  if (stat('seals', 1) >= 10) trophy('seal');
+}
 // v8h: Thunder stomps: every stomp arcs lightning to the two nearest skeletons around it
 function chainZap(x, z, r) {
   const near = enemies.list.filter(e => e.mode !== 'rise' && e.mode !== 'dead' && e.type !== 'decoy' && Math.hypot(e.x - x, e.z - z) > r * 0.6 && Math.hypot(e.x - x, e.z - z) < 4.5)
@@ -1568,6 +1586,7 @@ function impact(x, z) {
   else if (Math.random() < st.crit) { opts.crit = true; r *= 2; }
   const res = enemies.stomp(x, z, r, st, opts);
   if (run.zapT > 0) chainZap(x, z, r);
+  if (!res.hits) sealStomp(x, z);
   world.footprint?.(x, z, foot.root.rotation.y, Math.min(2.2, 0.55 + r * 0.55));
   stompPowers(x, z, r); stompProps(x, z, r);
   if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
@@ -2156,7 +2175,7 @@ async function start(data) {
       const c = Math.round(n * 6 * coinBoost()), pos = new THREE.Vector3(e.x, 1.4, e.z);
       save.coins += c; run.coins += c; flyCoins(pos, c);
       pow(['CONGA CRUSHED!'], pos, 'big power'); floater(`+${c} coins`, pos.clone().add(new THREE.Vector3(0, -0.6, 0)), 'gain');
-      fx.sparkle(e.x, e.z); call('playLevelUp'); addTrauma(0.2);
+      fx.sparkle(e.x, e.z); call('playLevelUp'); addTrauma(0.2); trophy('conga');
     },
     lightning: (x, z) => { fx.bolt(x, z); addTrauma(0.25); flash(); callAt(x, 'playZap'); },
   } });

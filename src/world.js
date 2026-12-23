@@ -1240,6 +1240,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     crkData[i] = Math.round(k * 255); crkTexData.needsUpdate = true;
   }
   function resetGround() {
+    for (const g of graves) if (g._seal) { g._seal.visible = false; g.sealT = 0; }
     for (const p of prints) p.m.visible = false;
     for (const c of cells.values()) crack(c.x, c.z, 0);
     for (const cr of craters) cr.age = Math.max(cr.age, CRATER_LIFE - 1.5);
@@ -3116,6 +3117,59 @@ void main() {
     });
     nShown = n;
   }
+  // v8h: a sealed grave: a stone lid slams down on the mound, two chains cross over it and a rune glows; no skeleton gets out
+  const SEAL = (() => {
+    const slab = new THREE.BoxGeometry(0.82, 0.12, 0.98, 1, 1, 1);
+    const link = new THREE.TorusGeometry(0.042, 0.014, 6, 12).scale(1.5, 1, 1);
+    const rune = new THREE.RingGeometry(0.15, 0.22, 28).rotateX(-Math.PI / 2);
+    const star = new THREE.CircleGeometry(0.08, 5).rotateX(-Math.PI / 2);
+    return { slab, link, rune, star,
+      stone: new THREE.MeshStandardMaterial({ color: 0x8e8a9c, roughness: 0.85 }),
+      iron: new THREE.MeshStandardMaterial({ color: 0x5d6370, metalness: 0.65, roughness: 0.38 }),
+      glow: new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }) };
+  })();
+  function sealGrave(g, on, T = 15) {
+    if (!g) return;
+    if (!on) { if (g.sealT > 0) { g.sealT = 0.001; } return; }
+    if (!g._seal) {
+      const s = new THREE.Group();
+      const slab = new THREE.Mesh(SEAL.slab, SEAL.stone); slab.castShadow = slab.receiveShadow = true; s.add(slab);
+      for (const d of [-1, 1]) {        // two chains crossing corner to corner, links alternating flat and upright
+        const ch = new THREE.Group(); ch.rotation.y = d * Math.atan2(0.98, 0.82); ch.position.y = 0.072; s.add(ch);
+        for (let i = -7; i <= 7; i++) {
+          const l = new THREE.Mesh(SEAL.link, SEAL.iron); l.castShadow = true;
+          l.position.set(i * 0.086, i & 1 ? 0.012 : 0, 0); l.rotation.x = i & 1 ? 0 : Math.PI / 2; ch.add(l);
+        }
+      }
+      const ring = new THREE.Mesh(SEAL.rune, SEAL.glow.clone()), star = new THREE.Mesh(SEAL.star, ring.material); ring.position.y = star.position.y = 0.1; ring.renderOrder = star.renderOrder = 3; s.add(ring, star);
+      if (!moundGeo.boundingBox) moundGeo.computeBoundingBox();
+      const bb = moundGeo.boundingBox, ms = g._moundS;
+      s.userData.y = bb.max.y * 0.8 + 0.05;
+      s.position.set((bb.min.x + bb.max.x) / 2 * ms.x, s.userData.y, (bb.min.z + bb.max.z) / 2 * ms.z);
+      s.scale.set((bb.max.x - bb.min.x) * ms.x / 0.82, 1, (bb.max.z - bb.min.z) * ms.z / 0.98);
+      s.userData.s = s.scale.clone();
+      s.userData.glow = ring.material; g.mesh.add(s); g._seal = s;
+    }
+    g._seal.visible = true; g._seal.scale.copy(g._seal.userData.s); g.sealT = T; g._sealDrop = 0;
+  }
+  function updateSeals(dt) {
+    for (const g of graves) {
+      if (!g._seal || !g._seal.visible) continue;
+      const s = g._seal;
+      if (g._sealDrop >= 0) {     // falls from above and slams down
+        g._sealDrop += dt; const k = Math.min(1, g._sealDrop / 0.28);
+        s.position.y = s.userData.y + 1.8 * (1 - k * k);
+        if (k >= 1) { g._sealDrop = -1; s.position.y = s.userData.y; burst(g.x, g.z, 10, 1); shakeGrave(g, 1.2); }
+      }
+      g.sealT -= dt;
+      const left = g.sealT, blink = left < 3 ? (Math.sin(left * 18) > 0 ? 1 : 0.25) : 1;
+      s.userData.glow.opacity = (0.75 + 0.25 * Math.sin(left * 4)) * blink;
+      if (left <= 0) {             // the lid cracks and crumbles away
+        s.scale.multiplyScalar(Math.max(0, 1 - dt * 6));
+        if (s.scale.x < 0.05) { s.visible = false; g.sealT = 0; burst(g.x, g.z, 8, 0.8); }
+      }
+    }
+  }
   function shakeGrave(g, k = 1) {
     if (!g) return;
     g._shake = 0; g._shakeK = k;
@@ -3219,6 +3273,7 @@ void main() {
   function setCam(cam) { MOOD_U.uCamW.value = cam.matrixWorld; }
   function update(dt, t) {
     updatePrints(dt);
+    updateSeals(dt);
     dt = Math.min(dt || 0, 0.1);
     updateWinter(dt);
     T += dt;
@@ -3277,7 +3332,8 @@ void main() {
   return {
     graves,
     setGraves,
-    activeGraves: n => graves.slice(0, n),
+    activeGraves: n => { const a = graves.slice(0, n), open = a.filter(g => !(g.sealT > 0)); return open.length ? open : a; },
+    allGraves: n => graves.slice(0, n), sealGrave,
     graveAt,
     shakeGrave,
     impact,

@@ -48,6 +48,9 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       log.push(['conga line: dancers follow the leader and scatter once it falls' + (ok && gaps && scatter ? '' : ' ' + [ok, gaps, scatter, line.map(e => e.mode).join('.')].join('/')), ok && gaps && scatter]); }
     { E.clear(); const a = mk('skeleton', 2, 0), b = mk('skeleton', 3.5, 0); G.run.zapT = 3; G.impact(0, 0); G.run.zapT = 0; step(2);
       log.push(['thunder stomps: a stomp zaps the skeletons around it', a.flash > 0 || a.mode !== 'walk' || gone(a)]); }
+    { E.clear(); const gs = G.world.allGraves(99).filter(g => g.mesh.visible); const g = gs[0]; E.clear(); G.run.superArmed = false; for (let i = 0; i < 3; i++) G.impact(g.x, g.z);
+      const sealed = g.sealT > 0 && !G.world.activeGraves(gs.length).includes(g); G.world.sealGrave(g, false); for (let i = 0; i < 30; i++) G.world.update(0.05, i * 0.05);
+      log.push(['grave seal: three stomps on an empty grave seal it, no spawns from it' + (sealed ? '' : ' ' + [g.sealHits, g.sealT, gs.length, G.run.wave, G.run.mega, G.st().quake, G.world.allGraves(99).filter(o => o.sealT > 0).length].join('/')), sealed && !(g.sealT > 0)]); }
     { E.clear(); const g = mk('spook', 3, 3); g.ft = 2.4; g.fade = 1; S(3, 3, 0.4); const through = !gone(g); g.ft = 0.2; g.fade = 0; S(3, 3, 0.4); step(10);
       log.push(['ghost bones: see-through stomp passes, solid stomp smashes it', through && gone(g)]); }
     { E.clear(); const s = mk('stilts', 3, 3); S(3, 3, 0.4); const down = !gone(s) && s.mode === 'down' && !s.stilt; S(s.x, s.z, 0.4); step(10);

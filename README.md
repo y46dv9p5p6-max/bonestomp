@@ -24,7 +24,8 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - **Conga line** (random event from wave 3): a skeleton in a party hat dances toward the castle with a line of bonelings behind it. Stomp the leader and the line scatters; squash every dancer for a big coin bonus.
 - **Thunder stomps** bubble: for 7 seconds every stomp also arcs lightning to the two nearest skeletons.
 - **Footprints**: every stomp leaves a print on the ground that fades away; on the lava map it glows hot and cools down.
-- **Trophies** (16) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
+- **Seal a grave**: stomp an empty grave 3 times quickly and a stone lid with crossed chains and a glowing rune slams onto it. No skeleton climbs out of it for 15 seconds (at most 2 graves sealed at once).
+- **Trophies** (18) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
 - Only about 1 in 10 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
 - **Pause** with Esc, P or the ❚❚ button; the game also pauses by itself when you switch tabs or windows.
 - Castle defences: the **Archer tower** shoots the nearest skeleton (every arrow counts as a stomp), the **Catapult** lobs a boulder into the biggest crowd every 10 seconds.
@@ -113,7 +114,7 @@ npx playwright install chromium
 npm test
 ```
 
-- `npm test` runs `tools/logic4.js`, which drives the real game in headless Chromium and checks 41 mechanics: every enemy type, stealing loot, Super Stomp, perk cards, events and power-ups.
+- `npm test` runs `tools/logic4.js`, which drives the real game in headless Chromium and checks 42 mechanics: every enemy type, stealing loot, Super Stomp, perk cards, events and power-ups.
 - `npm run test:sfx` renders every sound and checks for clipping, silence and broken values.
 - `tools/gshot.js` takes in-game screenshots: `node tools/gshot.js out.png 1100 760 "__game.startRun()" 2500`.
 
