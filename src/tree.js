@@ -96,7 +96,7 @@ export const NODES = [
   { id: 'tycoon', b: 'greed', name: 'Tycoon', desc: 'All coins +10% per rank.', cost: [1600, 3400, 7000], x: -200, lv: 14.2, req: 'banker', icon: ['ICONS', 'goldrush'] },
   { id: 'bossloot', b: 'greed', name: 'Boss loot', desc: 'Bosses pay 50% more.', cost: 2000, x: -300, lv: 14.9, req: 'tycoon', icon: ['ENEMY_ICONS', 'brute'] },
   { id: 'goldmagnet', b: 'greed', name: 'Gold magnet', desc: 'Golden skeletons show up twice as often.', cost: 2600, x: -200, lv: 15.6, req: 'bossloot', icon: ['EVENT_ICONS', 'golden'] },
-  { id: 'tracker', b: 'hunt', name: 'Tracker', desc: 'Shadow skeletons are easier to see.', cost: 700, x: -100, lv: 10.6, req: 'trophy', icon: ['ENEMY_ICONS', 'shadow'] },
+  { id: 'tracker', b: 'hunt', name: 'Tracker', desc: 'Phantom Bones are easier to see.', cost: 700, x: -100, lv: 10.6, req: 'trophy', icon: ['ENEMY_ICONS', 'shadow'] },
   { id: 'umbbreak', b: 'hunt', name: 'Umbrella breaker', desc: 'Your first stomp on an open umbrella rips it, and it stays shut.', cost: 900, x: -100, lv: 11.6, req: 'tracker', icon: ['ENEMY_ICONS', 'umbrella'] },
   { id: 'defuse', b: 'hunt', name: 'Wet fuse', desc: 'Rockets take twice as long to light up.', cost: 1000, x: -100, lv: 12.6, req: 'umbbreak', icon: ['ENEMY_ICONS', 'rocket'] },
   { id: 'rubber', b: 'hunt', name: 'Rubber sole', desc: 'The shrink ray only shrinks your foot for half as long.', cost: 1200, x: -100, lv: 13.6, req: 'defuse', icon: ['ENEMY_ICONS', 'shrinker'] },

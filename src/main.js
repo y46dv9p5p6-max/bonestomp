@@ -625,7 +625,7 @@ const INTRO = {
   priest: ['Bone Priests!', 'They stay back and raise bonelings from the ground. Get them first!'],
   umbrella: ['Umbrella Bones!', 'While the umbrella is open your stomps just bounce off. Wait until it folds shut, then stomp!'],
   rocket: ['Rocket Bones!', 'It lights the rocket pack on its back, shakes and smokes, then blasts straight at your castle. Stomp it while it is lighting up!'],
-  shadow: ['Shadow Bones!', 'Almost invisible: watch for the dark shadow on the ground and stomp that.'],
+  shadow: ['Phantom Bones!', 'Almost invisible: watch for the dark shadow on the ground and stomp that.'],
   shrinker: ['Shrinkers!', 'They aim a ray gun at your foot (a purple circle) and zap: move away in time or your foot shrinks for a while.'],
   lodestone: ['Lodestones!', 'Their magnet flips: blue pushes your foot away, red pulls it in. Stomp them while the magnet is red.'],
   grappler: ['Grapplers!', 'They throw a hook onto your shoe: it slows your foot and drains energy. Shake the mouse hard to throw them off, or stomp them first.'],
@@ -1482,7 +1482,7 @@ const VS_SEND = [
   { key: '1', type: 'boneling', n: 4, cost: 6, name: '4 Bonelings' },
   { key: '2', type: 'grappler', n: 1, cost: 8, name: 'a Grappler' },
   { key: '3', type: 'rocket', n: 2, cost: 12, name: '2 Rocket Bones' },
-  { key: '4', type: 'shadow', n: 2, cost: 12, name: '2 Shadow Bones' },
+  { key: '4', type: 'shadow', n: 2, cost: 12, name: '2 Phantom Bones' },
   { key: '5', type: 'brute', n: 1, cost: 30, name: 'a Bone Brute' },
 ];
 const online = createOnline({ onMessage: vsMessage, onStatus: vsStatus });

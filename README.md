@@ -25,7 +25,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - **Thunder stomps** bubble: for 7 seconds every stomp also arcs lightning to the two nearest skeletons.
 - **Footprints**: every stomp leaves a soft print in the ground's own colour that fades after a few seconds. The print matches the foot's gear: bare toes, a sock, a sandal sole, sneaker tread, a lug-soled boot, or the golden boot with a star in its heel.
 - **Seal a grave**: stomp an empty grave 3 times quickly and a stone lid with crossed chains and a glowing rune slams onto it. No skeleton climbs out of it for 15 seconds (at most 2 graves sealed at once).
-- **X-ray outlines**: a skeleton hidden behind the castle shows through it as a blue silhouette, so you always know someone is there.
+- **X-ray outlines**: a skeleton hidden behind the castle shows through it as a white outline, so you always know someone is there.
 - **Perk cards** react like real cards: they tilt toward the cursor, swing with the mouse's speed, pop and wiggle when you move onto one, and glow with an outline.
 - **Trophies** (18) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
 - Only about 1 in 20 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
@@ -33,6 +33,11 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - Castle defences: the **Archer tower** shoots the nearest skeleton (every arrow counts as a stomp), the **Catapult** lobs a boulder into the biggest crowd every 10 seconds.
 - Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
 - Two maps: the experimental **lava** map and the **meadow** (button in the top bar).
+- **The island flips**: every 10 waves (11, 21, 31…) the whole island spins over and lands on the other map, and a **twist** starts: a **meteor shower** (keep out of the red circles; meteors squash skeletons too), a **gale** that pushes skeletons sideways, or **tremors** that throw every skeleton back.
+- **Boss Rush** (once you have reached wave 12; button next to "Stomp again"): round after round of boss fights with a few minions, a card pick after each round. Losing here costs nothing.
+- **Versus (beta)**: play a friend online. One of you hosts and gets an invite code, the other pastes it and sends a reply code back (any chat works). Stomping earns **Bone Mail**; spend it with keys 1 to 5 to send skeletons over to your friend. Your Super Stomp shakes their ground. The first castle to fall, or foot to give out, loses; nobody's save is touched. The two browsers talk directly (WebRTC), using a public STUN server to find each other; some school or office networks block this.
+- The mouse pointer is hidden during a run: the foot is your pointer.
+- The **skill tree** has 101 upgrades: every branch grows on above the old top, with counters for the new skeletons, a dust devil, a beacon on the castle, Crystal and Cosmic soles and more.
 
 ### The skeleton crew
 
@@ -51,23 +56,34 @@ Wave 1 has only plain skeletons. After that a new kind joins every 2nd wave (wav
 | Bone Hound | 19 | Fast and zig-zags |
 | Magma Bones | 22 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock: it leaves a lava puddle that burns other skeletons walking through |
 | Ghost Bones | 25 | Fades in and out; while it's see-through your foot goes right through, so stomp when it's solid |
-| Pogo Bones | 29 | Only hittable when it touches the ground |
-| Bomb skeleton | 33 | Blows up everything nearby when stomped |
-| Shieldbeard | 37 | Its shield blocks two stomps |
-| Trickster Bones | 41 | The first stomp splits it into three; only one is real, the fakes pop for nothing |
+| Grappler | 28 | Throws a hook at your foot and holds on: your foot drags and loses energy. Shake the mouse left and right fast to throw it off (Spiked sole helps) |
+| Umbrella Bones | 30 | Stomps bounce off its open umbrella; stomp when it folds shut |
+| Pogo Bones | 33 | Only hittable when it touches the ground |
+| Bomb skeleton | 35 | Blows up everything nearby when stomped |
+| Rocket Bones | 38 | Lights its rocket pack and blasts straight at the castle: stomp it while it shakes and smokes |
+| Shieldbeard | 40 | Its shield blocks two stomps |
+| Trickster Bones | 43 | The first stomp splits it into three; only one is real, the fakes pop for nothing |
 | Bone Buddies | 45 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
+| Phantom Bones | 48 | Almost invisible; watch its shadow on the ground |
 | Shadow Bones | 50 | Dodges with a cartwheel |
-| Big Bones | 55 | Takes four stomps, and bonelings burst out of the heap |
-| Bone Tower | 60 | Three stacked skeletons; each stomp knocks one off |
-| Digger | 65 | Can't be hit while tunnelling |
-| War Drummer | 70 | Makes nearby skeletons faster |
-| Cannoneer | 75 | Lobs cannonballs at your foot; leave the red ring |
-| Bone Priest | 80 | Raises bonelings from the ground |
-| Frost Bones | 85 | Freezes everything around it when stomped; then shatter them |
-| Skull Mage | 90 | Teleports forward; stomp it while it's charging |
-| Bone Rider | 95 | The first stomp knocks the rider off the hound |
+| Big Bones | 53 | Takes four stomps, and bonelings burst out of the heap |
+| Shrinker | 55 | Aims a ray gun at your foot (purple circle): move away, or your foot shrinks for 5 seconds |
+| Bone Tower | 58 | Three stacked skeletons; each stomp knocks one off |
+| Digger | 60 | Can't be hit while tunnelling |
+| War Drummer | 63 | Makes nearby skeletons faster |
+| Lodestone | 65 | Its magnet flips: blue pushes your foot away, red pulls it in; stomp it while it's red |
+| Cannoneer | 68 | Lobs cannonballs at your foot; leave the red ring |
+| Bone Priest | 70 | Raises bonelings from the ground |
+| Frost Bones | 73 | Freezes everything around it when stomped; then shatter them |
+| Skull Mage | 75 | Teleports forward; stomp it while it's charging |
+| Bone Rider | 78 | The first stomp knocks the rider off the hound |
 | Golden skeleton | random | Three stomps; showers you with coins |
 | Bone Brute, Skeleton King, Magma Titan | bosses on waves 8, 16 and 24 (and every 8th wave after): the Titan can only be hurt while it has cooled, and makes lava geysers erupt when it heats up |
+| Gem skeletons (ruby, emerald, sapphire, amethyst, diamond) | rare, from wave 3 | Crystal skins that take several stomps and pay well; each gem has its own trick (the sapphire freezes skeletons around it, the amethyst splits into shards, the diamond pays a jackpot) |
+| Shield Warden, Bell Ringer | mini-bosses on waves 12, 20, 28… | The Warden's tower shield blocks every stomp from the front: get behind it. The Ringer's bell gongs: get your foot out of the gold ring |
+| **Skeleton Tyrant** (mega boss) | every 15th wave | A giant with a few minions under a blood moon. It marks the ground under your foot and slams it (get out of the red circles), rains bones, and after a slam its fist lies on the ground: stomp the fist |
+
+Other bosses sometimes come in a random flavour (Giant, Swift, Iron, Gilded or Haunted) with a banner that says what changed.
 
 ## Project layout
 
@@ -76,6 +92,7 @@ Wave 1 has only plain skeletons. After that a new kind joins every 2nd wave (wav
 | `index.html` | The page: HUD, title screen, skill tree, banners, CSS |
 | `src/main.js` | Game loop, waves, juice (hitstop, screen shake, punch), power-ups, Super Stomp, perks |
 | `src/enemies.js` | Enemy types, AI, stomp hits, loot stealing, arrows and explosions |
+| `src/online.js` | Versus (beta): the direct browser-to-browser connection and the copy-paste codes |
 | `src/models/` | Procedural toy models: skeleton variants, hound, bosses, foot |
 | `src/world.js`, `src/post.js` | The floating island, props, day/night, sky shader, post-processing |
 | `src/sfx.js` | Synthesised sound effects and music |
@@ -116,7 +133,8 @@ npx playwright install chromium
 npm test
 ```
 
-- `npm test` runs `tools/logic4.js`, which drives the real game in headless Chromium and checks 42 mechanics: every enemy type, stealing loot, Super Stomp, perk cards, events and power-ups.
+- `npm test` runs `tools/logic4.js`, which drives the real game in headless Chromium and checks 65 mechanics: every enemy type, stealing loot, Super Stomp, perk cards, events and power-ups.
+- `node tools/online-test.js` opens two pages, connects them through the Versus invite and reply codes and plays a short match.
 - `npm run test:sfx` renders every sound and checks for clipping, silence and broken values.
 - `tools/gshot.js` takes in-game screenshots: `node tools/gshot.js out.png 1100 760 "__game.startRun()" 2500`.
 

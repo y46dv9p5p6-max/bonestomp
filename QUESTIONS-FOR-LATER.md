@@ -43,3 +43,14 @@ These are the choices I made on my own overnight because you were asleep. Each o
 ## Castle HP and the slower unlocks
 19. With a new kind every 2nd, then 3rd, 4th, 5th wave, the last kinds (Skull Mage, Bone Rider) only show up around waves 90-95. Too late? Should the steps grow more slowly?
 20. Castle damage numbers: tiny 3, normal 6, hound 4, knights 8, Big Bones 16, bosses 28-40 (a little more on later waves). Castle 100 HP. Feel right?
+
+## Bosses, new mechanics, Versus (while you were at the cinema)
+21. **Castle healing is gone completely**, as you asked: no repair at breaks, the Patch-up perk is removed. Only the "Stone walls" perk still raises the castle's maximum HP by 35 and adds those 35 HP. Should that perk stop adding the HP and only raise the maximum?
+22. **Late waves are harder** from wave 20: castle hits grow 4% per wave (capped at 2.6× the start), waves get more skeletons and grave parties come more often. Waves 1-20 are unchanged. Too hard, or not hard enough?
+23. **New kinds every 2-3 waves** now up to wave 78 (Grappler 28, Umbrella 30, Rocket 38, Phantom 48, Shrinker 55, Lodestone 65, and the older kinds spread between them). Is that the right speed?
+24. **Mega boss every 15 waves** (Skeleton Tyrant with a few minions), **mini-bosses** (Shield Warden, Bell Ringer) on waves 12, 20, 28…, the old bosses every 8 waves. Too many bosses, or should the mega boss come every 10 waves?
+25. **The island flips every 10 waves** (meadow ↔ lava) and brings one of three twists (meteors, gale, tremors) for the next 10 waves. More twists? Should the flip also change the layout (graves, castle spot)?
+26. **Versus (beta)** uses copy-paste codes instead of a game server, so it works from the offline file with nothing to host. The catch: two codes have to be swapped by hand, and some school or office networks block the direct connection. A small server (matchmaking by a short room code like "BONE-42") would make it a one-click join, but it has to be hosted somewhere. Want that later?
+27. Versus currently: both start at wave 3; Bone Mail is 1 per kill (6 per boss); prices 6 to 30. A ranked mode, rematches, or chat emotes later?
+28. **Boss Rush** unlocks at best wave 12 and costs nothing if you lose. Should it have its own trophies or rewards?
+29. The new **Phantom Bones** are a different skeleton from the cartwheeling **Shadow Bones** (wave 50). Is the name clear enough?
