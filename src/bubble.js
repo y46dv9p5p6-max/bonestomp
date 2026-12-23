@@ -195,7 +195,8 @@ export function makeBubble(kind, scene) {
   scene.add(root);
 
   // jelly spring: v = squash velocity, q = squash amount (+ flattens, - stretches)
-  const st = { t: 0, q: -0.6, v: 0, hover: 0, popT: -1, burst: false, done: false, x: 0, z: 0, life: 9, parts: [] };
+  // v8g: it drops in from above and bounces: y = height above its resting spot, vy = fall speed
+  const st = { t: 0, q: -0.3, v: 0, hover: 0, popT: -1, burst: false, done: false, x: 0, z: 0, life: 9, parts: [], mats: [], y: 2.8, vy: -1, landed: false, bounces: 0 };
   const api = {
     root, kind, st,
     get done() { return st.done; },
@@ -211,14 +212,25 @@ export function makeBubble(kind, scene) {
       const near = foot && fd < 1.3 ? THREE.MathUtils.clamp((2.4 - foot.y) / 1.7, 0, 1) * (1 - fd / 1.3) : 0;
       if (near > 0.15 && st.hover <= 0.15) st.onHover?.();
       st.hover += (near - st.hover) * Math.min(1, dt * 10);
-      const target = 0.22 * st.hover;
+      // v8g: fall, splat on the ground (squash), bounce lower each time, then settle
+      if (!st.landed) {
+        st.vy -= 15 * dt; st.y += st.vy * dt;
+        if (st.y <= 0) {
+          st.y = 0; const imp = -st.vy;
+          st.v += imp * 2.6;                                   // the jelly squashes on impact
+          st.bounces++; st.onBounce?.(Math.min(1, imp / 7));
+          if (imp > 1.6 && st.bounces < 4) st.vy = imp * 0.48; else { st.vy = 0; st.landed = true; }
+        }
+      }
+      const air = st.landed ? 0 : Math.min(1, Math.abs(st.vy) / 7);
+      const target = 0.22 * st.hover - 0.16 * air * (st.y > 0.05 ? 1 : 0);   // stretched tall while it flies
       st.v += ((target - st.q) * 160 - st.v * 9) * dt;
       st.q += st.v * dt;
-      const grow = Math.min(1, st.t / 0.35), pop = grow < 1 ? 1 - Math.pow(1 - grow, 3) : 1;
-      const q = st.q + 0.03 * Math.sin(st.t * 5.3);
+      const grow = Math.min(1, st.t / 0.2), pop = grow < 1 ? 1 - Math.pow(1 - grow, 3) : 1;
+      const q = THREE.MathUtils.clamp(st.q, -0.45, 0.55) + 0.03 * Math.sin(st.t * 5.3);
       const sy = 1 - q, sxz = 1 + q * 0.55;
       body.scale.set(sxz * pop, sy * pop, sxz * pop);
-      body.position.y = R0 * sy * pop + 0.05 + 0.06 * Math.sin(st.t * 2.4) * (1 - st.hover);
+      body.position.y = R0 * sy * pop + 0.05 + (st.landed ? 0.06 * Math.sin(st.t * 2.4) * (1 - st.hover) : 0) + st.y / SIZE;
       item.root.rotation.y += dt * (1.6 + 5 * st.hover);
       item.root.position.y = 0.03 * Math.sin(st.t * 3.1);
       item.spin?.(st.t);
@@ -230,7 +242,7 @@ export function makeBubble(kind, scene) {
         p.sp.material.opacity = 0.5 + 0.5 * Math.sin(st.t * 6 + p.a * 3);
         p.sp.material.rotation = st.t * 2;
       }
-      shadow.scale.setScalar(1.1 * SIZE * pop * (1 + q * 0.4));
+      shadow.scale.setScalar(1.1 * SIZE * pop * (1 + q * 0.4) * (1 - Math.min(0.55, st.y * 0.2))); shadow.material.opacity = 1 - Math.min(0.6, st.y * 0.22);
       // blink before it expires
       const left = st.life - st.t;
       root.visible = left > 2 || ((st.t * 9) | 0) % 2 === 0;
@@ -242,6 +254,7 @@ export function makeBubble(kind, scene) {
       for (const p of st.parts) scene.remove(p.m);
       st.parts.length = 0;
       film.material.dispose(); rim.material.dispose(); glow.material.dispose(); shadow.material.dispose();
+      for (const m of st.mats) m.dispose(); st.mats.length = 0;
       for (const p of sparks) p.sp.material.dispose();
     },
   };
@@ -286,6 +299,23 @@ export function makeBubble(kind, scene) {
       ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.04 + i * 0.02, 0); ring.scale.setScalar(0.4);
       part(ring, new THREE.Vector3(), { grow: i ? 7 : 11, fade: true, ttl: i ? 0.35 : 0.5, grav: 0 });
     }
+    // v8g: soap everywhere for a second: foamy suds splat on the ground around it ...
+    const foamMat = new THREE.MeshStandardMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), 0.9), roughness: 0.3, transparent: true, opacity: 0.95, depthWrite: false });
+    st.mats.push(foamMat, dropMat, shardMat);
+    for (let i = 0; i < 9; i++) {                          // clumps of round suds, each a few blobs
+      const a = rnd(0, 6.283), d = i < 3 ? rnd(0, 0.3) : rnd(0.45, 1.2), big = i < 3, ttl = rnd(1.5, 2.3);
+      for (let j = 0; j < (big ? 5 : 3); j++) {
+        const m = new THREE.Mesh(s.sphere, foamMat), r = (big ? rnd(0.11, 0.2) : rnd(0.05, 0.1));
+        m.scale.set(r, r * 0.55, r); m.position.set(Math.cos(a) * d + rnd(-1, 1) * r * 1.3, 0.02, Math.sin(a) * d + rnd(-1, 1) * r * 1.3);
+        part(m, new THREE.Vector3(), { grav: 0, foam: true, delay: d * 0.12 + j * 0.02, ttl: ttl * rnd(0.85, 1) });
+      }
+    }
+    // ... and a cloud of little soap bubbles drifts up, wobbling, and pops one by one
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(s.sphere, s.film.clone()); m.material.color.copy(c).lerp(new THREE.Color(0xffffff), 0.7); m.renderOrder = 3; st.mats.push(m.material);
+      m.scale.setScalar(rnd(0.05, 0.13)); m.position.set(rnd(-0.35, 0.35), cy + rnd(-0.25, 0.25), rnd(-0.35, 0.35));
+      part(m, new THREE.Vector3(rnd(-1.4, 1.4), rnd(0.6, 2.2), rnd(-1.4, 1.4)), { grav: -0.5, drag: 2.2, wob: rnd(0, 6), popEnd: true, ttl: rnd(0.7, 1.8) });
+    }
     // the item rockets out, spinning
     st.itemV = new THREE.Vector3(0, 6.5, 0);
     st.onBurst?.();
@@ -314,7 +344,28 @@ export function makeBubble(kind, scene) {
     }
     for (let i = st.parts.length - 1; i >= 0; i--) {
       const o = st.parts[i], m = o.m;
+      if (o.delay > 0) { o.delay -= dt; m.visible = false; continue; }
+      m.visible = true;
       o.life += dt;
+      if (o.foam) {                                         // suds: puff out fast, sit there, then shrink away
+        const k = o.life / o.ttl, s0 = (m.userData.f0 ??= m.scale.clone());
+        const g = k < 0.12 ? 1 - Math.pow(1 - k / 0.12, 3) : k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1;
+        m.scale.set(s0.x * (0.2 + 0.8 * g) * (1 + 0.08 * Math.sin(o.life * 9 + i)), s0.y * g, s0.z * (0.2 + 0.8 * g));
+        if (k >= 1) { scene.remove(m); st.parts.splice(i, 1); }
+        continue;
+      }
+      if (o.wob !== undefined) { o.v.x += Math.sin(o.life * 7 + o.wob) * dt * 2; o.v.z += Math.cos(o.life * 6 + o.wob) * dt * 2; }
+      if (o.popEnd) {                                       // mini bubble: swells a touch, then pops with a tiny sparkle
+        const k = o.life / o.ttl, s0 = (m.userData.p0 ??= m.scale.x);
+        m.scale.setScalar(s0 * (k < 0.15 ? k / 0.15 : k > 0.9 ? 1 + (k - 0.9) * 6 : 1));
+        if (k >= 1) {
+          const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.starTex, color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+          sp.scale.setScalar(s0 * 1.6); sp.position.copy(m.position); scene.add(sp); st.mats.push(sp.material);
+          st.parts.push({ m: sp, v: new THREE.Vector3(), life: 0, grav: 0, grow: 2, fade: true, ttl: 0.18 });
+          st.onMiniPop?.();
+          scene.remove(m); st.parts.splice(i, 1); continue;
+        }
+      }
       if (o.drag) o.v.multiplyScalar(Math.max(0, 1 - o.drag * dt));
       o.v.y -= (o.grav ?? 10) * dt;
       m.position.addScaledVector(o.v, dt);

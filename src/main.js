@@ -1248,6 +1248,8 @@ function dropPower(kind, x, z) {
   b.place(x, z);
   b.st.life = 9 * (st.orbs ? 1.4 : 1);
   b.st.onHover = () => callAt(x, 'playBubbleWobble');
+  b.st.onBounce = k => { callAt(x, 'playBubbleBounce', k); if (k > 0.4) fx.ring(x, z, 0.5 + 0.6 * k, 0xffffff); };
+  b.st.onMiniPop = () => { if (Math.random() < 0.5) callAt(x, 'playBubbleMini'); };
   const o = { kind, x, z, b, t: 0 };
   orbs.push(o);
   if (sfx.playBubbleSpawn) callAt(x, 'playBubbleSpawn'); else callAt(x, 'playPowerSpawn');

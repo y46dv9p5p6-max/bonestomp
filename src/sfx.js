@@ -2931,6 +2931,17 @@ export const playBubbleWobble = sound('bubbleWobble', (t) => {
   tone({ type: 'sine', t, attack: 0.008, dur: 0.12, pts: pts.map(([d, v]) => [d, v * 2]), gain: 0.015 });
 }, 1, 0);
 
+// v8g: a soft rubbery plop each time a falling bubble lands, and the tiny pops of the little soap bubbles
+export const playBubbleBounce = sound('bubbleBounce', (t, k = 1) => {
+  const f = 170 * rand(0.92, 1.1);
+  tone({ type: 'sine', t, attack: 0.004, dur: 0.16, f0: f * 1.9, f1: f * 0.8, glide: 0.09, gain: 0.07 * (0.4 + 0.6 * k) });
+  tone({ type: 'triangle', t: t + 0.01, attack: 0.004, dur: 0.1, f0: f * 3.2, f1: f * 2.2, glide: 0.06, gain: 0.018 * k });
+}, 1, 0);
+export const playBubbleMini = sound('bubbleMini', (t) => {
+  const f = rand(1300, 2100);
+  tone({ type: 'sine', t, attack: 0.001, dur: 0.05, f0: f, f1: f * 0.55, glide: 0.04, gain: 0.025, pan: rand(-0.4, 0.4) });
+}, 0.6, 0);
+
 // ---- power-up effect starts (played ~0.15 s after playBubblePop; the pop is the reward,
 // this only says what the power does). bomb: nothing, the explosion has its own sound.
 const POWER_FX = {
