@@ -34,8 +34,8 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 | Archer | 6 | Shoots arrows at your foot; keep moving |
 | Balloon Bones | 7 | Floats on 3 balloons; each stomp pops one |
 | Bone Hound | 8 | Fast and zig-zags |
-| Pogo Bones | 10 | Only hittable when it touches the ground |
 | Magma Bones | 9 | Glows hot on a rhythm; stomping it hot burns your foot (energy). Smash it once it has cooled to dark rock |
+| Pogo Bones | 10 | Only hittable when it touches the ground |
 | Bomb skeleton | 11 | Blows up everything nearby when stomped |
 | Shieldbeard | 12 | Its shield blocks two stomps |
 | Bone Buddies | 13 | Come in pairs on a purple tether; squash one and the other revives it after 2.5 s, unless you get both (pair bonus) |
