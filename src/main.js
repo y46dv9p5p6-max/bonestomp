@@ -526,7 +526,7 @@ let now = 0, enemies = null, ground = null, events = null;
 const INTRO = {
   boneling: ['Bonelings!', 'Tiny skeletons that come in swarms. One stomp each.'],
   twin: ['Bone Buddies!', 'They come in pairs on a magic tether. Squash one and the other brings it back, so get both quickly!'],
-  magma: ['Magma Bones!', 'Glowing hot? Stomping it burns your foot. Wait until it cools to dark rock, then smash it!'],
+  magma: ['Magma Bones!', 'Glowing hot? Stomping it burns your foot. Wait until it cools to dark rock, then smash it: it leaves a lava puddle that burns other skeletons!'],
   halfbones: ['Half-Bones!', 'One stomp snaps them in two: the legs run on and the top half crawls. Squash both halves!'],
   knight: ['Bone Knights!', 'The first stomp only knocks off the helmet and shield.'],
   hopper: ['Skull Hoppers!', 'You can\'t hit them mid-air. Stomp when they land.'],
@@ -949,6 +949,7 @@ function onArrowHit(pos) {
 }
 function onKill(e, pos, how, tag) {
   if (goal?.kind === 'bounty' && goal.e === e) goal.killed = true;
+  if (how === 'magma') addPuddle(e.x, e.z);
   chargeSuper(e.T.boss ? 0.3 : e.T.heavy ? 0.08 : 0.05);
   if (state === 'run' && !run.queue.length && !run.finisher && enemies.alive <= 1 && run.wave > 0) finisher(pos);
   else punch(0.22, pos);
@@ -1655,7 +1656,31 @@ function updateGeysers(dt) {
     if (k >= 1) { scene.remove(q.g); geysers.splice(i, 1); }
   }
 }
-function clearGeysers() { for (const q of geysers) scene.remove(q.g); geysers.length = 0; endGoal(); }
+// v8f: a smashed Magma Bones leaves a puddle of lava for a few seconds; skeletons that walk through it get burned
+const puddles = [];
+function addPuddle(x, z) {
+  const m = new THREE.Mesh(GEYSER.disc, GEYSER.glow.clone()); m.position.set(x, 0.035, z); m.scale.setScalar(0.01); m.renderOrder = 1; scene.add(m);
+  puddles.push({ m, x, z, t: 0, life: 4.5, tick: 0.3, hurt: new Set() });
+}
+function updatePuddles(dt) {
+  for (let i = puddles.length - 1; i >= 0; i--) {
+    const p = puddles[i]; p.t += dt; p.tick -= dt;
+    const k = Math.min(1, p.t / 0.25), fade = Math.min(1, (p.life - p.t) / 0.8);
+    p.m.scale.setScalar(0.85 * k * (1 + 0.04 * Math.sin(p.t * 9))); p.m.material.opacity = 0.75 * fade;
+    if (Math.random() < dt * 4) fx.ember(new THREE.Vector3(p.x + rnd(-0.4, 0.4), 0.06, p.z + rnd(-0.4, 0.4)));
+    if (p.tick <= 0) {
+      p.tick = 0.3;
+      for (const e of [...enemies.list]) {
+        if (p.hurt.has(e) || e.T.flies || e.T.boss || e.type === 'magma' || e.y > 0.4) continue;
+        if (Math.hypot(e.x - p.x, e.z - p.z) > 0.8 + e.T.size * 0.5) continue;
+        p.hurt.add(e);   // once per puddle each
+        if (enemies.poke(e, st)) { fx.ember(new THREE.Vector3(e.x, 0.5, e.z), 4); if (p.hurt.size === 2) pow(['HOTFOOT!', 'SIZZLE!'], new THREE.Vector3(p.x, 1.6, p.z), 'big'); }
+      }
+    }
+    if (p.t >= p.life) { scene.remove(p.m); puddles.splice(i, 1); }
+  }
+}
+function clearGeysers() { for (const q of geysers) scene.remove(q.g); geysers.length = 0; for (const p of puddles) scene.remove(p.m); puddles.length = 0; endGoal(); }
 
 // one mini objective at a time: { kind: 'bounty'|'combo', t, T, reward, e?, target?, marker? }
 let goal = null;
@@ -1779,7 +1804,7 @@ function update(rdt) {
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
       call('playLevelUp');
     }
-    updateDefences(dt); updateGeysers(dt); updateGoal(dt);
+    updateDefences(dt); updateGeysers(dt); updatePuddles(dt); updateGoal(dt);
     if (run.mod === 'bounties' && !goal && (run.wantT = (run.wantT ?? 4) - dt) <= 0) {
       run.wantT = 9;
       const c = enemies.list.filter(e => e.mode === 'walk' && !e.T.boss && !e.T.still && !e.under);
