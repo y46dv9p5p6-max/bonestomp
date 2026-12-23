@@ -16,7 +16,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three it falls, the run is over for good: coins and the whole skill tree are reset and you start from zero at wave 1.
 - Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
-- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). If that was its last life, it falls and you start from zero (no coins, no upgrades, wave 1).
+- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). Running out of energy never knocks the castle down: once it is on its last life, you are set back 2 waves instead. Only skeletons can make it fall.
 - Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
 - Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
 - Two maps: the experimental **lava** map and the **meadow** (button in the top bar).

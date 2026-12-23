@@ -650,14 +650,16 @@ function exhausted() {
   }
   // v8c: you keep your wave, but while the foot rests the skeletons get a free bash at the castle (-1 life, it stays
   // damaged). If that was its last life it falls and the next run starts over at wave 1. Coins are never taken.
-  const left = run.lives - 1;
-  if (left <= 0) {
-    wipeOut(); run.lives = 0;
-    world.home?.collapse?.(); call('playCastleCollapse'); addTrauma(0.8); updateCastleHud();
-    banner('Your foot gave out!', 'With nobody stomping, the skeletons wrecked your castle. Everything is gone: start over from zero!', 'boss', icon('CASTLE_ICONS', 'castlehit'));
-    endRun(true);
+  // v8e: only skeletons can knock the castle down to zero (that wipes everything). Running out of energy can only take it
+  // down to its last life; once it is on its last life, you are set back 2 waves instead.
+  if (run.lives <= 1) {
+    const back = Math.max(1, run.wave - 2);
+    save.camp = { wave: back, lost: run.maxLives - run.lives };
+    banner('Your foot is worn out!', back < run.wave ? `Your castle is on its last life, so the skeletons push you back to wave ${back}. Upgrade, then carry on.` : 'Your castle is on its last life! Upgrade, then carry on.', 'boss', icon('CASTLE_ICONS', 'castlehit'));
+    endRun(false);
     return;
   }
+  const left = run.lives - 1;
   run.lives = left; save.camp = { wave: run.wave, lost: run.maxLives - left };
   world.home?.hit?.(1.2); world.home?.setDamage?.(castleLevel(), true); call('playCastleHit', Math.min(3, 4 - left)); addTrauma(0.5); updateCastleHud();
   banner('Your foot is worn out!', `The skeletons bashed your castle while you rested (${left} ${left === 1 ? 'life' : 'lives'} left). Upgrade, then carry on at wave ${run.wave}.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
