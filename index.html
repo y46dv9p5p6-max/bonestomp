@@ -18,7 +18,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 #flash.on{animation:hurt .22s ease-out}
 .ico svg,.hico svg{width:100%;height:100%;display:block}
 .hico{width:24px;height:24px;flex:none}
-#gfx,#mapBtn{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600;padding:6px 14px;min-height:38px;font-size:14px}
+#gfx,#mapBtn,#pauseBtn{background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022;font-weight:600;padding:6px 14px;min-height:38px;font-size:14px}
+#pauseBtn{min-width:42px;letter-spacing:-1px}
 @keyframes hurt{0%{opacity:1}100%{opacity:0}}
 
 /* HUD: chunky clay pills */
@@ -40,7 +41,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 button:focus-visible{outline:3px solid #2d4620;outline-offset:3px}
 #mute{padding:6px 14px;min-height:38px;font-size:14px}
 #mapBtn{margin-left:auto}
-@media (max-width:1260px){.hud{gap:8px 9px}.energy{flex-basis:180px}#gfx,#mapBtn,#mute{padding:6px 10px;font-size:13px}.pill{padding:5px 11px 5px 7px;font-size:16px}}
+@media (max-width:1260px){.hud{gap:8px 9px}.energy{flex-basis:180px}#gfx,#mapBtn,#mute,#pauseBtn{padding:6px 10px;font-size:13px}.pill{padding:5px 11px 5px 7px;font-size:16px}}
 #banner{position:fixed;left:14px;top:84px;display:flex;align-items:center;gap:12px;max-width:min(400px,calc(100vw - 28px));padding:10px 20px 10px 10px;border-radius:24px;background:linear-gradient(135deg,#ffffff,#e6fbef);border:3px solid #fff;box-shadow:0 6px 0 #3f8f5f55,0 14px 30px #0003;color:#1f4a33;pointer-events:none;opacity:0;transform:translateX(-120%);z-index:4}
 #banner .bt{display:flex;flex-direction:column;font:700 26px/1.05 Fredoka,system-ui;letter-spacing:.2px}
 #banner small{display:block;font:600 14px/1.3 Fredoka,system-ui;margin-top:3px;opacity:.85}
@@ -109,6 +110,7 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 .coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
 .coinfly svg{width:100%;height:100%}
 /* v8f: pause */
+#pauseOv[hidden]{display:none}
 #pauseOv{position:fixed;inset:0;display:grid;place-items:center;background:#1a0f0a66;backdrop-filter:blur(3px);z-index:30;cursor:pointer}
 #pauseOv .card{width:min(360px,90vw);text-align:center;padding:20px 24px}
 #pauseOv h2{margin:0 0 6px;font:700 40px/1 Fredoka,system-ui;color:var(--accent-d,#3c8a2e)}
