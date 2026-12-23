@@ -23,6 +23,9 @@ These are the choices I made on my own overnight because you were asleep. Each o
 10. **Geysers on the meadow:** I picked the default myself. They're **water geysers** there (blue, same rules), and lava on the lava map. Change it?
 11. **Bounty** and **Combo challenge** pay about 20 to 70 coins depending on the wave. The new **Bounty hunter** upgrade doubles that.
 
+## Trophies
+14. **Trophies** (16 of them) are never lost, not even when the castle falls, and each pays a one-time bonus of 10 to 300 coins. Should they pay more, less, or nothing?
+
 ## Phones
 12. On tall phone screens the camera now looks down more steeply, so the field fills more of the screen. Desktop is unchanged.
 

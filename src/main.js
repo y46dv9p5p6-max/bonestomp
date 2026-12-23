@@ -30,7 +30,7 @@ const callAt = (x, name, ...a) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1)
 
 // ---------------------------------------------------------------- save
 const SAVE_KEY = 'bonestomp-garden';
-const DEFAULT = { coins: 0, owned: { bare: 1 }, bestWave: 0, kills: 0, runs: 0, trophies: {}, stat: {} };
+const DEFAULT = { coins: 0, owned: { bare: 1 }, bestWave: 0, kills: 0, runs: 0, trophies: {}, stat: {}, book: {} };
 // v8f: trophies: long-term goals that are never lost; each pays a one-time coin bonus
 const TROPHIES = [
   ['first', '🦴', 'First stomp', 'Squash your first skeleton', 10],
@@ -70,6 +70,7 @@ function loadSave(data) {
     if (s.camp && Number.isFinite(s.camp.wave) && s.camp.wave >= 1) save.camp = { wave: Math.floor(s.camp.wave), lost: Math.max(0, s.camp.lost | 0) };
     // v8f: trophies and the counters behind them survive everything, even a fallen castle
     if (s.trophies && typeof s.trophies === 'object') for (const k in s.trophies) if (TROPHY_BY[k]) save.trophies[k] = 1;
+    if (s.book && typeof s.book === 'object') for (const k in s.book) save.book[k] = 1;   // v8f: skeletons you've met (the Skeleton book)
     if (s.stat && typeof s.stat === 'object') for (const k in s.stat) if (Number.isFinite(s.stat[k])) save.stat[k] = s.stat[k];
   }
 }
@@ -685,7 +686,7 @@ function startWave(n) {
   else if (n === 1) { banner('Wave 1', 'Protect your castle! Three hits and it falls.'); call('playWave'); }
   else { banner(`Wave ${n}`); call('playWave'); }
 
-  for (const t of types) run.seen.add(t);
+  for (const t of types) { run.seen.add(t); if (!save.book[t]) save.book[t] = 1; }
 }
 function startRun() {
   sfx.initAudio();
@@ -1000,6 +1001,7 @@ function onKill(e, pos, how, tag) {
   if (lucky) gain *= 3;
   gain = Math.round(gain * (nightAmt > 0.5 ? st.nightMult : 1) * st.coinMult);
   save.coins += gain; run.coins += gain; run.kills++; save.kills++;
+  save.book[e.type] ||= 1;
   trophy('first'); if (save.kills >= 500) trophy('k500'); if (save.kills >= 2500) trophy('k2500');
   if (run.combo >= 10) trophy('c10'); if (run.combo >= 25) trophy('c25');
   if (e.T.boss) trophy({ king: 'king', titan: 'titan' }[e.type] || 'brute');
@@ -1821,6 +1823,27 @@ function setPaused(on) {
   sfx.setMusicPaused?.(on);
 }
 addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && state === 'run') { e.preventDefault(); setPaused(!paused); } });
+// v8f: the Skeleton book: every enemy you've met, with its picture and how to beat it
+const BOOK_EXTRA = {
+  skeleton: ['Skeletons!', 'Three stomps: the first knocks it back, the second knocks it flat, the third smashes it. Stomp it while it climbs out of its grave to pop it out early.'],
+  golden: ['Golden Skeletons!', 'Rare and fast. Three stomps, and it showers you with coins.'],
+};
+function openBook() {
+  const INFO = t => INTRO[t] || BOOK_EXTRA[t];
+  save.book.skeleton = 1;   // everyone has met these
+  const order = Object.keys(UNLOCK).sort((a, b) => UNLOCK[a] - UNLOCK[b]).concat(['golden', 'brute', 'king', 'titan']).filter((t, i, a) => INFO(t) && a.indexOf(t) === i);
+  const met = order.filter(t => save.book[t]).length;
+  $('bookList').innerHTML = order.map(t => {
+    const ok = save.book[t], [name, how] = INFO(t);
+    return ok ? `<li><i>${icon('ENEMY_ICONS', t) || ''}</i><div><b>${name.replace(/^BOSS: /, '').replace(/!$/, '')}</b>${name.startsWith('BOSS') ? ' <em>boss</em>' : UNLOCK[t] ? ` <em>wave ${UNLOCK[t]}+</em>` : ''}<p>${how}</p></div></li>`
+      : `<li class="no"><i>?</i><div><b>???</b><p>Not met yet.${UNLOCK[t] ? ` Shows up from wave ${UNLOCK[t]}.` : ''}</p></div></li>`;
+  }).join('');
+  $('bookCount').textContent = `${met} of ${order.length} met`;
+  $('book').hidden = false;
+}
+$('bookBtn').addEventListener('click', () => { sfx.playClick?.(); openBook(); });
+$('bookClose').addEventListener('click', () => { sfx.playClick?.(); $('book').hidden = true; });
+$('book').addEventListener('pointerdown', e => { if (e.target.id === 'book') $('book').hidden = true; });
 $('trophies').addEventListener('pointerdown', e => { const t = e.target.closest('.tr'); const info = document.querySelector('#tree .nodeinfo'); if (t && info) info.textContent = '🏆 ' + t.title; });
 $('pauseBtn').addEventListener('click', e => { e.stopPropagation(); sfx.playClick?.(); setPaused(!paused); });
 $('pauseOv').addEventListener('pointerdown', e => { e.preventDefault(); setPaused(false); });

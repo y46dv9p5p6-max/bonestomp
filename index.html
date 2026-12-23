@@ -115,6 +115,25 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 .trophies .tr{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e9e2d2;font-size:16px;filter:grayscale(1);opacity:.45;cursor:help}
 .trophies .tr.got{background:linear-gradient(180deg,#fff3c4,#ffd76a);box-shadow:0 2px 0 #c58c12;filter:none;opacity:1}
 .trico{font-size:30px;line-height:1}
+/* v8f: skeleton book */
+.trorow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 10px}
+.trorow .trophies{margin:0}
+#bookBtn{background:var(--cream);border-radius:18px;box-shadow:0 3px 0 var(--shadow);font-weight:700;padding:6px 14px;font-size:14px;border:2px solid #fff}
+#book[hidden]{display:none}
+#book{position:fixed;inset:0;display:grid;place-items:center;background:#1a0f0a77;z-index:40;padding:12px}
+#book .card{width:min(760px,100%);max-height:88vh;display:flex;flex-direction:column;padding:16px 18px}
+.bookhead{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.bookhead h2{margin:0;font:700 30px/1 Fredoka,system-ui;color:#3c8a2e}
+.bookhead span{font-weight:700;color:#8a6a2a}
+#bookClose{margin-left:auto;width:36px;height:36px;border-radius:50%;background:#f0e6d0;font-size:18px;font-weight:700}
+#bookList{list-style:none;margin:0;padding:0 4px 0 0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+#bookList li{display:flex;gap:10px;align-items:flex-start;background:#fff8e8;border-radius:14px;padding:8px;box-shadow:0 2px 0 #e6d6b0}
+#bookList li i{flex:0 0 52px;height:52px;display:grid;place-items:center;font:700 26px Fredoka,system-ui;color:#b9a77f}
+#bookList li i svg,#bookList li i img{width:52px;height:52px}
+#bookList li b{font-size:15px}
+#bookList li em{white-space:nowrap;font-style:normal;font-size:11px;font-weight:700;color:#fff;background:#d9862a;border-radius:8px;padding:1px 6px;margin-left:4px}
+#bookList li p{margin:2px 0 0;font-size:12.5px;line-height:1.3}
+#bookList li.no{opacity:.6}
 /* v8f: pause */
 #pauseOv[hidden]{display:none}
 #pauseOv{position:fixed;inset:0;display:grid;place-items:center;background:#1a0f0a66;backdrop-filter:blur(3px);z-index:30;cursor:pointer}
@@ -274,6 +293,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
 <div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
 <div id="floaters"></div>
 <div id="cards" hidden><h2>Pick a perk!</h2><p>It lasts until the end of this run.</p><div id="cardRow"></div></div>
+<div id="book" hidden><div class="card"><div class="bookhead"><h2>Skeleton book</h2><span id="bookCount"></span><button id="bookClose" type="button" aria-label="Close">✕</button></div><ul id="bookList"></ul></div></div>
 <div id="pauseOv" hidden><div class="card"><h2>Paused</h2><p id="pauseTxt">Press Esc or click to carry on.</p></div></div>
 <div id="goal" hidden></div>
 <p id="hint" class="off">Point at the skeletons. Your foot stomps by itself. When SUPER is full, click to unleash it!</p>
@@ -292,7 +312,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
   <div class="card">
     <h2 id="treeTitle">Your foot needs a rest</h2>
     <ul class="sum" id="sum"></ul>
-    <div class="trophies" id="trophies" aria-label="Trophies: kept forever, even when your castle falls"></div>
+    <div class="trorow"><div class="trophies" id="trophies" aria-label="Trophies: kept forever, even when your castle falls"></div><button id="bookBtn" type="button">📖 Skeleton book</button></div>
     <div class="treehead"><h3>Skill tree</h3><span class="wallet"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="treeCoins">0</span></span></div>
     <div class="bprog" id="bprog" aria-label="Progress per category"></div>
     <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Most upgrades can be bought up to 3 times: the bar under each one shows how far it is. Drag to look around.</p>
