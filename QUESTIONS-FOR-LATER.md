@@ -1,0 +1,30 @@
+# Questions for later
+
+These are the choices I made on my own overnight because you were asleep. Each one works now, and each can be changed. Nothing here is blocking.
+
+## Start screen
+1. **Clicking the foot is now the only way to start.** The "Start stomping" button is gone. The hint under the foot is plain floating text ("Click me!" with a small arrow, "Tap me!" on phones), not a button. The intro card is shorter. Keep it like this?
+
+## Difficulty
+2. **Gravestones:** stomping a skeleton right next to its gravestone no longer stubs your toe. Stomping a bare gravestone still costs 8 energy. Before, stomping skeletons as they climbed out cost a lot of energy.
+3. **Slower tiring at the start:** in wave 1 the foot tires at half speed, and it's back to normal by wave 5. A fresh run with no upgrades now clears wave 1. Too easy, or about right?
+4. **Magma Bones burn:** stomping one while it's hot costs 4 energy. More or less?
+
+## New enemies and bosses
+5. **Bone Buddies:** a squashed buddy comes back after **2.5 seconds** unless you squash the other one in time. Squashing both pays a +6 coin pair bonus. Shorter, longer?
+6. **Magma Titan boss** shows up on waves 24, 48 and so on. Brute and King keep waves 8 and 16. Should it come earlier, e.g. wave 12?
+7. While fixing this, I found the old wave banners announced the wrong boss: "Skeleton King" on wave 10, where no boss comes. They now always match the real boss.
+
+## Castle defences
+8. **Archer tower** (3 ranks) and **Catapult**: on their own they slow a wave down but can't defend the castle. I made them helpers, not autopilot. Stronger?
+9. The toy archers stand on the front and side walls, and the catapult sits front-right next to the castle. Is that where you'd want them?
+
+## Events
+10. **Lava geysers** also appear on the meadow map, where they still look like lava. Should they be mud or water geysers there?
+11. **Bounty** and **Combo challenge** pay about 20 to 70 coins depending on the wave. The new **Bounty hunter** upgrade doubles that.
+
+## Phones
+12. On tall phone screens the camera now looks down more steeply, so the field fills more of the screen. Desktop is unchanged.
+
+## Earlier
+13. **Game name:** still "Bonestomp". Earlier ideas: Footfall Fortress, Grave Stomp, Toe-to-Bone.
