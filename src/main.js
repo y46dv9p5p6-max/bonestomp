@@ -442,10 +442,26 @@ function hud() {
 function flash() { if (reduced) return; const h = $('flash'); h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); }
 // graphics quality: "Fancy" adds the post-processing; phones start on "Fast"
 function gfxPref() { try { const v = localStorage.getItem('bonestomp-gfx'); if (v) return v; } catch { /* no storage */ } return matchMedia('(pointer: coarse)').matches ? 'fast' : 'fancy'; }
-function setGfx(v) {
-  post.enabled = v === 'fancy';
-  renderer.setPixelRatio(Math.min(devicePixelRatio, v === 'fancy' ? 2 : 1.5));
+// v8f: automatic quality. If frames stay slow, step the resolution down, then drop the post-processing; step back up
+// when it runs smoothly again. (Off in automated test browsers, which are always slow.)
+let gfxMode = 'fancy';
+const AQ = { ema: 16.7, lvl: 0, t: 0, prs: [9, 1.5, 1.25, 1, 1, 0.85, 0.7], on: !navigator.webdriver };
+function applyQuality() {
+  const cap = Math.min(devicePixelRatio, gfxMode === 'fancy' ? 2 : 1.5);
+  renderer.setPixelRatio(Math.min(cap, AQ.prs[AQ.lvl]));
+  post.enabled = gfxMode === 'fancy' && AQ.lvl < 4;
   resize();
+}
+function autoQuality(raw) {
+  if (!AQ.on || document.hidden || raw > 0.25 || state === 'loading') return;
+  AQ.ema += (raw * 1000 - AQ.ema) * 0.04; AQ.t += raw;
+  if (AQ.t < 2.5) return;
+  if (AQ.ema > 28 && AQ.lvl < AQ.prs.length - 1) { AQ.lvl++; AQ.t = 0; applyQuality(); }
+  else if (AQ.ema < 14 && AQ.lvl > 0 && AQ.t > 10) { AQ.lvl--; AQ.t = 0; applyQuality(); }
+}
+function setGfx(v) {
+  gfxMode = v; AQ.lvl = 0; AQ.t = 0; AQ.ema = 16.7;
+  applyQuality();
   $('gfx').textContent = v === 'fancy' ? 'Graphics: fancy' : 'Graphics: fast';
   try { localStorage.setItem('bonestomp-gfx', v); } catch { /* no storage */ }
 }
@@ -1660,9 +1676,9 @@ async function start(data) {
   if (save.camp) $('start').textContent = `Carry on at wave ${save.camp.wave}`;
   state = 'title';
   const clock = new THREE.Clock();
-  renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });
+  renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); post.render(); });
   window.__game = { foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
-    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget };
+    forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality };
 }
 const hot = window.claude?.hot;
 hot?.ready ? hot.ready(start) : start(hot?.data ?? {});

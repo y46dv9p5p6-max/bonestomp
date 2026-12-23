@@ -761,7 +761,7 @@ vEm = aEm * (0.7 + 0.3 * sin(uTime * 3.1 + position.x * 5.0 + position.y * 7.0))
   };
   const GRASS = ['#6aae3d', '#78bb45', '#82c24b', '#8fcb54', '#5fa337', '#73b742'].map(h => teal(new THREE.Color(h)));   // v4: deeper, v5: a bit teal
   const ASHG = ['#3a3533', '#2e2a29', '#45403c', '#353030', '#4d4540', '#2a2524'].map(h => new THREE.Color(h));         // v8 lava: dry ashy tufts
-  const nTufts = PHONE ? 2400 : 3600;
+  const nTufts = PHONE ? 1500 : 2500;                    // v8f: fewer (perf); the border band stays dense
   const spots = [];
   for (let tries = 0; spots.length < nTufts && tries < nTufts * 6; tries++) {
     const x = rnd(-HX, HX), z = rnd(-HZ, HZ);
