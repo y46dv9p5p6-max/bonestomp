@@ -96,7 +96,7 @@ export function stats(owned) {
   const r = id => owned[id] | 0, has = id => r(id) > 0;
   return {
     gear: [...GEAR_ORDER].reverse().find(has) || 'bare',
-    energy: 28 * (has('sock') ? 1.2 : 1) + 10 * r('massage'),   // v7: start weak, upgrades matter
+    energy: 34 * (has('sock') ? 1.2 : 1) + 10 * r('massage'),   // v8c: a bit more to start with (v7: 28)
     lives: 3 + r('walls'),
     windup: 1 + 0.4 * r('thorns'),
     drain: 1 - 0.07 * r('stretch'),

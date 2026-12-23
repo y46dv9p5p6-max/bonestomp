@@ -39,6 +39,8 @@ function loadSave(data) {
   if (s && typeof s === 'object') {
     for (const k of ['coins', 'bestWave', 'kills', 'runs']) if (Number.isFinite(s[k])) save[k] = s[k];
     save.owned = normalizeOwned(s.owned);
+    // v8c: where you carry on after your foot gave out: { wave, lost } (lost = castle lives already gone)
+    if (s.camp && Number.isFinite(s.camp.wave) && s.camp.wave >= 1) save.camp = { wave: Math.floor(s.camp.wave), lost: Math.max(0, s.camp.lost | 0) };
   }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* no storage */ } }
@@ -627,7 +629,14 @@ function startRun() {
 
   $('title').hidden = true; $('tree').hidden = true;
   restT = 0; lie = 0; dayT = 0; wasNight = false;
-  startWave(1);
+  // v8c: carry on where the foot gave out, with the castle as damaged as it was (bought Stone walls still add lives)
+  const camp = save.camp;
+  if (camp) {
+    run.lives = Math.max(1, run.maxLives - camp.lost);
+    world.home?.setDamage?.(castleLevel(), false); updateCastleHud();
+  }
+  startWave(camp ? camp.wave : 1);
+  if (camp) setTimeout(() => { if (state === 'run') floater(run.lives < run.maxLives ? `Back at wave ${camp.wave} · castle ${run.lives}/${run.maxLives}` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
   if (st.interest && save.coins > 0) {
     const b = Math.min(250, Math.floor(save.coins * 0.1));
     if (b > 0) { save.coins += b; persist(); setTimeout(() => { banner('Piggy bank', `+${b} coins interest`); call('playBuy'); }, 1800); }
@@ -639,7 +648,19 @@ function exhausted() {
     banner('Second wind!'); if (sfx.playLevelUp) call('playLevelUp'); else sfx.playUpgrade();
     return;
   }
-  banner('Your foot is worn out!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss');
+  // v8c: you keep your wave, but while the foot rests the skeletons get a free bash at the castle (-1 life, it stays
+  // damaged). If that was its last life it falls and the next run starts over at wave 1. Coins are never taken.
+  const left = run.lives - 1;
+  if (left <= 0) {
+    save.camp = null; run.lives = 0;
+    world.home?.collapse?.(); call('playCastleCollapse'); addTrauma(0.8); updateCastleHud();
+    banner('Your foot gave out!', 'With nobody stomping, the skeletons wrecked your castle. Back to wave 1!', 'boss', icon('CASTLE_ICONS', 'castlehit'));
+    endRun(true);
+    return;
+  }
+  run.lives = left; save.camp = { wave: run.wave, lost: run.maxLives - left };
+  world.home?.hit?.(1.2); world.home?.setDamage?.(castleLevel(), true); call('playCastleHit', Math.min(3, 4 - left)); addTrauma(0.5); updateCastleHud();
+  banner('Your foot is worn out!', `The skeletons bashed your castle while you rested (${left} ${left === 1 ? 'life' : 'lives'} left). Upgrade, then carry on at wave ${run.wave}.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
   endRun(false);
 }
 function endRun(fell) {
@@ -657,7 +678,8 @@ function endRun(fell) {
 }
 function showTree() {
   state = 'tree';
-  $('treeTitle').textContent = run.fell ? 'Your castle fell!' : 'Your foot needs a rest';
+  $('treeTitle').textContent = run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell!' : 'Your foot needs a rest';
+  $('again').textContent = run.brk ? `Keep stomping · wave ${run.wave + 1}` : save.camp ? `Carry on at wave ${save.camp.wave}` : 'Start over at wave 1';
 
   $('sum').innerHTML = '';
   [[`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
@@ -667,6 +689,24 @@ function showTree() {
   $('tree').hidden = false;
   call('playTreeOpen');
   $('again').focus({ preventScroll: true });
+}
+// v8c: every 5 waves you made it through without the foot giving out: the skill tree opens mid-run. Power-up
+// cards stay; you come back with full energy and one castle life repaired.
+function startBreak() {
+  state = 'break'; run.brk = true; restT = 0;
+  save.camp = { wave: run.wave + 1, lost: Math.max(0, run.maxLives - run.lives) }; persist();
+  call('playLevelUp');
+  showTree(); state = 'break';
+}
+function endBreak() {
+  $('tree').hidden = true; run.brk = false;
+  st = withPerks(stats(save.owned)); foot.setGear(st.gear);
+  run.max = Math.max(run.max, st.energy); run.energy = run.max;
+  const ml = Math.max(run.maxLives, st.lives); run.lives = Math.min(ml, run.lives + 1 + (ml - run.maxLives)); run.maxLives = ml;
+  world.home?.setDamage?.(castleLevel(), false); updateCastleHud();
+  lie = 0; restT = 0; state = 'run'; run.pause = 1.2;
+  floater(`Full energy · castle ${run.lives}/${run.maxLives}`, new THREE.Vector3(0, 3.2, 0), 'gain');
+  call('startMusic');
 }
 function drawTree() {
   $('treeCoins').textContent = save.coins.toLocaleString();
@@ -996,7 +1036,8 @@ function castleFell() {
   world.home?.collapse?.();
   call('playCastleCollapse'); call('stopMusic');
   slowmo(1.6); hitstop(0.25); addTrauma(1); flash();
-  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins and try again!`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  banner('Your castle fell!', `You reached wave ${run.wave}. Spend your coins, then start over at wave 1!`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  save.camp = null;
   updateCastleHud();
   endRun(true);
 }
@@ -1306,7 +1347,7 @@ canvas.addEventListener('pointerleave', () => { pointerOn = false; });
 canvas.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') pointerOn = false; });
 canvas.addEventListener('pointercancel', () => { pointerOn = false; });
 $('start').addEventListener('click', () => { sfx.initAudio(); sfx.playClick(); startRun(); });
-$('again').addEventListener('click', () => { sfx.playClick(); startRun(); });
+$('again').addEventListener('click', () => { sfx.playClick(); if (state === 'break') endBreak(); else startRun(); });
 $('gfx').addEventListener('click', () => { sfx.playClick(); setGfx(post.enabled ? 'fast' : 'fancy'); });
 $('mapBtn').addEventListener('click', () => { sfx.playClick(); setMap(mapPref() === 'lava' ? 'meadow' : 'lava'); });
 $('mute').addEventListener('click', () => { sfx.initAudio(); sfx.setMuted(!sfx.isMuted()); $('mute').textContent = sfx.isMuted() ? 'Sound off' : 'Sound on'; });
@@ -1415,7 +1456,8 @@ function update(rdt) {
       banner(`Wave ${run.wave} cleared!`, `+${bonus} coins, +${st.waveHeal} energy`);
       sfx.playCleared();
       flyCoins(new THREE.Vector3(0, 1, 0), bonus);
-      if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300);
+      if (run.wave % 5 === 0) setTimeout(() => { if (state === 'run' && !run.cardsOpen) startBreak(); }, 1500);
+      else if (run.wave % 3 === 0) setTimeout(() => { if (state === 'run') offerCards(); }, 1300);
 
     }
     if (run.pause > 0 && !run.cardsOpen) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
@@ -1498,7 +1540,7 @@ function update(rdt) {
   const tx = state === 'title' || state === 'loading' ? titleSpot().x : aimX, tz = state === 'title' || state === 'loading' ? titleSpot().z : aimZ;
   foot.root.position.x += (tx - foot.root.position.x) * k;
   foot.root.position.z += (tz - foot.root.position.z) * k;
-  if (state === 'rest' || state === 'tree') {
+  if (state === 'rest' || state === 'tree' || state === 'break') {
     // worn out: the foot sinks down and flops onto its side
     restT += rdt;
     lie = Math.min(1, lie + rdt / 1.4);
@@ -1608,6 +1650,7 @@ async function start(data) {
   world.setGraves(3);
   label.textContent = save.runs ? `Best wave so far: ${save.bestWave}` : '';
   $('start').disabled = false;
+  if (save.camp) $('start').textContent = `Carry on at wave ${save.camp.wave}`;
   state = 'title';
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); post.render(); });

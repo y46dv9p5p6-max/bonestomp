@@ -13,10 +13,12 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 
 - Point at the skeletons. The foot stomps on its own.
 - Skeletons climb out of graves in a ring around your **castle**, hand over hand. Stomp one while it climbs to whack it back into its grave (three whacks smash it).
-- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three the run is over.
+- A skeleton that reaches the castle rears back and bashes it. Stomp it during the wind-up to stop it. Every bash costs the castle a life and it visibly breaks; after three it falls and you start over at wave 1.
 - Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
-- When the run ends (castle fallen or foot worn out), spend your coins in the **skill tree**. Most upgrades have 3 ranks; bars show your progress per upgrade and per category.
+- When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. The catch: while you rest, the skeletons bash your castle once (-1 life, and it stays damaged). If that was its last life, it falls and you start over at wave 1. Coins are never lost.
+- Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
+- Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
 - Two maps: the experimental **lava** map and the **meadow** (button in the top bar).
 
 ### The skeleton crew
