@@ -1850,6 +1850,7 @@ $('pauseOv').addEventListener('pointerdown', e => { e.preventDefault(); setPause
 // (not in automated test browsers, which lose focus all the time)
 if (!navigator.webdriver) { document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); }); addEventListener('blur', () => setPaused(true)); }
 function update(rdt) {
+  { const pb = $('pauseBtn'), show = state === 'run'; if (pb.hidden === show) pb.hidden = !show; }
   if (paused) { if (state !== 'run') setPaused(false); else return; }
   // hit-stop freezes the action for a few frames; slow motion after big hits
   let dt = rdt;
