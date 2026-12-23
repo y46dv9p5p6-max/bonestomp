@@ -111,6 +111,8 @@ function climbY(p, H0) {          // how deep the figure is at climb progress p 
   if (p < 0.8) { const q = (p - 0.42) / 0.38, v = 0.55 * ss01(q * 2) + 0.45 * ss01(q * 2 - 1); return (-H0 + 0.08) * (1 - v); }
   return 0.13 * Math.sin((p - 0.8) / 0.2 * Math.PI);
 }
+let KNOCK = 1;   // v8h: Big kick multiplier, taken from the stats on every stomp
+const GOLD_STAG = 0.42, GOLD_DASH = 1.3;   // v8h: golden skeleton: stagger time, then eased dash time
 const SKEL_HITS = 2;       // v8c: stomp 1 knocks a plain skeleton back, stomp 2 knocks it flat, stomp 3 smashes it (damage upgrades skip steps)
 const DOWN_TIME = 3.0;     // skeleton heap before it pulls itself back together
 const STUN_TIME = 2.4;     // mole knocked out of its tunnel
@@ -205,20 +207,39 @@ export function dress(type, m) {
 // child with this material; it only draws where something is in front of it (depthFunc: greater), so it moves with
 // every animation for free and costs nothing while switched off.
 const XRAY = new THREE.ShaderMaterial({
-  uniforms: { uCol: { value: new THREE.Color(0x2f9bff) }, uRim: { value: new THREE.Color(0xd8f2ff) } },
+  uniforms: { uCol: { value: new THREE.Color(0xffffff) }, uRim: { value: new THREE.Color(0xffffff) } },
   vertexShader: `varying vec3 vN; varying vec3 vV;
 void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform vec3 uCol; uniform vec3 uRim; varying vec3 vN; varying vec3 vV;
-void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); float e = smoothstep(0.45, 0.9, rim);
-  gl_FragColor = vec4(mix(uCol, uRim, e * 0.55), 0.22 + 0.7 * e); }`,
+void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); float e = smoothstep(0.55, 0.85, rim);
+  gl_FragColor = vec4(mix(uCol, uRim, e), 0.06 + 0.9 * e); }`,   // v8h: just a white outline
   transparent: true, depthWrite: false, depthTest: true, depthFunc: THREE.GreaterDepth,
 });
+// v8h: outlines (inverted hull): a slightly grown copy of every mesh, drawn from the back, in one flat colour.
+// Thin red while a skeleton winds up to bash the castle, dark blue while it is frozen solid.
+const outlineMat = (hex, w) => new THREE.ShaderMaterial({
+  uniforms: { uCol: { value: new THREE.Color(hex) }, uW: { value: w } },
+  vertexShader: `uniform float uW; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); mv.xyz += n * uW * (-mv.z) * 0.06; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 uCol; void main() { gl_FragColor = vec4(uCol, 1.0); }`,
+  side: THREE.BackSide,
+});
+const OUTLINE = { attack: outlineMat(0xff2a1a, 0.028), frozen: outlineMat(0x0b3f7a, 0.05) };
+function setOutline(e, kind) {
+  if ((e.olKind || null) === (kind || null)) return;
+  e.olKind = kind || null;
+  if (kind && !e.ol) {
+    e.ol = [];
+    const meshes = []; e.m.root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.xr && !o.userData.ol && o !== e.ice && o.geometry?.attributes?.normal && !o.material?.transparent) meshes.push(o); });
+    for (const o of meshes) { const x = new THREE.Mesh(o.geometry, OUTLINE.attack); x.userData.ol = 1; x.castShadow = x.receiveShadow = false; x.raycast = () => {}; o.add(x); e.ol.push(x); }
+  }
+  if (e.ol) for (const x of e.ol) { x.visible = !!kind; if (kind) x.material = OUTLINE[kind]; }
+}
 function setXray(e, on) {
   if (!!e.xrayOn === on) return;
   e.xrayOn = on;
   if (on && !e.xr) {
     e.xr = [];
-    const meshes = []; e.m.root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.normal && o.visible !== undefined) meshes.push(o); });
+    const meshes = []; e.m.root.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.ol && !o.userData.xr && o !== e.ice && o.geometry?.attributes?.normal) meshes.push(o); });
     for (const o of meshes) { const x = new THREE.Mesh(o.geometry, XRAY); x.userData.xr = 1; x.renderOrder = 20; x.castShadow = x.receiveShadow = false; x.raycast = () => {}; o.add(x); e.xr.push(x); }
   }
   if (e.xr) for (const x of e.xr) x.visible = on;
@@ -257,7 +278,7 @@ function lootMesh(n) {
 }
 // frozen enemies sit in a block of ice
 const ICE_GEO = new THREE.IcosahedronGeometry(1, 1);
-const ICE_MAT = new THREE.MeshPhysicalMaterial({ color: 0xbfeaff, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.55, emissive: 0x2a6a8a, emissiveIntensity: 0.25, flatShading: true, depthWrite: false });
+const ICE_MAT = new THREE.MeshPhysicalMaterial({ color: 0x8fd6ff, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.3, emissive: 0x1d6da0, emissiveIntensity: 0.35, flatShading: true, depthWrite: false });   // v8h: clearer, so the skeleton inside stays readable
 
 // v8f performance: with full detail every part casts a shadow; on reduced detail only the skull and the ribcage do
 // (each shadow-casting part is one more draw call per frame in the shadow pass)
@@ -400,7 +421,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
     const i = list.indexOf(e); if (i >= 0) list.splice(i, 1);
   }
   const at = (e, up) => new THREE.Vector3(e.x, Math.max(0, e.y) + up, e.z);
-  const alive = e => !['crossed', 'dead', 'squash', 'bossdown', 'fall', 'boom', 'gone', 'bigdown'].includes(e.mode);
+  const alive = e => !['crossed', 'dead', 'squash', 'bossdown', 'fall', 'boom', 'gone', 'bigdown', 'pancake'].includes(e.mode);
   const hittable = e => alive(e) && e.mode !== 'crossing';
 
   function freeze(e, s) {
@@ -419,6 +440,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   // Returns { hits, clinks, air, phased, armor, shattered } for the game's juice.
   function stomp(x, z, r, st, opts = {}) {
     const res = { hits: 0, clinks: 0, air: 0, phased: 0, armor: 0, shattered: 0, spiked: false };
+    KNOCK = st.knock || 1;
     for (const e of [...list]) {
       if (!hittable(e)) continue;
       const d = Math.hypot(e.x - x, e.z - z);
@@ -531,8 +553,11 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         // takes three stomps; every hit shakes coins loose and makes it run faster
         e.hp -= opts.blast || opts.crit ? 2 : 1;
         if (e.hp <= 0) { kill(e, 'smash'); return; }
-        e.panic = 1.6; e.side = Math.random() < 0.5 ? -1 : 1; e.vy = 5; e.speed *= 1.1; e.angry++;
-        fx.bones(at(e, 0.6), 3, false);
+        // v8h: no more random sideways shove and big jump: a smooth stagger back (leaning, wobbling, flashing gold),
+        // then an eased sprint straight on toward the castle
+        { const H = HOARD(); let ax = e.x - H.x, az = e.z - H.z; const al = Math.hypot(ax, az) || 1; e.gax = ax / al; e.gaz = az / al; }
+        e.gstag = GOLD_STAG; e.gdash = 0; e.vy = 2.2; e.speed *= 1.08; e.flash = 0.8; e.panic = 0;
+        fx.bones(at(e, 0.6), 2, false, true);
         say(e.x, sfx.playGoldenHit ? 'playGoldenHit' : 'playCoinPop', e.maxHp - e.hp);
         hooks.onHit(e, at(e, 1.1), 'golden');
         return;
@@ -549,14 +574,15 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       // falls through: an unarmoured knight is a skeleton
       case 'archer': case 'digger':
       case 'viking': case 'barrel': case 'ninja': case 'totem': case 'priest': case 'drummer': case 'cannon': case 'pogo':
-      case 'skeleton':
-        if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { kill(e, 'smash'); return; }
+      case 'skeleton': {
+        const fresh = e.mode !== 'down' && !e.knocks && !opts.blast;   // v8h: one stomp from full health: the juicy pancake kill
+        if (e.mode === 'down' || Math.random() < st.oneShot || (opts.crit && Math.random() < 0.5) || opts.blast) { if (fresh) pancake(e); else kill(e, 'smash'); return; }
         // v8: the first stomps send it flying back toward its grave, shedding bones; then it falls apart
         // damage (boots + Bone crusher) counts toward that: 1 = 3 stomps, 2 = flat at once (2 stomps), 3+ = one stomp
         if (e.type === 'skeleton') {
           e.knocks += dmg + (st.crush | 0);
           dropHat(e);
-          if (e.knocks > SKEL_HITS) { kill(e, 'smash'); return; }
+          if (e.knocks > SKEL_HITS) { if (fresh) pancake(e); else kill(e, 'smash'); return; }
           if (e.knocks < SKEL_HITS) {
             fling(e); e.m.setDamage?.(Math.max(0, e.knocks));
             fx.bones(at(e, 0.6), 3, false); sfx.playBoneCollapse();
@@ -570,13 +596,16 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         sfx.playBoneCollapse();
         hooks.onHit(e, at(e, 0.8), 'knock');
         return;
+      }
       case 'halfbones': {
         if (opts.blast || (opts.crit && Math.random() < 0.5)) { kill(e, 'smash'); return; }
         // snap! the legs run on and the top half drops and crawls
         const H = HOARD(), d = Math.hypot(e.x - H.x, e.z - H.z) || 1, ox = -(e.z - H.z) / d * 0.35, oz = (e.x - H.x) / d * 0.35;
-        const lg = make('hlegs', cx(e.x + ox), cz(e.z + oz), 1, 'walk'), to = make('htorso', cx(e.x - ox), cz(e.z - oz), 1, 'walk');
-        lg.vy = 4; lg.y = 0.05; lg.panic = 0.8; lg.side = 1; to.vy = 2.5; to.y = 0.05; to.side = -1;
-        for (const c of [lg, to]) c.m.root.rotation.y = e.m.root.rotation.y;
+        // v8h: the legs no longer run off on their own: they buckle and crumble into a heap of bones; only the top half crawls on
+        const to = make('htorso', cx(e.x - ox), cz(e.z - oz), 1, 'walk');
+        to.vy = 2.5; to.y = 0.05; to.side = -1; to.m.root.rotation.y = e.m.root.rotation.y;
+        const lp = new THREE.Vector3(cx(e.x + ox), 0.3, cz(e.z + oz));
+        fx.bones(lp, 9, true); fx.puff(lp, 6); fx.dirt?.(lp.x, lp.z, 6); say(e.x, 'playBoneCollapse');
         fx.bones(at(e, 0.6), 4, false); sfx.playBoneCollapse?.();
         hooks.onHit(e, at(e, 0.8), 'snap');
         remove(e);
@@ -696,12 +725,13 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   // v8b: a short stagger back toward its grave (or away from the castle): a little hop and a lean, no wild backflip,
   // so it stays right under the foot for the next stomp
   const FLING_T = 0.32;
-  function fling(e) {
+  function fling(e, knock = KNOCK) {
     let dx = e.gx - e.x, dz = e.gz - e.z, d = Math.hypot(dx, dz);
     if (d < 0.6) { const H = HOARD(); dx = e.x - H.x; dz = e.z - H.z; d = Math.hypot(dx, dz) || 1; }
-    const dist = Math.min(0.95, Math.max(0.6, d * 0.3)), T = FLING_T;
-    e.fvx = dx / d * dist / T; e.fvz = dz / d * dist / T; e.vy = 18 * T / 2; e.y = Math.max(e.y, 0.01);
-    e.mode = 'flung'; e.mt = 0; e.panic = 0;
+    // v8h: a bit farther (was 0.6-0.95) and Big kick adds 30% per rank; then one little bounce and a skid
+    const dist = Math.min(1.0, Math.max(0.7, d * 0.32)) * knock, T = FLING_T;
+    e.fvx = dx / d * dist / T; e.fvz = dz / d * dist / T; e.vy = 18 * T / 2 * Math.min(1.35, 0.85 + 0.25 * knock); e.y = Math.max(e.y, 0.01);
+    e.mode = 'flung'; e.mt = 0; e.panic = 0; e.bounced = false; e.tumble = knock >= 1.7 ? (Math.random() < 0.5 ? -1 : 1) : 0;
     e.m.root.rotation.y = Math.atan2(-dx, -dz);       // facing the foot that kicked it
   }
   function pushFromHome(e, d) {
@@ -857,7 +887,13 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
   }
 
   // the accessory flies off
-  function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.traverse(o => { if (o.userData.xr) o.visible = false; }); h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
+  function dropHat(e) { if (!e.hat) return; const h = e.hat; e.hat = null; h.traverse(o => { if (o.userData.xr || o.userData.ol) o.visible = false; }); h.updateMatrixWorld(); const p = new THREE.Vector3().setFromMatrixPosition(h.matrixWorld); h.removeFromParent(); hooks.onHatOff?.(h, p); }
+  // v8h: a one-stomp kill: a freeze-frame, the skeleton squashes flat in a tenth of a second, then bursts (see 'pancake' in update)
+  function pancake(e) {
+    dropHat(e);
+    e.mode = 'pancake'; e.mt = 0; e.y = 0; e.vy = 0; e.flash = 1; e.m.root.rotation.x = 0;
+    say(e.x, 'playCrunch'); hooks.onHit(e, at(e, 0.6), 'oneshot');
+  }
   function kill(e, how, tag) {
     e.dead = true;
     dropLoot(e); dropHat(e);
@@ -941,6 +977,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         e.frozen -= dt;
         m.setFlash?.(0.25);
         if (e.frozen <= 0) { thaw(e); fx.puff(at(e, 0.5), 4); }
+        setOutline(e, e.frozen > 0 ? 'frozen' : null);
         continue;
       }
       e.mt += dt;
@@ -1261,10 +1298,20 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
           e.z += (magnet.z - e.z) * Math.min(1, dt * 1.0) - dz / len * sp * dt;
         }
         const xl = e.loot ? W / 2 + 1 : W / 2 - 0.4;
+        if (e.gstag > 0) {          // v8h golden stagger: slides back away from the castle, easing out, still facing it
+          const k = e.gstag / GOLD_STAG; e.gstag -= dt;
+          dx = -e.gax; dz = -e.gaz; len = 1; sp = -3.2 * k * k;                 // negative speed: backwards, keeps facing forward
+          m.root.rotation.x = -0.45 * Math.sin(Math.PI * (1 - k));               // leans back, then rights itself
+          m.root.rotation.z = 0.22 * Math.sin((1 - k) * 18) * k;                 // a quick wobble that settles
+          m.setFlash?.(0.6 * k);
+          if (e.gstag <= 0) { e.gstag = 0; e.gdash = GOLD_DASH; m.root.rotation.x = 0; m.root.rotation.z = 0; }
+        } else if (e.gdash > 0) {   // ...then sprints, easing back to its normal pace
+          e.gdash -= dt; sp *= 1 + 1.1 * Math.max(0, e.gdash / GOLD_DASH);
+        }
         e.x = clamp(e.x + dx / len * sp * dt, -xl, xl);
         e.z = clamp(e.z + dz / len * sp * dt, -D2, D2);
         if (e.lootM) { e.lootM.rotation.y += dt * 5; e.lootM.position.y = (e.m.height || e.T.h || 1) + 0.28 + 0.06 * Math.sin(t * 9 + e.wob); }
-        const want = e.draw > 0 && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);
+        const want = e.draw > 0 && e.faceX !== undefined ? Math.atan2(e.faceX - e.x, e.faceZ - e.z) : Math.atan2(dx, dz);   // (golden stagger: dx,dz already point at the castle)
         let diff = want - m.root.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         m.root.rotation.y += diff * Math.min(1, dt * 6);
         if (e.type !== 'hopper' && !e.T.flies && e.type !== 'pogo' && !(e.type === 'balloon' && e.balloons > 0)) { e.vy -= 18 * dt; e.y = Math.max(0, e.y + e.vy * dt); if (e.y === 0) e.vy = 0; }
@@ -1293,6 +1340,22 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
           if (e.loot) { hooks.onEscape?.(e, at(e, 1), e.loot); say(e.x, 'playLootLost'); }
           e.mode = 'crossed'; e.mt = 0; e.vy = 3.5;
         }
+      } else if (e.mode === 'pancake') {
+        const k = Math.min(1, e.mt / 0.1), o = k * k;
+        m.root.scale.set(1 + 0.85 * o, Math.max(0.1, 1 - 0.88 * o), 1 + 0.85 * o);
+        m.setFlash?.(1 - k * 0.5);
+        if (e.mt >= 0.1) {
+          const p = at(e, 0.25);
+          fx.bones(p, 12, true);                                   // a ring of bones
+          if (fx.piece && m.joints?.head) {                        // the skull pops off and spins away
+            const sk = m.joints.head.clone(true); sk.traverse(o2 => { if (o2.userData.xr || o2.userData.ol) o2.visible = false; });
+            sk.scale.setScalar(1.1); fx.piece(sk, at(e, 0.9));
+          }
+          fx.puff(p, 3);
+          m.root.scale.set(1, 1, 1);
+          kill(e, 'smash', 'oneshot'); continue;
+        }
+        m.root.position.set(e.x, e.y, e.z); continue;
       } else if (e.mode === 'attack') {
         // v7: rears back, then bashes the castle (stomp it during the wind-up to stop it!)
         // v8h: longer wind-ups, longest for the tiny ones, so there is time to stomp them first
@@ -1320,11 +1383,18 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
       } else if (e.mode === 'flung') {
         e.x = cx(e.x + e.fvx * dt, 0.2); e.z = cz(e.z + e.fvz * dt, 0.2);
         e.vy -= 18 * dt; e.y += e.vy * dt;
-        { const k = Math.min(1, e.mt / FLING_T); m.root.rotation.x = -Math.sin(k * Math.PI) * 0.55; }   // leans back, then rights itself
+        { const k = Math.min(1, e.mt / FLING_T);
+          if (e.tumble && !e.bounced) m.root.rotation.x = -e.tumble * Math.PI * 2 * (1 - (1 - k) ** 2);   // a big kick: a full backflip
+          else m.root.rotation.x = -Math.sin(k * Math.PI) * (e.bounced ? 0.25 : 0.55); }                  // leans back, then rights itself
         m.setPanic(1); m.setWalk?.(t * 12, 0.6);
         if (e.y <= 0 && e.mt > 0.15) {
-          e.y = 0; e.vy = 0; m.root.rotation.x = 0; e.mode = 'walk'; e.mt = 0; e.slow = 0.7; e.flash = 0.3; e.panic = 0.25;
-          fx.dirt(e.x, e.z, 5); say(e.x, 'playBoneHit');
+          if (!e.bounced) {   // first landing: a little bounce and a skid, kicking up dirt
+            e.bounced = true; e.y = 0; e.vy = 2.4; e.fvx *= 0.3; e.fvz *= 0.3; e.mt = 0.0001; m.root.rotation.x = 0;
+            fx.dirt(e.x, e.z, 6); fx.puff?.(at(e, 0.1), 2); say(e.x, 'playBoneHit');
+          } else {
+            e.y = 0; e.vy = 0; m.root.rotation.x = 0; e.mode = 'walk'; e.mt = 0; e.slow = 0.7; e.flash = 0.3; e.panic = 0.25;
+            fx.dirt(e.x, e.z, 3);
+          }
         }
       } else if (e.mode === 'stun') {
         // mole knocked out on its back, then it digs back in
@@ -1381,6 +1451,7 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         if (e.y < -14) { remove(e); continue; }
       }
       m.root.position.set(e.x, e.y, e.z);
+      setOutline(e, e.frozen > 0 ? 'frozen' : e.mode === 'attack' ? 'attack' : null);   // v8h
     }
   }
 

@@ -17,7 +17,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - Fill the **Super Stomp** meter by squashing skeletons, then left-click, right-click or press Space (tap SUPER on a phone) to unleash it.
 - Every 3 waves you pick one of 3 **perk cards** for the rest of the run.
 - When your foot is worn out (energy at zero), spend your coins in the **skill tree**, then carry on at the same wave. Running out of energy never hurts the castle: only skeletons that reach it do. The castle keeps the HP it has left.
-- Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and a quarter of the castle's HP repaired.
+- Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy. The castle is never repaired: guard its HP.
 - Random events every 25 to 40 seconds: lightning storms, meteor showers, blood moon, blizzards, coin rain, gifts, shrines and more. New: **lava geysers** (lure skeletons onto the glowing rings, keep your foot off them), **Bounty** (stomp the marked skeleton in time for big coins) and **Combo challenge** (reach a target combo within 15 seconds).
 - Wave modifiers change some waves, e.g. SWARM, GIANTS, and the new SPLIT SECOND, HEATWAVE, BUDDY SYSTEM and WANTED (a bounty every few seconds).
 - **Winter storm** (the Freeze bubble and the Blizzard event): a blizzard front sweeps across the map and freezes everything it passes: snowy ground and trees, the lava sea turns to ice, the lava fall freezes, skeletons get stuck in ice blocks. A few seconds later a second storm sweeps back the other way and thaws it all.
@@ -28,7 +28,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - **X-ray outlines**: a skeleton hidden behind the castle shows through it as a blue silhouette, so you always know someone is there.
 - **Perk cards** react like real cards: they tilt toward the cursor, swing with the mouse's speed, pop and wiggle when you move onto one, and glow with an outline.
 - **Trophies** (18) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
-- Only about 1 in 10 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
+- Only about 1 in 20 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
 - **Pause** with Esc, P or the ❚❚ button; the game also pauses by itself when you switch tabs or windows.
 - Castle defences: the **Archer tower** shoots the nearest skeleton (every arrow counts as a stomp), the **Catapult** lobs a boulder into the biggest crowd every 10 seconds.
 - Most upgrades have 3 ranks; bars show your progress per upgrade and per category. **Bone crusher** makes every stomp do more damage to skeletons.
@@ -43,7 +43,7 @@ Wave 1 has only plain skeletons. After that a new kind joins every 2nd wave (wav
 | Skeleton | 1 | Three stomps: the first knocks it back and knocks off an arm (cracked, crooked skull), the second knocks it flat, the third smashes it. Stomping one while it climbs out pops it straight out of its grave (that counts as the first hit). Bone crusher upgrade: fewer stomps. Some are big elites (one extra stomp) |
 | Boneling | 2 | Tiny and comes in packs; one stomp each |
 | Barrel Roller | 4 | Rolls in fast; the first stomp smashes the barrel |
-| Half-Bones | 6 | One stomp snaps it in two: the legs run on and the top half crawls; squash both |
+| Half-Bones | 6 | One stomp snaps it in two: the legs crumble and the top half crawls on; squash it |
 | Bone Knight | 8 | The first stomp knocks off its helmet and shield |
 | Archer | 10 | Shoots arrows at your foot; keep moving |
 | Stilt Bones | 13 | Tall and fast on stilts; the first stomp knocks the stilts away and it crashes down |

@@ -134,6 +134,29 @@ const YAW = 2.45;   // toes toward the viewer and a little to the side
 const shadowBlob = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, depthWrite: false }));
 shadowBlob.rotation.x = -Math.PI / 2; shadowBlob.renderOrder = 2;
 const ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.ring, transparent: true, depthWrite: false, opacity: 0.6 }));
+const RING_MAT = new THREE.ShaderMaterial({
+  uniforms: { uK: { value: 0 }, uCol: { value: new THREE.Color(0xffffff) }, uA: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float uK; uniform vec3 uCol; uniform float uA; varying vec2 vUv;
+  void main() {
+    float d = length(vUv * 2.0 - 1.0);
+    float e = 1.0 - pow(1.0 - uK, 3.0);
+    float R = 0.1 + 0.88 * e;                         // leading edge
+    float w = mix(0.13, 0.018, pow(uK, 0.6));          // band: chunky, then a hairline
+    float aa = fwidth(d) * 1.1;
+    float band = smoothstep(R - w - aa, R - w + aa, d) * (1.0 - smoothstep(R - aa, R + aa, d));
+    float lip = smoothstep(R - aa, R, d) * (1.0 - smoothstep(R + 0.012, R + 0.012 + aa, d));   // a thin dark outline just outside
+    float hot = smoothstep(R - w * 0.5, R - w * 0.15, d);   // the white-hot front of the band
+    vec3 col = mix(uCol, vec3(1.0), hot * 0.7);
+    float fade = 1.0 - uK * uK;
+    float flash = (1.0 - smoothstep(0.0, 0.18, uK)) * (1.0 - smoothstep(0.0, R, d)) * 0.4;
+    vec3 outC = mix(col, uCol * 0.35, lip);
+    float a = max(band * (0.55 + 0.45 * hot), lip * 0.5) * fade + flash;
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(mix(outC, vec3(1.0), flash), min(1.0, a) * uA);
+  }`,
+  transparent: true, depthWrite: false,
+});
 ring.rotation.x = -Math.PI / 2; ring.renderOrder = 3;
 scene.add(shadowBlob, ring);
 
@@ -142,6 +165,7 @@ const parts = [];
 let world = null;
 const plastic = new THREE.MeshPhysicalMaterial({ color: 0xfff3dc, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.2 });
 const GEO = {
+  ringPlane: new THREE.PlaneGeometry(2, 2),
   shaft: new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), knob: new THREE.SphereGeometry(0.06, 10, 8),
   coin: new THREE.CylinderGeometry(0.2, 0.2, 0.06, 20), chip: new THREE.IcosahedronGeometry(0.07, 0), puff: new THREE.SphereGeometry(0.22, 10, 8),
   blob: new THREE.SphereGeometry(0.1, 10, 8), drop: new THREE.SphereGeometry(0.06, 8, 6),
@@ -208,11 +232,10 @@ function updateParts(dt) {
       o.material.opacity = (1 - k) * (1 - k);
       continue;
     }
-    if (p.ringK) {    // shockwave ring along the ground
+    if (p.ringK) {    // shockwave ring along the ground (the shader does the growing)
       const k = p.life / p.settle;
-      if (k >= 1) { scene.remove(o); parts.splice(i, 1); continue; }
-      o.scale.setScalar(p.base * (0.4 + 1.8 * (1 - (1 - k) ** 3)));
-      o.material.opacity = 0.75 * (1 - k);
+      if (k >= 1) { scene.remove(o); o.material.dispose(); parts.splice(i, 1); continue; }
+      o.material.uniforms.uK.value = k;
       continue;
     }
     p.v.y -= p.grav * dt;
@@ -290,11 +313,15 @@ const fx = {
     }
     fx.ring(pos.x, pos.z, 0.55 * size, 0xfff3d8);
   },
-  ring(x, z, r, color = 0xffffff) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: TEX.ring, color, transparent: true, depthWrite: false }));
-    m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.renderOrder = 3;
-    addPart(m, new THREE.Vector3(x, 0.06, z), new THREE.Vector3(), { ring: true, settle: 0.38, shadow: false });
+  // v8h: a cartoon shockwave: a thick band with a hot white leading edge that races out and thins to a hairline,
+  // over a quick flash disc; big blasts get a second, fainter wave right behind
+  ring(x, z, r, color = 0xffffff, second = r >= 1) {
+    const mt = RING_MAT.clone(); mt.uniforms.uCol.value.setHex(color);
+    const m = new THREE.Mesh(GEO.ringPlane, mt);
+    m.rotation.x = -Math.PI / 2; m.scale.setScalar(r * 2); m.renderOrder = 3;
+    addPart(m, new THREE.Vector3(x, 0.07, z), new THREE.Vector3(), { ring: true, settle: 0.42, shadow: false });
     m.rotation.set(-Math.PI / 2, 0, 0);
+    if (second) setTimeout(() => { fx.ring(x, z, r * 1.25, color, false); const q = parts[parts.length - 1]; if (q?.ringK) { q.settle = 0.5; q.obj.material.uniforms.uA.value = 0.45; } }, 70);
   },
   water(x0, x1, z) {
     for (let i = 0; i < 46; i++) addPart(new THREE.Mesh(GEO.drop, MAT.water), new THREE.Vector3(rnd(x0, x1), 0.2, z + rnd(-0.2, 0.2)),
@@ -570,7 +597,7 @@ const INTRO = {
   boneling: ['Bonelings!', 'Tiny skeletons that come in swarms. One stomp each.'],
   twin: ['Bone Buddies!', 'They come in pairs on a magic tether. Squash one and the other brings it back, so get both quickly!'],
   magma: ['Magma Bones!', 'Glowing hot? Stomping it burns your foot. Wait until it cools to dark rock, then smash it: it leaves a lava puddle that burns other skeletons!'],
-  halfbones: ['Half-Bones!', 'One stomp snaps them in two: the legs run on and the top half crawls. Squash both halves!'],
+  halfbones: ['Half-Bones!', 'One stomp snaps them in two: the legs crumble and the top half crawls on. Squash it!'],
   knight: ['Bone Knights!', 'The first stomp only knocks off the helmet and shield.'],
   hopper: ['Skull Hoppers!', 'You can\'t hit them mid-air. Stomp when they land.'],
   hound: ['Bone Hounds!', 'Fast zig-zagging skeleton dogs. Aim ahead of them!'],
@@ -638,7 +665,7 @@ const MODS = {
   frosty: { name: 'DEEP FREEZE!', desc: 'Frost Bones: freeze them all, then shatter!', min: 21 },
   towers: { name: 'BONE TOWERS!', desc: 'Stacks of skeletons', min: 16 },
   cannons: { name: 'BOMBARDMENT!', desc: 'Cannonballs everywhere: keep moving', min: 19 },
-  halves: { name: 'SPLIT SECOND!', desc: 'Half-Bones everywhere: squash both halves', min: 5 },
+  halves: { name: 'SPLIT SECOND!', desc: 'Half-Bones everywhere: squash the crawling halves', min: 5 },
   heat: { name: 'HEATWAVE!', desc: 'Magma Bones everywhere: wait for them to cool', min: 10 },
   buddies: { name: 'BUDDY SYSTEM!', desc: 'Bone Buddies everywhere: get both quickly', min: 14 },
   bounties: { name: 'WANTED!', desc: 'A bounty on a skeleton every few seconds', min: 4 },
@@ -688,7 +715,7 @@ function waveList(n, mod) {
   // v8g: the first three waves are a gentle warm-up: fewer enemies, smaller boneling packs, no grave parties
   const packSize = () => (n <= 2 ? 2 + Math.floor(Math.random() * 2) : n <= 4 ? (mod === 'swarm' ? 4 : 2) + Math.floor(Math.random() * 3) : (mod === 'swarm' ? 6 : 3) + Math.floor(Math.random() * 3) + Math.min(3, n >> 2));
   const slot = t => (t === 'boneling' ? { type: t, n: packSize() } : t);
-  const count = n === 1 ? 5 : n === 2 ? 7 : n === 3 ? 9 : n === 4 ? 11 : Math.min(36, 6 + Math.round(1.6 * n));   // v8h: a little easier
+  const count = n === 1 ? 5 : n === 2 ? 7 : n === 3 ? 9 : n === 4 ? 11 : Math.min(n > 20 ? Math.min(60, 36 + Math.round(2 * (n - 20))) : 36, 6 + Math.round(1.6 * n));   // v8h: easier early, bigger waves after 20
   const rest = [];
   // brand-new enemies get two guaranteed appearances so you can learn them
   for (const [t, u] of Object.entries(UNLOCK)) if (u === n) rest.push(slot(t), slot(t));
@@ -704,7 +731,7 @@ function waveList(n, mod) {
   const q = ['skeleton', 'skeleton', ...shuffle(rest)];
   if (mod === 'gold' || (n >= 2 && Math.random() < 0.18)) q.splice(4 + (Math.random() * 6 | 0), 0, 'golden');
   // v8 randomness: sometimes a whole grave party bursts out at once
-  if (n >= 4 && Math.random() < 0.35) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
+  if (n >= 4 && Math.random() < Math.min(0.7, 0.35 + 0.025 * Math.max(0, n - 20))) q.splice(3 + (Math.random() * Math.max(1, q.length - 4) | 0), 0, { type: 'skeleton', n: 3 + Math.floor(Math.random() * 3) + Math.min(3, n >> 3) });
   if (n % 24 === 0) q.splice(5, 0, 'titan');
   else if (n % 16 === 0) q.splice(5, 0, 'king');
   else if (n % 8 === 0) q.splice(5, 0, 'brute');
@@ -810,7 +837,7 @@ function showTree() {
   $('again').focus({ preventScroll: true });
 }
 // v8c: every 5 waves you made it through without the foot giving out: the skill tree opens mid-run. Power-up
-// cards stay; you come back with full energy and a quarter of the castle's HP repaired.
+// cards stay; you come back with full energy (the castle is NOT repaired).
 function startBreak() {
   state = 'break'; run.brk = true; restT = 0;
   save.camp = { wave: run.wave + 1, hpLost: Math.max(0, run.maxHp - run.hp) }; persist();
@@ -821,7 +848,7 @@ function endBreak() {
   $('tree').hidden = true; run.brk = false;
   st = withPerks(stats(save.owned)); foot.setGear(st.gear);
   run.max = Math.max(run.max, st.energy); run.energy = run.max;
-  const mh = Math.max(run.maxHp, st.castleHp); run.hp = Math.min(mh, run.hp + Math.round(mh * 0.25) + (mh - run.maxHp)); run.maxHp = mh;   // a quarter repaired
+  const mh = Math.max(run.maxHp, st.castleHp); run.hp = Math.min(mh, run.hp + (mh - run.maxHp)); run.maxHp = mh;   // v8h: no repair: only newly bought walls add HP
   setCastleLook(false); updateCastleHud();
   lie = 0; restT = 0; state = 'run'; run.pause = 1.2;
   floater(`Full energy · castle ${Math.ceil(run.hp)}/${run.maxHp} HP`, new THREE.Vector3(0, 3.2, 0), 'gain');
@@ -933,7 +960,6 @@ const PERKS = [
   { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
-  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +40% HP back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.hp < run.maxHp, apply: () => {}, now: () => { run.hp = Math.min(run.maxHp, run.hp + Math.round(run.maxHp * 0.4)); setCastleLook(false); updateCastleHud(); } },
   { id: 'stone', name: 'Stone walls', desc: '+35 castle HP for this run (and repairs 35).', icon: ['CASTLE_ICONS', 'walls'], rare: true, apply: () => {}, now: () => { run.maxHp += 35; run.hp += 35; setCastleLook(false); updateCastleHud(); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
@@ -1151,10 +1177,14 @@ function onHit(e, pos, kind) {
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
   else if (kind === 'fling') { pow(['WHAM!', 'CRACK!', 'BONK!', 'CLONK!'], pos, 'big'); hitstop(0.06); addTrauma(0.2); if (run.flingHints++ < 1) floater('Tough one! Keep stomping', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'oneshot') {   // v8h: a one-stomp kill: freeze-frame, flash, a white shockwave and a punchy word
+    pow(['SPLAT!', 'CRUNCH!', 'POW!', 'FLAT!'], pos, 'big'); hitstop(0.07); addTrauma(0.16); punch(0.5, pos);
+    fx.star(pos.clone().setY(0.5), 1.4); fx.ring(e.x, e.z, 1.3, 0xffffff); fx.dirt(e.x, e.z, 10);
+  }
   else if (kind === 'stilts') { pow(['TIMBER!', 'WHOOPS!'], pos, 'big'); addTrauma(0.15); hitstop(0.05); }
   else if (kind === 'trick') { pow(['POOF!', 'TRICKED!'], pos, 'big'); if (run.trickHints++ < 2) floater('Only one is real!', pos.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad'); }
   else if (kind === 'decoy') { pow(['FAKE!', 'NOPE!', 'POOF!'], pos, 'small'); }
-  else if (kind === 'snap') { if (goal?.e === e) goal.killed = true; pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Split in two! Squash both halves', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
+  else if (kind === 'snap') { if (goal?.e === e) goal.killed = true; pow(['SNAP!', 'CRACK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.snapHints++ < 1) floater('Snapped! Squash the crawling half', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); }
   else if (kind === 'popout') { pow(['POP!', 'OUTTA THERE!', 'GOTCHA!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Popped it out of its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'whack') { pow(['WHACK!', 'BACK DOWN!', 'BONK!'], pos, 'big'); hitstop(0.05); addTrauma(0.15); if (run.whackHints++ < 1) floater('Whack it back into its grave!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'gain'); }
   else if (kind === 'shell') pow(['THUNK!', 'BONK!', 'DONK!'], pos);
@@ -1175,7 +1205,7 @@ function onHit(e, pos, kind) {
   else if (kind === 'golden') {
     pow(['DING!', 'KA-CHING!', 'BLING!'], pos, 'big');
     const c = 6 + run.wave; reward(e.x, e.z, c, `+${Math.round(c * st.coinMult * coinBoost())}`);
-    fx.coins(pos, 10); fx.sparkle?.(e.x, e.z); hitstop(0.08); addTrauma(0.18);
+    fx.coins(pos, 8); fx.sparkle?.(e.x, e.z); hitstop(0.05); addTrauma(0.14);
     floater(e.hp === 1 ? 'One more stomp!' : `${e.hp} more stomps!`, pos.clone().add(new THREE.Vector3(0, 0.8, 0)), 'gain');
   }
 
@@ -1235,7 +1265,8 @@ const TINY_HIT = new Set(['boneling', 'mini', 'hlegs', 'htorso', 'bat', 'slime',
 const HIT_DMG = { decoy: 0, hound: 4, big: 16, knight: 8, viking: 8, totem: 12, rider: 9, golden: 5, magma: 8, frost: 7, bomber: 10, brute: 28, king: 34, titan: 40 };
 function castleDamage(e) {
   const base = e.type in HIT_DMG ? HIT_DMG[e.type] : TINY_HIT.has(e.type) ? 3 : e.T?.boss ? 28 : 6;
-  return Math.round(base * Math.min(1.5, 1 + 0.015 * (run.wave - 1)));
+  const w = run.wave, k = 1 + 0.015 * (Math.min(w, 20) - 1) + 0.04 * Math.max(0, w - 20);   // v8h: from wave 20 hits grow faster
+  return Math.round(base * Math.min(2.6, k));
 }
 // v8h: skeletons hidden behind the castle (as seen from the camera) get a glowing x-ray outline
 const _xc = new THREE.Vector3();
@@ -1652,7 +1683,7 @@ document.addEventListener('pointerover', e => { if (e.target.closest?.('button')
 // ---------------------------------------------------------------- stomping
 const stomp = { t: 0.5, squash: 0 };
 let restT = 0, lie = 0;
-const CRACK_CHANCE = 0.1;
+const CRACK_CHANCE = 0.05;   // v8h: 5% (was 10%)
 // v8h: stomp an empty grave three times quickly and a stone lid with chains seals it for 15 s (at most 2 at once)
 function sealStomp(x, z) {
   const graves = world.allGraves?.(graveCount(run.wave)); if (!graves) return;
@@ -1692,7 +1723,7 @@ function impact(x, z) {
   stompPowers(x, z, r); stompProps(x, z, r);
   if (res.shattered) { addTrauma(0.25); hitstop(0.08); }
   callAt(x, 'playStomp', res.hits ? 1.25 : opts.quake || opts.crit ? 1.4 : 0.75);
-  // v6b: only some stomps crack the ground (about 1 in 10; quakes always do). Each crack counts triple,
+  // v6b: only some stomps crack the ground (about 1 in 20; quakes always do). Each crack counts triple,
   // so the third crack on the same spot still bursts it open.
   // v8g: once a spot has cracked, every stomp on it widens the crack: 100%, no new chance roll
   if (opts.quake || ground.crackedAt?.(x, z) || Math.random() < CRACK_CHANCE * st.crackRate) ground.stomp(x, z, Math.min(r, 1.2) * 0.7, opts.quake ? 2 : 3);
@@ -1934,10 +1965,28 @@ function clearGeysers() { for (const q of geysers) scene.remove(q.g); geysers.le
 
 // one mini objective at a time: { kind: 'bounty'|'combo', t, T, reward, e?, target?, marker? }
 let goal = null;
-const MARK = { cone: new THREE.ConeGeometry(0.34, 0.7, 4).rotateX(Math.PI), mat: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0x8a5a00, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.25, clearcoat: 1 }) };
+const MARK = { mat: new THREE.MeshPhysicalMaterial({ color: 0xffc928, emissive: 0x8a5a00, emissiveIntensity: 0.6, metalness: 0.5, roughness: 0.25, clearcoat: 1 }) };
+// v8h: the bounty marker: a spinning gold star coin with a round red arrow pointing down at the wanted skeleton
+function bountyMarker() {
+  const g = new THREE.Group();
+  if (!MARK.coin) {
+    MARK.coin = new THREE.CylinderGeometry(0.3, 0.3, 0.08, 32).rotateX(Math.PI / 2);
+    MARK.rim = new THREE.TorusGeometry(0.3, 0.035, 10, 36);
+    const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + Math.PI / 2, r = i & 1 ? 0.075 : 0.18; i ? st.lineTo(Math.cos(a) * r, Math.sin(a) * r) : st.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
+    MARK.star = new THREE.ExtrudeGeometry(st, { depth: 0.03, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }).translate(0, 0, 0.04);
+    MARK.starMat = new THREE.MeshPhysicalMaterial({ color: 0xfff2a8, emissive: 0xffb000, emissiveIntensity: 0.5, roughness: 0.3, clearcoat: 1 });
+    MARK.arrow = new THREE.ConeGeometry(0.13, 0.22, 20).rotateX(Math.PI);
+    MARK.arrowMat = new THREE.MeshPhysicalMaterial({ color: 0xff4a3a, emissive: 0x7a1000, emissiveIntensity: 0.4, roughness: 0.3, clearcoat: 1 });
+  }
+  const coin = new THREE.Group();
+  coin.add(new THREE.Mesh(MARK.coin, MARK.mat), new THREE.Mesh(MARK.rim, MARK.mat));
+  const s1 = new THREE.Mesh(MARK.star, MARK.starMat), s2 = new THREE.Mesh(MARK.star, MARK.starMat); s2.rotation.y = Math.PI; coin.add(s1, s2);
+  const arrow = new THREE.Mesh(MARK.arrow, MARK.arrowMat); arrow.position.y = -0.48; arrow.userData.bob = 1;
+  g.add(coin, arrow); return g;
+}
 function startBounty(e, T, reward) {
   endGoal();
-  const marker = new THREE.Group(); marker.add(new THREE.Mesh(MARK.cone, MARK.mat));
+  const marker = new THREE.Group(); marker.add(bountyMarker());
   const rg = new THREE.Mesh(GEYSER.ring, GEYSER.edge); rg.scale.setScalar(0.6); rg.position.y = -2.15; marker.add(rg);
   MARK.beam ||= new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 3.2, 12, 1, true).translate(0, 1.6 - 2.1, 0), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
   marker.add(MARK.beam); marker.scale.setScalar(1.35);
@@ -1964,6 +2013,7 @@ function updateGoal(dt) {
     if (!enemies.list.includes(e)) { const p = new THREE.Vector3(e.x, 1, e.z); if (goal.killed) winGoal(p); else { endGoal(); } return; }
     goal.marker.position.set(e.x, Math.max(0, e.y) + 2.2 + 0.12 * Math.sin(now * 6), e.z); goal.marker.rotation.y += dt * 3;
     goal.marker.children[1].scale.setScalar(0.6 * (1 + 0.12 * Math.sin(now * 8)));
+    goal.marker.children[0].children[1].position.y = -0.48 - 0.07 * Math.abs(Math.sin(now * 5));   // the arrow bobs down at it
   } else if (run.combo >= goal.target && now - run.lastKill < st.comboWindow) { winGoal(foot.root.position.clone().setY(1.4)); return; }
   if (goal.t <= 0) { floater(goal.kind === 'bounty' ? 'The bounty got away…' : 'Challenge missed…', foot.root.position.clone().setY(1.8), 'bad'); endGoal(); return; }
   if (el.hidden) { el.hidden = false; const hb = document.querySelector('.hud')?.getBoundingClientRect(); el.style.top = `${Math.round((hb?.bottom || 66) + 8)}px`; }   // just under the HUD, however it wraps
@@ -2305,7 +2355,7 @@ async function start(data) {
   const clock = new THREE.Clock();
   let frameN = 0;
   renderer.setAnimationLoop(() => { const raw = clock.getDelta(); autoQuality(raw); update(Math.min(0.05, raw)); renderer.shadowMap.autoUpdate = !AQ.shadowSkip || (frameN++ & 1) === 0; post.render(); });
-  window.__game = { renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
+  window.__game = { fx, _parts: () => parts, renderer, applyQuality, foot: () => foot, offerCards, chargeSuper, activateSuper, PERKS, save, run, enemies, world, ground, events, st: () => st, drop: (k, x, z) => dropPower(k, x, z), orbs, props, impact: (x, z) => impact(x, z), gift: (x, z) => addProp('giftbox', x, z, 1, openGift), setGfx: v => setGfx(v), post: () => post, get state() { return state; }, startRun, showTree, aimAt(x, z) { aimX = x; aimZ = z; pointerOn = true; },
     forceWave(n) { enemies.clear(); run.queue = []; startWave(n); }, camera, camBase, camTarget, AQ, autoQuality, tick(n = 1, dt = 0.05) { for (let i = 0; i < n; i++) update(dt); } };
 }
 const hot = window.claude?.hot;

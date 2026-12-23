@@ -29,6 +29,12 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
       S(sk.x, sk.z); const f1 = sk.mode === 'flung'; step(20); const back = sk.mode === 'walk' && Math.hypot(sk.x - 3, sk.z + 1) > 0.4;
       S(sk.x, sk.z); const down = sk.mode === 'down' && !gone(sk); S(sk.x, sk.z);
       log.push(['skeleton: knocked back, knocked flat on the 2nd stomp, smashed on the 3rd', f1 && back && down && gone(sk)]); }
+    // v8h: Big kick: a ranked-up kick throws a skeleton farther (with a bounce) than a plain one
+    { const far = kn => { E.clear(); const sk = mk('skeleton', 3, -1); sk.elite = false; sk.knocks = 0; sk.speed = 0; const k0 = st.knock; st.knock = kn;
+        S(sk.x, sk.z); st.knock = k0; let bounced = false; for (let i = 0; i < 40; i++) { step(1, 0.025); bounced ||= sk.bounced; }
+        return [Math.hypot(sk.x - 3, sk.z + 1), bounced && sk.mode === 'walk']; };
+      const [d1, b1] = far(1), [d2, b2] = far(1.75);
+      log.push([`big kick: knocked ${d1.toFixed(2)} plain vs ${d2.toFixed(2)} with 3 ranks, bounces and walks on`, b1 && b2 && d2 > d1 * 1.4]); }
     // v8d: climbing out of the grave: a stomp pops it straight out (and counts as its first hit: arm off); 2 more finish it
     { E.clear(); const c = E.spawn('skeleton', { x: 4, z: -3 }, 1); c.elite = false; c.knocks = 0; const climbs = c.climb && c.mode === 'rise' && c.y < -1;
       c.mt = c.riseT * 0.3; S(c.x, c.z); const popped = c.mode === 'flung' && c.knocks === 1 && !gone(c);
@@ -38,7 +44,7 @@ const srv = http.createServer((q, s) => { const p = path.join(root, decodeURICom
     // v8f: the three newer kinds
     { E.clear(); const h = mk('halfbones', 3, 3); S(3, 3); const halves = E.list.filter(e => e.type === 'hlegs' || e.type === 'htorso');
       step(10); for (const x of [...halves]) S(x.x, x.z, 0.4); step(20);
-      log.push(['half-bones: snaps into legs + torso, one stomp each', gone(h) && halves.length === 2 && halves.every(gone)]); }
+      log.push(['half-bones: snaps, legs crumble, the crawling torso takes one stomp', gone(h) && halves.length === 1 && halves[0].type === 'htorso' && halves.every(gone)]); }
     { E.clear(); const g = mk('magma', 3, 3); g.heat = 0.1; const en = G.run.energy; S(3, 3); const burned = !gone(g) && G.run.energy < en;
       g.heat = 3.0; step(1); S(g.x, g.z); step(10);
       log.push(['magma: hot stomp burns the foot, cooled stomp smashes it', burned && gone(g)]); }
