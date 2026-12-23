@@ -736,7 +736,7 @@ function endRun(fell) {
   // everything calms down: the skeletons crumble to dust one by one, events and bubbles stop
   run.queue.length = 0;
   enemies.crumbleAll?.();
-  clearPowers(); clearProps(); clearShots(); clearGeysers(); events.reset();
+  clearPowers(); clearProps(); clearShots(); clearGeysers(); events.reset(); world.winter?.(false);
   save.runs++; save.bestWave = Math.max(save.bestWave, run.wave);
 
   persist();
@@ -1292,17 +1292,27 @@ function removeOrb(o, dispose = true) { if (dispose) o.b.dispose(); const i = or
 function clearPowers() { for (const o of [...orbs]) removeOrb(o); for (const o of popping) o.b.dispose(); popping.length = 0; }
 const TIMERS = ['magnetT', 'clockT', 'doubleT', 'rageT', 'luckyT', 'frostT'];
 function updatePowers(dt) {
+  winterStep();
   const fp = foot.root.position;
   for (const o of [...orbs]) {
     o.t += dt;
     o.b.update(dt, now, fp);
     if (o.b.done) removeOrb(o, false);
   }
-  for (const k of TIMERS) if (run[k] > 0) { run[k] -= dt; if (run[k] <= 0) { run[k] = 0; if (k === 'frostT') world.setMood?.('frost', 0); if (k === 'rageT') call('playRageEnd'); } }
+  for (const k of TIMERS) if (run[k] > 0) { run[k] -= dt; if (run[k] <= 0) { run[k] = 0; if (k === 'frostT') { if (world.winter) { world.winter(false); call('playWind'); } else world.setMood?.('frost', 0); } if (k === 'rageT') call('playRageEnd'); } }
   if (run.magnetT > 0 && ((now * 3) | 0) !== (((now - dt) * 3) | 0)) fx.ring(foot.root.position.x, foot.root.position.z, 2.4, 0xff5d5d);
 }
 const coinBoost = () => (run.doubleT > 0 ? 2 : 1) * (run.luckyT > 0 ? 2 : 1) * (run.blood ? 3 : 1) * (run.mod === 'gold' ? 1.5 : 1);
-function bigFreeze() { enemies.area(0, 0, 30, 'freeze', st, 5); call('playFreeze'); world.setMood?.('frost', 1); run.frostT = 5; fx.snow(4); }
+// v8g: no more instant switch: a blizzard front sweeps across the map and freezes everything it passes (see winterStep)
+function bigFreeze() {
+  call('playFreeze'); call('playWind'); run.frostT = 5; run.winterDur = 5.5; fx.snow(4);
+  if (world.winter) world.winter(true); else { enemies.area(0, 0, 30, 'freeze', st, 5); world.setMood?.('frost', 1); }
+}
+function winterStep() {
+  const W = world.winterInfo?.();
+  if (!W || !W.on || !W.moving) return;
+  for (const e of enemies.list) if (!e.frozen && W.frozenAt(e.x)) enemies.freeze(e, run.winterDur || 5);
+}
 function bombBlast(x, z) {
   fx.explosion(x, z, 3.2);
   callAt(x, 'playExplosion', 1.6);
@@ -2032,7 +2042,7 @@ async function start(data) {
       createFoot(),
       loadModels(),
     ]);
-    world = w; foot = f;
+    world = w; foot = f; world.setCam?.(camera);
   } catch (err) {
     console.error(err);
     label.textContent = 'The meadow failed to load. Reload the page to try again.';
@@ -2058,6 +2068,7 @@ async function start(data) {
     mood: (name, k) => world.setMood?.(name, k),
     blood: on => { run.blood = on; },
     snow: s => fx.snow(s),
+    winter: on => { if (world.winter) { if (on) run.winterDur = 5.5; world.winter(on); call('playWind'); return true; } return false; },
     rage: s => { run.rageT = s; },
     boneFall: (x, z) => fx.bones(new THREE.Vector3(x, 5, z), 2, false),
     gift: (x, z) => addProp('giftbox', x, z, 1, openGift),

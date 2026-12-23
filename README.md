@@ -20,6 +20,7 @@ Made with [three.js](https://threejs.org/). The toys, the foot and the world pro
 - Every 5 waves you survive, you get an **upgrade break**: the skill tree opens mid-run, then you carry on with full energy and one castle life repaired.
 - Random events every 25 to 40 seconds: lightning storms, meteor showers, blood moon, blizzards, coin rain, gifts, shrines and more. New: **lava geysers** (lure skeletons onto the glowing rings, keep your foot off them), **Bounty** (stomp the marked skeleton in time for big coins) and **Combo challenge** (reach a target combo within 15 seconds).
 - Wave modifiers change some waves, e.g. SWARM, GIANTS, and the new SPLIT SECOND, HEATWAVE, BUDDY SYSTEM and WANTED (a bounty every few seconds).
+- **Winter storm** (the Freeze bubble and the Blizzard event): a blizzard front sweeps across the map and freezes everything it passes: snowy ground and trees, the lava sea turns to ice, the lava fall freezes, skeletons get stuck in ice blocks. A few seconds later a second storm sweeps back the other way and thaws it all.
 - **Trophies** (16) are long-term goals that are never lost, not even when the castle falls; each pays a one-time coin bonus. They're shown above the skill tree, next to the **Skeleton book**, which lists every enemy you've met and how to beat it.
 - Only about 1 in 10 stomps cracks fresh ground, but once a spot has cracked, every stomp on it widens the crack until it bursts open.
 - **Pause** with Esc, P or the ❚❚ button; the game also pauses by itself when you switch tabs or windows.

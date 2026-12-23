@@ -293,14 +293,20 @@ function placed(geo, x, z, { ry = 0, s = 1, sy = 1, tilt = 0, y = 0, tint = null
 }
 
 // ---------------------------------------------------------------- v4 moods: frost on upward faces, storm desaturation
-const MOOD_U = { uFrost: { value: 0 }, uDesat: { value: 0 } };
+const MOOD_U = { uFrost: { value: 0 }, uDesat: { value: 0 },
+  // v8g: the winter storm: frost only covers the side of the map the storm front has already passed.
+  // covered where uIceDir * x < uIceS (a soft 1.6-wide edge); uIceS = 999 means everywhere. uCamW = camera.matrixWorld.
+  uIce: { value: 0 }, uIceS: { value: 999 }, uIceDir: { value: 1 }, uCamW: { value: new THREE.Matrix4() } };
+const ICE_GLSL = `uniform float uIce, uIceS, uIceDir; uniform mat4 uCamW;
+float iceMask(float wx) { return clamp((uIceS - uIceDir * wx) / 1.6 + 0.5, 0.0, 1.0); }`;
+const iceMaskJS = wx => Math.min(1, Math.max(0, (MOOD_U.uIceS.value - MOOD_U.uIceDir.value * wx) / 1.6 + 0.5));
 function moodHook(sh) {
-  sh.uniforms.uFrost = MOOD_U.uFrost; sh.uniforms.uDesat = MOOD_U.uDesat;
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFrost, uDesat;')
+  Object.assign(sh.uniforms, MOOD_U);
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFrost, uDesat;\n' + ICE_GLSL)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if (uFrost + uDesat > 0.001) {
   float upF = dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
-  float fr = uFrost * smoothstep(0.1, 0.8, upF);
+  float fr = uFrost * (0.3 + 0.7 * smoothstep(0.1, 0.8, upF)) * iceMask((uCamW * vec4(-vViewPosition, 1.0)).x);
   float lumF = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.91, 1.0) * (0.8 + 0.4 * lumF), fr * 0.8);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), uDesat);
@@ -553,10 +559,12 @@ if (uLava > 0.001) {
   float halo = (1.0 - smoothstep(0.0, w * 3.0, e)) * zone;
   float pulse = 0.78 + 0.22 * sin(uTime * 1.3 + big * 14.0 + vWxz.x * 0.7);
   diffuseColor.rgb *= 1.0 - 0.6 * halo * uLava;
-  totalEmissiveRadiance += (vec3(1.0, 0.34, 0.05) * crack * 1.7 + vec3(0.8, 0.14, 0.02) * halo * 0.12) * pulse * uLava * (0.8 + 0.5 * uNightL);
+  float iceG = 1.0 - uIce * iceMask(vWxz.x);               // v8g: frozen cracks stop glowing and turn icy blue
+  totalEmissiveRadiance += (vec3(1.0, 0.34, 0.05) * crack * 1.7 + vec3(0.8, 0.14, 0.02) * halo * 0.12) * pulse * uLava * (0.8 + 0.5 * uNightL) * iceG;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.8, 0.95), crack * uLava * (1.0 - iceG));
   // smouldering ember patches
   float pat = smoothstep(0.74, 0.86, lvn(vWxz * 0.9 + 17.0)) * smoothstep(0.9, 1.02, field);
-  totalEmissiveRadiance += vec3(0.8, 0.2, 0.03) * pat * (0.35 + 0.25 * sin(uTime * 2.1 + vWxz.y * 3.0)) * uLava;
+  totalEmissiveRadiance += vec3(0.8, 0.2, 0.03) * pat * (0.35 + 0.25 * sin(uTime * 2.1 + vWxz.y * 3.0)) * uLava * iceG;
 }`);
     moodHook(sh);
   };
@@ -663,7 +671,7 @@ if (uLava > 0.001) {
 if (uLava > 0.001) {
   float hot = 1.0 - smoothstep(${SEA.toFixed(2)}, ${(SEA + 0.75).toFixed(2)}, vWp.y);
   float vein = (1.0 - smoothstep(0.12, 0.24, cliffL)) * (1.0 - smoothstep(${(SEA + 0.2).toFixed(2)}, -0.3, vWp.y));
-  totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * (hot * hot * (1.0 + 0.3 * sin(uTime * 1.7 + vWp.x * 0.9 + vWp.z * 0.7)) + vein * 0.5) * uLava;
+  totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * (hot * hot * (1.0 + 0.3 * sin(uTime * 1.7 + vWp.x * 0.9 + vWp.z * 0.7)) + vein * 0.5) * uLava * (1.0 - uIce * iceMask(vWp.x));
 }`);
     moodHook(sh);
   };
@@ -2323,7 +2331,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     return { im, st };
   })();
   // ---- the waterfall: a ribbon arcing out of the spring and falling away into mist below the island
-  const fallU = { uTime: V.uTime, uNight: { value: 0 }, uLava: { value: 0 } };
+  const fallU = { uTime: V.uTime, uNight: { value: 0 }, uLava: { value: 0 }, uIceF: { value: 0 } };
   const fall = (() => {
     const [SX, SY, SZ] = world6.spring, SEG = 40, P = [], UV = [], I = [];
     for (let i = 0; i <= SEG; i++) {
@@ -2335,13 +2343,13 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(I);
     const m = new THREE.ShaderMaterial({ uniforms: fallU, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vUv; varying float vY; void main(){ vUv = uv; vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform float uTime, uNight, uLava; varying vec2 vUv; varying float vY;
+      fragmentShader: `uniform float uTime, uNight, uLava, uIceF; varying vec2 vUv; varying float vY;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
 void main() {
   if (uLava > 0.5 && vY < ${(SEA - 0.03).toFixed(2)}) discard;           // v8: pours into the lava sea
   float x = vUv.x, t = vUv.y;
-  float spd = 1.0 - 0.7 * uLava;                           // v8: lava flows slowly
+  float spd = (1.0 - 0.7 * uLava) * (1.0 - uIceF);          // v8: lava flows slowly; v8g: frozen solid stops it
   float streak = n(vec2(x * 9.0, t * 6.0 - uTime * 2.6 * spd)) * 0.6 + n(vec2(x * 23.0, t * 14.0 - uTime * 4.2 * spd)) * 0.4;
   float edge = smoothstep(0.0, 0.16, x) * smoothstep(1.0, 0.84, x);
   float foam = smoothstep(0.62, 0.85, streak) + smoothstep(0.1, 0.0, t) * 0.8 + (1.0 - edge) * 0.25;
@@ -2361,6 +2369,13 @@ void main() {
     lc += vec3(1.3, 0.6, 0.15) * sp * sp;
     col = mix(col, lc, uLava);
     a = mix(a, edge * 0.98 * (1.0 - smoothstep(0.92, 1.0, t)) + mist * 0.3 * smoothstep(0.0, 0.3, x) * smoothstep(1.0, 0.7, x), uLava);
+  }
+  if (uIceF > 0.001) {                                      // v8g: a frozen waterfall: pale blue ice with white icicle streaks
+    float ri = n(vec2(x * 11.0, t * 2.0)) * 0.7 + n(vec2(x * 31.0, t * 5.0)) * 0.3;
+    vec3 ic = mix(vec3(0.45, 0.72, 0.9), vec3(0.93, 0.98, 1.0), smoothstep(0.4, 0.8, ri));
+    ic = mix(ic, vec3(1.0), smoothstep(0.1, 0.0, t) * 0.8);
+    col = mix(col, ic, uIceF);
+    a = mix(a, edge * 0.95 * (1.0 - smoothstep(0.9, 1.0, t)), uIceF);
   }
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   #include <colorspace_fragment>
@@ -2636,7 +2651,7 @@ void main() {
     scene.fog.color.copy(lit.fog);
     scene.fog.density = 0.02 * lit.fogD;
     tintDome.material.color.copy(lit.tint); tintDome.visible = lit.tint.r + lit.tint.g + lit.tint.b < 2.995;
-    MOOD_U.uFrost.value = lit.frost * (1 - 0.45 * lavaK); MOOD_U.uDesat.value = lit.desat;   // v8: frost is subdued over the lava
+    MOOD_U.uFrost.value = lit.frost; MOOD_U.uIce.value = moodK.frost; MOOD_U.uDesat.value = lit.desat;   // v8g: the lava freezes too now
     V.uWind.value = lit.wind;
     precipU.uRain.value = moodK.storm; precipU.uSnow.value = moodK.frost * 0.75; precip.visible = moodK.storm + moodK.frost > 0.02;
     const g = Math.max(a, lit.glow * Math.max(moodK.bloodmoon, moodK.storm * 0.6));
@@ -2811,12 +2826,13 @@ void main() {
   // Flowing molten lava (CC0 ambientCG Lava004, two-phase flow-mapped so it streams without stretching), dark crust
   // plates (ambientCG Lava001 colour + glowing seams, packed) drifting slowly over it, a white-hot contact rim
   // along the cliffs and a smoky haze far out. "Fast" graphics: one molten sample with a plain drift.
-  const seaU = { uTime: V.uTime, uNight: { value: 0 }, uFast: { value: 0 }, tMolten: { value: TX.molten }, tCrust: { value: TX.crust } };
+  const seaU = { uTime: V.uTime, uNight: { value: 0 }, uFast: { value: 0 }, tMolten: { value: TX.molten }, tCrust: { value: TX.crust }, uIce: MOOD_U.uIce, uIceS: MOOD_U.uIceS, uIceDir: MOOD_U.uIceDir, uCamW: MOOD_U.uCamW };
   const sea = (() => {
     const g = new THREE.PlaneGeometry(300, 300, 1, 1).rotateX(-Math.PI / 2);
     const m = new THREE.ShaderMaterial({ uniforms: seaU,
       vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: `uniform float uTime, uNight, uFast; uniform sampler2D tMolten, tCrust; varying vec3 vW;
+${ICE_GLSL}
 // v8b: cartoon lava (bright toy orange in flat colour steps, swirling yellow highlight lines, chunky blobs), not photo lava
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -2856,10 +2872,23 @@ void main() {
   float foam = 1.0 - smoothstep(0.0, 0.07, abs(dI - 0.9 - wav));
   col = mix(col, cHi, 1.0 - smoothstep(0.2, 0.7, dI + wav * 0.4));
   col = mix(col, cLine, foam * 0.9);
+  // v8g: frozen: the lava sea turns into a sheet of pale blue ice with white cracks and a frosty glitter
+  float ice = uIce * iceMask(p.x);
+  if (ice > 0.001) {
+    float iv = n(p * 0.35) * 0.6 + n(p * 1.1 + 3.0) * 0.4;
+    vec3 ic = mix(vec3(0.42, 0.68, 0.86), vec3(0.8, 0.93, 1.0), smoothstep(0.35, 0.75, iv));
+    float ce = cellD(p * 0.3);
+    ic = mix(ic, vec3(0.97, 0.99, 1.0), (1.0 - smoothstep(0.0, 0.05, abs(ce - 0.42))) * 0.8);
+    ic = mix(ic, vec3(1.0), (1.0 - smoothstep(0.0, 0.6, dI)) * 0.85);                 // snow piled along the shore
+    ic += vec3(0.25) * step(0.985, h(floor(p * 9.0))) * (0.5 + 0.5 * sin(uTime * 3.0 + h(floor(p * 9.0)) * 40.0));
+    float frontGlow = 1.0 - smoothstep(0.0, 0.25, abs(iceMask(p.x) - 0.5));          // a white frosty line right at the front
+    col = mix(col, ic, ice);
+    col = mix(col, vec3(1.0), frontGlow * uIce * 0.7);
+  }
   col *= 1.0 - 0.28 * uNight;
   // far out: soft warm haze
   float dist = length(vW - cameraPosition);
-  col = mix(col, mix(vec3(0.7, 0.2, 0.06), vec3(0.3, 0.07, 0.04), uNight), smoothstep(35.0, 110.0, dist) * 0.7);
+  col = mix(col, mix(mix(vec3(0.7, 0.2, 0.06), vec3(0.75, 0.85, 0.95), ice), vec3(0.3, 0.07, 0.04), uNight), smoothstep(35.0, 110.0, dist) * 0.7);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }` });
@@ -3064,8 +3093,87 @@ void main() {
     return null;
   }
 
+  // ================================================================ v8g: the winter storm
+  // winter(true): a blizzard front sweeps across the map from one side (about 1.4 s); behind it everything is frozen:
+  // snowy ground and grass, the lava sea a sheet of ice, the lava fall frozen solid, the glowing cracks gone cold.
+  // winter(false): a second storm sweeps back the other way and thaws it all.
+  const WS = { S: -40, dir: 1, target: -40, on: false, speed: 24, front: 0 };
+  const SW = HX + 4;
+  const storm = (() => {
+    const N = PHONE ? 260 : 460, seed = new Float32Array(N * 4), pos = new Float32Array(N * 3);
+    for (let i = 0; i < N * 4; i++) seed[i] = Math.random();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
+    const u = { uTime: V.uTime, uFront: { value: 0 }, uDir: { value: 1 }, uA: { value: 0 }, uScale: ptScale };
+    const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false,
+      vertexShader: `attribute vec4 seed; uniform float uTime, uFront, uDir, uA, uScale; varying float vK, vA;
+void main() {
+  float sp = 0.7 + seed.w * 0.9;
+  float ph = fract(seed.z + uTime * sp);
+  vec3 p = vec3(uFront + uDir * (ph - 0.62) * (5.5 + seed.y * 3.0), 0.15 + seed.y * seed.y * 4.2, mix(-${(HZ + 3).toFixed(1)}, ${(HZ + 2).toFixed(1)}, seed.x));
+  p.y += sin(uTime * 3.0 + seed.x * 40.0) * 0.25;
+  vK = step(0.45, seed.w);                                  // streak or flake
+  vA = uA * sin(ph * 3.14159) * (0.55 + 0.45 * seed.y);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = (vK > 0.5 ? 0.9 + seed.y * 0.6 : 0.14 + seed.z * 0.12) * uScale / -mv.z;
+}`,
+      fragmentShader: `varying float vK, vA;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float a = vK > 0.5 ? exp(-c.y * c.y * 900.0) * (1.0 - smoothstep(0.2, 0.5, abs(c.x)))   // a thin horizontal wind streak
+                     : 1.0 - smoothstep(0.25, 0.5, length(c));                              // a snow flake
+  gl_FragColor = vec4(vec3(0.96, 0.98, 1.0), a * vA * (vK > 0.5 ? 0.75 : 0.95));
+}` });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 6; root.add(pts);
+    // a wall of big soft snow clouds riding the front
+    const clouds = [];
+    for (let i = 0; i < (PHONE ? 10 : 16); i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: gtex, color: 0xf2f7ff, transparent: true, depthWrite: false, opacity: 0 }));
+      sp.userData = { z: -HZ - 2 + (i + Math.random() * 0.8) / (PHONE ? 10 : 16) * (2 * HZ + 4), y: 0.6 + Math.random() * 2.2, s: 3 + Math.random() * 2.5, o: Math.random() * 6 };
+      sp.renderOrder = 6; sp.visible = false; root.add(sp); clouds.push(sp);
+    }
+    return { pts, u, clouds };
+  })();
+  function winter(on, dir) {
+    if (on) {
+      if (WS.on) return;
+      WS.on = true; WS.dir = dir || (Math.random() < 0.5 ? 1 : -1); WS.S = -SW; WS.target = SW;
+    } else {
+      if (!WS.on) return;
+      WS.on = false; WS.target = -SW;                        // the thaw storm comes back from the far side
+      if (WS.S >= 900) WS.S = SW;
+    }
+    MOOD_U.uIceDir.value = WS.dir;
+  }
+  function updateWinter(dt) {
+    const moving = WS.S !== WS.target;
+    if (moving) {
+      WS.S = WS.S < WS.target ? Math.min(WS.target, WS.S + WS.speed * dt) : Math.max(WS.target, WS.S - WS.speed * dt);
+      const k = clamp01((WS.S + SW) / (2 * SW));
+      moodK.frost = k;                                       // the light turns cold as the front crosses
+      MOOD_U.uIceS.value = WS.S; applyLight();
+    }
+    WS.front = WS.S * WS.dir;
+    const a = moving ? 1 : 0;
+    storm.u.uA.value += (a - storm.u.uA.value) * Math.min(1, dt * (a ? 12 : 5));
+    const vis = storm.u.uA.value > 0.01;
+    storm.pts.visible = vis; storm.u.uFront.value = WS.front; storm.u.uDir.value = WS.on ? WS.dir : -WS.dir;
+    for (const c of storm.clouds) {
+      c.visible = vis;
+      if (!vis) continue;
+      const d = c.userData;
+      c.position.set(WS.front + Math.sin(T * 2 + d.o) * 0.8, d.y + Math.sin(T * 1.3 + d.o) * 0.3, d.z);
+      c.scale.setScalar(d.s * (1 + 0.15 * Math.sin(T * 2.5 + d.o)));
+      c.material.opacity = 0.55 * storm.u.uA.value;
+    }
+    fallU.uIceF.value = MOOD_U.uIce.value * iceMaskJS(world6.spring[0]);
+  }
+  const winterInfo = () => ({ on: WS.on, moving: WS.S !== WS.target, front: WS.front, dir: WS.dir, frozenAt: x => WS.on && MOOD_U.uIce.value > 0 && iceMaskJS(x) > 0.5 });
+  function setCam(cam) { MOOD_U.uCamW.value = cam.matrixWorld; }
   function update(dt, t) {
     dt = Math.min(dt || 0, 0.1);
+    updateWinter(dt);
     T += dt;
     V.uTime.value = T;
     renderer.getDrawingBufferSize(dbs);
@@ -3127,6 +3235,7 @@ void main() {
     shakeGrave,
     impact,
     setNight,
+    winter, winterInfo, setCam,                // v8g: the winter storm (see updateWinter)
     setMood,                                   // v4: setMood('bloodmoon' | 'frost' | 'storm', k 0..1)
     mood: name => moodK[name] ?? 0,
     onField: (x, z) => inRoundRect(x, z, HX, HZ, RC),

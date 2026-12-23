@@ -91,12 +91,17 @@ export function createEvents({ world, enemies, sfx, hooks, stats, wave, graves }
       start() {
         sfx.playFreeze?.();
         hooks.banner('Blizzard!', 'Everything freezes solid. Smash the ice!', 'night', 'freeze');
-        enemies.area(0, 0, 30, 'freeze', stats(), 5);
         hooks.snow(6);
+        // v8g: a storm front sweeps in and freezes everything it passes; near the end a second one thaws it all
+        if (hooks.winter?.(true)) return { life: 7, storm: true };
+        enemies.area(0, 0, 30, 'freeze', stats(), 5);
         return { life: 6 };
       },
-      tick(a) { hooks.mood('frost', Math.min(1, a.t / 0.6, (a.life - a.t) / 1.2)); },
-      end() { hooks.mood('frost', 0); },
+      tick(a) {
+        if (!a.storm) { hooks.mood('frost', Math.min(1, a.t / 0.6, (a.life - a.t) / 1.2)); return; }
+        if (!a.thaw && a.life - a.t < 1.6) { a.thaw = true; hooks.winter(false); }
+      },
+      end(a) { if (a?.storm) { if (!a.thaw) hooks.winter(false); } else hooks.mood('frost', 0); },
     },
     rage: {
       w: () => 1.3,
