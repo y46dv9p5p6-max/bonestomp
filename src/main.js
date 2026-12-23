@@ -1478,7 +1478,25 @@ canvas.addEventListener('pointercancel', () => { pointerOn = false; });
 $('start').addEventListener('click', () => { sfx.initAudio(); sfx.playClick(); startRun(); });
 $('again').addEventListener('click', () => { sfx.playClick(); if (state === 'break') endBreak(); else startRun(); });
 $('gfx').addEventListener('click', () => { sfx.playClick(); setGfx(post.enabled ? 'fast' : 'fancy'); });
-$('mapBtn').addEventListener('click', () => { sfx.playClick(); setMap(mapPref() === 'lava' ? 'meadow' : 'lava'); });
+// v8g: a wall of puffy cartoon clouds wipes across the screen; the map swaps while everything is covered
+let wiping = false;
+function cloudWipe(mid, dark = false) {
+  if (reduced || wiping) { mid(); return; }
+  wiping = true;
+  const w = document.createElement('div'); w.className = 'wipe' + (dark ? ' dark' : '');
+  const band = document.createElement('div'); band.className = 'band'; w.append(band);
+  for (const side of [0, 1]) for (let i = 0; i < 9; i++) {
+    const c = document.createElement('i'), r = 16 + Math.random() * 16;
+    c.style.cssText = `width:${r * 2}vh;height:${r * 2}vh;top:${i * 12.5 - r + 6 - 6 + Math.random() * 4}vh;${side ? 'right' : 'left'}:${-r + Math.random() * 5}vh`;
+    band.append(c);
+  }
+  document.body.append(w);
+  call('playWind');
+  const anim = band.animate([{ transform: 'translateX(-180vw)' }, { transform: 'translateX(-25vw)', offset: 0.5 }, { transform: 'translateX(130vw)' }], { duration: 1500, easing: 'cubic-bezier(.45,.05,.55,.95)' });
+  setTimeout(() => { try { mid(); } catch (e) { console.warn(e); } }, 750);
+  anim.onfinish = () => { w.remove(); wiping = false; };
+}
+$('mapBtn').addEventListener('click', () => { sfx.playClick(); const v = mapPref() === 'lava' ? 'meadow' : 'lava'; cloudWipe(() => setMap(v), v === 'lava'); });
 $('mute').addEventListener('click', () => { sfx.initAudio(); sfx.setMuted(!sfx.isMuted()); $('mute').textContent = sfx.isMuted() ? 'Sound off' : 'Sound on'; });
 document.addEventListener('pointerover', e => { if (e.target.closest?.('button')) call('playHover'); });
 

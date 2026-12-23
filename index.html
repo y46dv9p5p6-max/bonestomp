@@ -121,6 +121,13 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 @media (max-width:600px){.energy{flex-basis:calc(100% - 92px)!important}.lives{order:5;padding:4px 8px 4px 5px;gap:4px}.lives .hico{width:22px;height:22px}.lives .segs i{width:11px;height:14px}}
 @keyframes lifeBlink{50%{filter:brightness(1.6);transform:scale(1.12)}}
 @keyframes lifeShake{20%{transform:translateX(-5px) rotate(-3deg)}40%{transform:translateX(5px) rotate(3deg)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+/* v8g: cloud wipe between maps */
+.wipe{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
+.wipe .band{position:absolute;top:-8vh;bottom:-8vh;left:0;width:150vw;background:#fffaf0;will-change:transform}
+.wipe .band i{position:absolute;border-radius:50%;background:radial-gradient(circle at 38% 32%,#fff 0 45%,#f4efe4 70%,#e8e0d0 100%)}
+.wipe .band{box-shadow:0 0 0 #0000}
+.wipe.dark .band{background:#3a2f2c}
+.wipe.dark .band i{background:radial-gradient(circle at 38% 30%,#5a4a44 0 40%,#3a2f2c 70%,#2a211e 100%);box-shadow:inset 0 -2.5vh 4vh #ff6a1a55}
 /* v8f: trophies */
 .trophies{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 10px;font-size:14px}
 .trophies b{margin-right:4px;color:#6a4208}
