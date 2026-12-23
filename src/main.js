@@ -1486,7 +1486,8 @@ function impact(x, z) {
   }
   if (res.air && !res.hits) pow(['TOO HIGH!'], new THREE.Vector3(x, 1.4, z), 'small');
   // stepping on spikes or a tombstone hurts
-  const g = world.graveAt?.(x, z, -0.12);   // only when the heel lands right on the stone
+  // v8f: but not when the stomp hit a skeleton: they climb out right in front of their stones, and popping them out is the point
+  const g = !res.hits && world.graveAt?.(x, z, -0.12);   // only when the heel lands right on the stone
   if (g) {
     if (st.armored) { pow(['CLANG!'], new THREE.Vector3(g.stone?.x ?? x, 1, g.stone?.z ?? z), 'small'); call('playStoneHit'); }
     else { run.stubs++; hurt(Math.round(8 * st.hurtMult), 'stub', x, z); }
@@ -1798,7 +1799,8 @@ function update(rdt) {
 
     }
     if (run.pause > 0 && !run.cardsOpen) { run.pause -= dt; if (run.pause <= 0) startWave(run.wave + 1); }
-    if (!run.cardsOpen) run.energy -= dt * 1.5 * st.drain * (1 + 0.06 * (run.wave - 1));
+    // v8f: the foot tires slowly in the first waves (half speed in wave 1, normal from wave 5) so a fresh run can clear them
+    if (!run.cardsOpen) run.energy -= dt * 1.5 * st.drain * (1 + 0.06 * (run.wave - 1)) * Math.min(1, 0.5 + 0.125 * (run.wave - 1));
     if (st.icepack && !run.iceUsed && run.energy < run.max * 0.25) {
       run.iceUsed = true; run.energy += 20;
       floater('Ice pack! +20 energy', new THREE.Vector3(foot.root.position.x, 2, foot.root.position.z), 'gain');
