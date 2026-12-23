@@ -108,6 +108,11 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 @keyframes pow{0%{scale:.2;opacity:0}18%{scale:1.25;opacity:1}30%{scale:1}75%{opacity:1}100%{opacity:0;scale:.9;margin-top:-30px}}
 .coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
 .coinfly svg{width:100%;height:100%}
+/* v8f: pause */
+#pauseOv{position:fixed;inset:0;display:grid;place-items:center;background:#1a0f0a66;backdrop-filter:blur(3px);z-index:30;cursor:pointer}
+#pauseOv .card{width:min(360px,90vw);text-align:center;padding:20px 24px}
+#pauseOv h2{margin:0 0 6px;font:700 40px/1 Fredoka,system-ui;color:var(--accent-d,#3c8a2e)}
+#pauseOv p{margin:0;font-weight:600}
 /* v8f: the current mini objective (bounty, combo challenge) */
 #goal{position:fixed;left:50%;top:74px;transform:translateX(-50%);background:linear-gradient(180deg,#fff6d8,#ffe7a3);color:#6a4208;border:3px solid #fff;box-shadow:0 4px 0 #c58c12,0 8px 18px #0003;padding:6px 14px;border-radius:16px;font:700 16px/1.2 Fredoka,system-ui;pointer-events:none;z-index:4;white-space:nowrap}
 #goal b{color:#c0392b}
@@ -252,6 +257,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
   <div id="super" title="Super Stomp: fills up as you squash skeletons. When it's full, your next stomp shakes the whole field."><b>SUPER</b><div class="sbar"><i id="sFill"></i></div></div>
   <button id="mapBtn" type="button">Map: lava</button>
   <button id="gfx" type="button">Graphics: fancy</button>
+  <button id="pauseBtn" type="button" aria-label="Pause" title="Pause (Esc)">❚❚</button>
   <button id="mute" type="button">Sound on</button>
 </header>
 <div id="boss" hidden><b id="bossName">Bone Brute</b><div class="bar"><i id="bossFill"></i></div></div>
@@ -260,6 +266,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
 <div id="combo" aria-hidden="true"><span id="comboN">×2</span><span id="comboT"></span><span class="t"><i></i></span></div>
 <div id="floaters"></div>
 <div id="cards" hidden><h2>Pick a perk!</h2><p>It lasts until the end of this run.</p><div id="cardRow"></div></div>
+<div id="pauseOv" hidden><div class="card"><h2>Paused</h2><p id="pauseTxt">Press Esc or click to carry on.</p></div></div>
 <div id="goal" hidden></div>
 <p id="hint" class="off">Point at the skeletons. Your foot stomps by itself. When SUPER is full, click to unleash it!</p>
 

@@ -4308,3 +4308,6 @@ export function playSizzle() {
   thump({ t, f0: 140, f1: 60, glide: 0.05, dur: 0.08, gain: 0.12, drive: 1.2 });
 }
 export function playRockCrack() { playCrunch(0.7); }
+
+// v8f: pausing the game freezes every sound (music too) until it carries on
+export function setMusicPaused(on) { if (!ctx) return; try { on ? ctx.suspend() : ctx.resume(); } catch { /* ignore */ } }

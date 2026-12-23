@@ -1772,7 +1772,23 @@ function updateDefences(dt) {
 }
 
 // ---------------------------------------------------------------- main loop
+// v8f: pause (Esc / P / the pause button; also when the tab or window loses focus during a run)
+let paused = false;
+function setPaused(on) {
+  on = !!on && state === 'run';
+  if (paused === on) return;
+  paused = on; $('pauseOv').hidden = !on;
+  $('pauseTxt').textContent = TOUCH ? 'Tap to carry on.' : 'Press Esc or click to carry on.';
+  $('pauseBtn').textContent = on ? '▶' : '❚❚';
+  sfx.setMusicPaused?.(on);
+}
+addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && state === 'run') { e.preventDefault(); setPaused(!paused); } });
+$('pauseBtn').addEventListener('click', e => { e.stopPropagation(); sfx.playClick?.(); setPaused(!paused); });
+$('pauseOv').addEventListener('pointerdown', e => { e.preventDefault(); setPaused(false); });
+// (not in automated test browsers, which lose focus all the time)
+if (!navigator.webdriver) { document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); }); addEventListener('blur', () => setPaused(true)); }
 function update(rdt) {
+  if (paused) { if (state !== 'run') setPaused(false); else return; }
   // hit-stop freezes the action for a few frames; slow motion after big hits
   let dt = rdt;
   if (freeze > 0) { freeze -= rdt; dt = 0; }
