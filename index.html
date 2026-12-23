@@ -109,6 +109,12 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 @keyframes pow{0%{scale:.2;opacity:0}18%{scale:1.25;opacity:1}30%{scale:1}75%{opacity:1}100%{opacity:0;scale:.9;margin-top:-30px}}
 .coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
 .coinfly svg{width:100%;height:100%}
+/* v8f: trophies */
+.trophies{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 10px;font-size:14px}
+.trophies b{margin-right:4px;color:#6a4208}
+.trophies .tr{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#e9e2d2;font-size:16px;filter:grayscale(1);opacity:.45;cursor:help}
+.trophies .tr.got{background:linear-gradient(180deg,#fff3c4,#ffd76a);box-shadow:0 2px 0 #c58c12;filter:none;opacity:1}
+.trico{font-size:30px;line-height:1}
 /* v8f: pause */
 #pauseOv[hidden]{display:none}
 #pauseOv{position:fixed;inset:0;display:grid;place-items:center;background:#1a0f0a66;backdrop-filter:blur(3px);z-index:30;cursor:pointer}
@@ -286,6 +292,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
   <div class="card">
     <h2 id="treeTitle">Your foot needs a rest</h2>
     <ul class="sum" id="sum"></ul>
+    <div class="trophies" id="trophies" aria-label="Trophies: kept forever, even when your castle falls"></div>
     <div class="treehead"><h3>Skill tree</h3><span class="wallet"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="treeCoins">0</span></span></div>
     <div class="bprog" id="bprog" aria-label="Progress per category"></div>
     <p class="legend">Your tree grows up from your bare foot. Buy a glowing bud to make it grow and see what comes next. Most upgrades can be bought up to 3 times: the bar under each one shows how far it is. Drag to look around.</p>

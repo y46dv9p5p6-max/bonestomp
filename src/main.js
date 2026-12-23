@@ -30,7 +30,34 @@ const callAt = (x, name, ...a) => (sfx.withPan ? sfx.withPan(clamp(x / 8, -1, 1)
 
 // ---------------------------------------------------------------- save
 const SAVE_KEY = 'bonestomp-garden';
-const DEFAULT = { coins: 0, owned: { bare: 1 }, bestWave: 0, kills: 0, runs: 0 };
+const DEFAULT = { coins: 0, owned: { bare: 1 }, bestWave: 0, kills: 0, runs: 0, trophies: {}, stat: {} };
+// v8f: trophies: long-term goals that are never lost; each pays a one-time coin bonus
+const TROPHIES = [
+  ['first', '🦴', 'First stomp', 'Squash your first skeleton', 10],
+  ['w5', '🚩', 'Wave 5', 'Reach wave 5', 25],
+  ['w10', '🏁', 'Wave 10', 'Reach wave 10', 60],
+  ['w20', '🏆', 'Wave 20', 'Reach wave 20', 150],
+  ['w30', '⭐', 'Wave 30', 'Reach wave 30', 300],
+  ['k500', '💀', 'Bone collector', 'Squash 500 skeletons in total', 80],
+  ['k2500', '⛰️', 'Bone mountain', 'Squash 2,500 skeletons in total', 250],
+  ['c10', '🔥', 'Combo ×10', 'Reach a ×10 combo', 40],
+  ['c25', '💥', 'Combo ×25', 'Reach a ×25 combo', 120],
+  ['brute', '🛡️', 'Brute force', 'Beat the Bone Brute', 80],
+  ['king', '👑', 'Regicide', 'Beat the Skeleton King', 150],
+  ['titan', '🌋', 'Cooled off', 'Beat the Magma Titan', 250],
+  ['hats', '🎩', 'Hat trick', 'Knock 25 hats off skeletons', 40],
+  ['pairs', '💜', 'Double trouble', 'Squash both Bone Buddies 5 times', 60],
+  ['bounty', '🎯', 'Wanted', 'Claim 5 bounties', 60],
+  ['lure', '⛲', 'Geyser lure', 'Catch 3 skeletons in one geyser', 50],
+].map(([id, ico, name, desc, coins]) => ({ id, ico, name, desc, coins }));
+const TROPHY_BY = Object.fromEntries(TROPHIES.map(t => [t.id, t]));
+function stat(k, n = 1) { save.stat[k] = (save.stat[k] || 0) + n; return save.stat[k]; }
+function trophy(id) {
+  const t = TROPHY_BY[id];
+  if (!t || save.trophies[id]) return;
+  save.trophies[id] = 1; save.coins += t.coins; persist();
+  setTimeout(() => { banner(`Trophy: ${t.name}!`, `${t.desc} · +${t.coins} coins`, 'gold', `<span class="trico">${t.ico}</span>`); call('playJackpot'); }, 900);
+}
 let save = structuredClone(DEFAULT);
 function loadSave(data) {
   let s = data?.save;
@@ -41,6 +68,9 @@ function loadSave(data) {
     save.owned = normalizeOwned(s.owned);
     // v8c: where you carry on after your foot gave out: { wave, lost } (lost = castle lives already gone)
     if (s.camp && Number.isFinite(s.camp.wave) && s.camp.wave >= 1) save.camp = { wave: Math.floor(s.camp.wave), lost: Math.max(0, s.camp.lost | 0) };
+    // v8f: trophies and the counters behind them survive everything, even a fallen castle
+    if (s.trophies && typeof s.trophies === 'object') for (const k in s.trophies) if (TROPHY_BY[k]) save.trophies[k] = 1;
+    if (s.stat && typeof s.stat === 'object') for (const k in s.stat) if (Number.isFinite(s.stat[k])) save.stat[k] = s.stat[k];
   }
 }
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* no storage */ } }
@@ -637,6 +667,7 @@ const graveCount = n => Math.min(world.graves.length, 3 + n);
 // v8f: modifiers without their own icon show the enemy they're about
 const MOD_ENEMY = { hounds: 'hound', mages: 'mage', volley: 'archer', kegs: 'bomber', tunnels: 'digger', balloons: 'balloon', shields: 'viking', drums: 'drummer', frosty: 'frost', towers: 'totem', cannons: 'cannon', halves: 'halfbones', heat: 'magma', buddies: 'twin', bounties: 'golden' };
 function startWave(n) {
+  for (const w of [5, 10, 20, 30]) if (n >= w) trophy('w' + w);
   const boss = n % 8 === 0;
   const pool = Object.keys(MODS).filter(k => MODS[k].min <= n);
   run.mod = !boss && n >= 2 && Math.random() < 0.55 ? pick(pool) : null;
@@ -726,6 +757,8 @@ function showTree() {
   $('treeTitle').textContent = run.brk ? `Wave ${run.wave} cleared! Upgrade time` : run.fell ? 'Your castle fell! Back to zero' : 'Your foot needs a rest';
   $('again').textContent = run.brk ? `Keep stomping · wave ${run.wave + 1}` : save.camp ? `Carry on at wave ${save.camp.wave}` : 'Start over at wave 1';
 
+  { const got = TROPHIES.filter(t => save.trophies[t.id]).length;
+    $('trophies').innerHTML = `<b>Trophies ${got}/${TROPHIES.length}</b>` + TROPHIES.map(t => `<span class="tr${save.trophies[t.id] ? ' got' : ''}" title="${t.name}: ${t.desc} (+${t.coins} coins)${save.trophies[t.id] ? ' ✓' : ''}">${t.ico}</span>`).join(''); }
   $('sum').innerHTML = '';
   [[`Wave ${run.wave}`, 'reached'], [run.kills, 'stomped'], [run.coins, 'coins earned'], [`×${run.bestCombo}`, 'best combo'], [save.bestWave, 'best wave']].forEach(([a, b]) => {
     const li = document.createElement('li'); const s = document.createElement('b'); s.textContent = a; li.append(s, ' ' + b); $('sum').append(li);
@@ -967,6 +1000,9 @@ function onKill(e, pos, how, tag) {
   if (lucky) gain *= 3;
   gain = Math.round(gain * (nightAmt > 0.5 ? st.nightMult : 1) * st.coinMult);
   save.coins += gain; run.coins += gain; run.kills++; save.kills++;
+  trophy('first'); if (save.kills >= 500) trophy('k500'); if (save.kills >= 2500) trophy('k2500');
+  if (run.combo >= 10) trophy('c10'); if (run.combo >= 25) trophy('c25');
+  if (e.T.boss) trophy({ king: 'king', titan: 'titan' }[e.type] || 'brute');
   run.energy = Math.min(run.max, run.energy + st.killHeal);
   fx.coins(pos, Math.min(e.T.boss ? 14 : 5, Math.ceil(gain / 2)));
   flyCoins(pos, gain);
@@ -1013,7 +1049,7 @@ function onHit(e, pos, kind) {
   if (kind === 'clink') { pow(['CLINK!', 'TINK!'], pos, 'small'); call('playClink'); if (run.clinkHints++ < 2) floater('Still climbing out!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   if (kind === 'spiked') return;
   if (kind === 'burn') return;
-  if (kind === 'pair') { pow(['DOUBLE TROUBLE!', 'BOTH!'], pos, 'big'); reward(pos.x, pos.z, 6, '+6 pair bonus'); return; }
+  if (kind === 'pair') { pow(['DOUBLE TROUBLE!', 'BOTH!'], pos, 'big'); reward(pos.x, pos.z, 6, '+6 pair bonus'); if (stat('pairs') >= 5) trophy('pairs'); return; }
   if (kind === 'phased') { pow(['WHOOSH!'], pos, 'small'); if (run.phaseHints++ < 2) floater('Wait until it\'s solid!', pos.clone().add(new THREE.Vector3(0, 1, 0)), 'bad'); return; }
   fx.star(pos, e.T.boss ? 1.8 : 1.1);
   if (kind === 'knock') pow(['CLACK!', 'BONK!', 'RATTLE!'], pos);
@@ -1656,6 +1692,7 @@ function updateGeysers(dt) {
       else { fx.splat(new THREE.Vector3(q.x, 0.4, q.z), 1.1, 0xff7a1a); fx.ember(new THREE.Vector3(q.x, 0.4, q.z), 14); fx.ring(q.x, q.z, GEYSER_R * 1.2, 0xffa31f); }
       world.impact?.(q.x, q.z, 1.1, 1);
       const n = enemies.stomp(q.x, q.z, GEYSER_R, st, { blast: true })?.hits | 0;
+      if (n >= 3) trophy('lure');
       if (n >= 2) pow(q.wet ? [`${n}× SPLASH!`, 'WHOOSH!'] : [`${n}× LAVA!`, 'ERUPTION!'], new THREE.Vector3(q.x, 2.2, q.z), 'big');
       const fp = foot.root.position;
       if (fp.y < 1.2 && Math.hypot(fp.x - q.x, fp.z - q.z) < GEYSER_R + 0.15 && !run.rageT) { hurt(Math.round(5 * st.hurtMult), q.wet ? 'splash' : 'boom', fp.x, fp.z); if (!q.wet) fx.ember(fp.clone(), 8); }
@@ -1710,6 +1747,7 @@ function startChallenge(target, T, reward) { endGoal(); if (st.hunter) { T += 5;
 function endGoal() { if (goal?.marker) scene.remove(goal.marker); goal = null; const g = $('goal'); if (g) g.hidden = true; }
 function winGoal(pos) {
   const g = goal; endGoal();
+  if (g.kind === 'bounty' && stat('bounties') >= 5) trophy('bounty');
   call('playJackpot'); pow(['BOUNTY!', 'NAILED IT!'].slice(g.kind === 'bounty' ? 0 : 1), pos, 'big');
   reward(pos.x, pos.z, g.reward, `+${Math.round(g.reward * st.coinMult)} ${g.kind === 'bounty' ? 'bounty' : 'challenge'}!`);
   chargeSuper(0.15);
@@ -1783,6 +1821,7 @@ function setPaused(on) {
   sfx.setMusicPaused?.(on);
 }
 addEventListener('keydown', e => { if ((e.code === 'Escape' || e.code === 'KeyP') && state === 'run') { e.preventDefault(); setPaused(!paused); } });
+$('trophies').addEventListener('pointerdown', e => { const t = e.target.closest('.tr'); const info = document.querySelector('#tree .nodeinfo'); if (t && info) info.textContent = '🏆 ' + t.title; });
 $('pauseBtn').addEventListener('click', e => { e.stopPropagation(); sfx.playClick?.(); setPaused(!paused); });
 $('pauseOv').addEventListener('pointerdown', e => { e.preventDefault(); setPaused(false); });
 // (not in automated test browsers, which lose focus all the time)
@@ -1982,7 +2021,7 @@ async function start(data) {
   foot.root.rotation.order = 'YXZ';
   foot.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
   foot.setGear(st.gear);
-  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 }), onBurn, onTwin, onTwinBack, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
+  enemies = createEnemies({ scene, world, sfx, fx, hooks: { onHatOff: (h, p) => (stat('hats') >= 25 && trophy('hats'), addPart(h, p, new THREE.Vector3(rnd(-1.5, 1.5), rnd(4, 6), rnd(-1.5, 1.5)), { settle: rnd(2.5, 4), half: 0.08, bounce: 0.3 })), onBurn, onTwin, onTwinBack, onTitanHeat, onKill, onHit, onCross, onArmor, onBoss, onReachLine, onExplode, onFall, onSteal, onMimic, onSummon, onStep, onGrab, onLootSaved, onEscape, onArrowHit, onAttack, onHomeHit, onCannon,
     footPos: () => (state === 'run' ? foot.root.position : null) },
     mods: () => ({ speed: (run.mod === 'speedy' ? 1.25 : 1) * (run.blood ? 1.2 : 1), slow: run.clockT > 0 ? 0.45 : 1, magnet: run.magnetT > 0 ? { x: foot.root.position.x, z: foot.root.position.z } : null }),
     isNight: () => nightAmt > 0.5, stats: () => st, holes: () => ground.holes, slowAt: (x, z) => ground.slowAt(x, z) });
