@@ -1775,6 +1775,12 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       parent.add(g); return g;
     };
     const bodies = [0, 1, 2, 3].map(i => build(CP['castle_' + i]));
+    // v8g: soot: every lost life makes the castle visibly darker and more scorched (bodies and roofs)
+    const SOOT = [1, 0.6, 0.36, 0.6];
+    const sootMat = (base, k) => { if (k === 1) return base; const m = base.clone(); m.color.setRGB(k * 1.04, k, k * 0.94); m.onBeforeCompile = base.onBeforeCompile; m.customProgramCacheKey = base.customProgramCacheKey; return m; };
+    const SOOTM = SOOT.map(k => new Map([[clay, sootMat(clay, k)], [glossM, sootMat(glossM, k)]]));
+    const sootify = (o, L) => o.traverse(m => { if (!m.isMesh) return; m.userData.mat0 ||= m.material; const r = SOOTM[L].get(m.userData.mat0); if (r) m.material = r; });
+    bodies.forEach((b, i) => sootify(b, i));
     const roofFL = [build(CP.roof_fl_0), build(CP.roof_fl_1)], roofFR = build(CP.roof_fr), roofK = build(CP.roof_k);
     const flags = [0, 1, 2].map(i => build(CP['flag_' + i], roofK, CP['flag_' + i].pos.clone().sub(CP.roof_k.pos)));
     const flag3 = build(CP.flag_3);
@@ -1864,10 +1870,16 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       const L = level;
       bodies.forEach((b, i) => { b.visible = i === L; b.position.set(0, 0, 0); b.scale.set(1, 1, 1); });
       restore(roofFL[0], pivot); restore(roofFL[1], pivot); restore(roofK, pivot); restore(roofFR, pivot);
-      roofFL[0].visible = L === 0; roofFL[1].visible = L === 1 || L === 2; roofK.visible = L < 3; roofFR.visible = L < 3;
-      if (L >= 2) {                                                   // a crooked keep roof, the front-right roof lies in front
-        roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.05, 0, -0.1)));
-        roofFL[1].quaternion.multiply(roofTilt.setFromEuler(e.set(0.07, 0, 0.06)));
+      roofFL[0].visible = L === 0; roofFL[1].visible = false;   // v8g: the first hit blows the front-left roof clean off roofK.visible = L < 3; roofFR.visible = L < 3;
+      for (const o of [roofK, roofFR, ...roofFL]) sootify(o, Math.min(L, 2));
+      if (L === 1) {                                                  // v8g: already crooked after the first hit
+        roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.04, 0, -0.09)));
+        roofFR.quaternion.multiply(roofTilt.setFromEuler(e.set(-0.1, 0, 0.3)));
+        roofFL[1].quaternion.multiply(roofTilt.setFromEuler(e.set(0.08, 0, 0.22)));
+      }
+      if (L >= 2) {                                                   // a badly crooked keep roof, the front-right roof lies in front
+        roofK.quaternion.multiply(roofTilt.setFromEuler(e.set(0.1, 0, -0.22)));
+        roofFL[1].quaternion.multiply(roofTilt.setFromEuler(e.set(0.14, 0, 0.18)));
         roofFR.position.copy(DOWN.pos); roofFR.quaternion.copy(DOWN.quat);
       }
       flags.forEach((f, i) => { f.visible = i === Math.min(L, 2); });
@@ -1927,6 +1939,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       }
       configure();
       if (L === 2 && fall) { roofFR.position.copy(fall.p0); roofFR.quaternion.copy(fall.q0); }   // it falls from up there
+      if (L === 1) { pivot.updateMatrixWorld(); tumble(roofFL[0], -r2(1.0, 1.4), r2(3.0, 3.6), r2(0.9, 1.3), r2(5, 8), 2.6, 0.12); dustAt(-0.62, 1.0, 0.3, 8, 0.25, 0xf0b89a); debris(-0.62, 1.0, 0.3, 6, 1, 4); }
     }
     function setDamage(L, animate = true) {
       L = Math.max(0, Math.min(3, Math.round(+L || 0)));
@@ -1944,7 +1957,7 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       configure();
       pivot.updateMatrixWorld();
       // the roofs (and the flag on the keep) tumble off outward
-      const out = [[roofK, 0, 0.4, 0], [from === 0 ? roofFL[0] : roofFL[1], -1, 0.2, 0.4]];
+      const out = [[roofK, 0, 0.4, 0]]; if (from === 0) out.push([roofFL[0], -1, 0.2, 0.4]);
       if (from < 2) out.push([roofFR, 1, 0.2, 0.4]);
       for (const [o, sx, , sz] of out) tumble(o, sx * r2(0.9, 1.4) + r2(-0.3, 0.3), r2(2.6, 3.6), 0.9 + sz + r2(0, 0.5), r2(4, 7), 1.5, 0.12);
       hit(2.2);
@@ -2034,15 +2047,23 @@ void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c); if (d > 0.5) di
       winM.emissiveIntensity = 0.7 + 1.9 * glowK;
       lightH.intensity = lit1 ? 1.8 * glowK * (0.92 + 0.08 * Math.sin(T * 2.7)) : 0;
       haloH.material.opacity = lit1 ? 0.75 * glowK : 0;
-      if (level === 2 && !col) {
+      if ((level === 1 || level === 2) && !col) {                       // v8g: grey smoke after one hit, thick black smoke and fire after two
         smokeT += dt;
         pivot.updateMatrixWorld();
-        if (Math.random() < dt * 5) {
-          const src = Math.random() < 0.6 ? at(0.62 + r2(-0.08, 0.08), 0.62, 0.32 + r2(-0.08, 0.08)) : at(-0.3 + r2(-0.08, 0.08), 0.32, 0.36);
-          dust.emit({ x: src.x, y: src.y, z: src.z, vx: r2(0.05, 0.22), vy: r2(0.45, 0.8), vz: r2(-0.08, 0.08), drag: 0.6, g: -0.18,
-            life: r2(1.8, 2.6), s0: r2(0.12, 0.18), s1: r2(0.55, 0.8), col: [0x8a8590, 0x6f6a75, 0x9c96a0][(Math.random() * 3) | 0], a: 0.5 });
+        const bad = level === 2;
+        const SRC = bad ? [[0.62, 0.62, 0.32], [-0.62, 0.95, 0.3], [0, 1.25, 0.1]] : [[-0.62, 1.0, 0.3]];
+        if (Math.random() < dt * (bad ? 16 : 6)) {
+          const [sx, sy, sz] = SRC[(Math.random() * SRC.length) | 0], src = at(sx + r2(-0.08, 0.08), sy, sz + r2(-0.08, 0.08));
+          dust.emit({ x: src.x, y: src.y, z: src.z, vx: r2(0.05, 0.25), vy: r2(0.55, 0.95), vz: r2(-0.08, 0.08), drag: 0.6, g: -0.2,
+            life: r2(2.0, 3.0), s0: r2(0.14, 0.2), s1: bad ? r2(0.8, 1.15) : r2(0.55, 0.75),
+            col: bad ? [0x3a3438, 0x4a4448, 0x2c272b][(Math.random() * 3) | 0] : [0x9c96a0, 0xaaa4ae, 0x8a8590][(Math.random() * 3) | 0], a: bad ? 0.72 : 0.5 });
         }
-        if (Math.random() < dt * 2.5) { const w = at(0.62 + r2(-0.1, 0.1), 0.6, 0.32); sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-0.2, 0.2), vy: r2(0.5, 1.1), vz: r2(-0.2, 0.2), drag: 1, life: r2(0.6, 1), s0: r2(0.08, 0.13), s1: 0.01, col: 0xff8a30 }); }
+        // flames: bright licks at the base of each smoke source
+        if (Math.random() < dt * (bad ? 22 : 5)) {
+          const [sx, sy, sz] = SRC[(Math.random() * SRC.length) | 0], w = at(sx + r2(-0.09, 0.09), sy - 0.06, sz + r2(-0.05, 0.05));
+          sparks.emit({ x: w.x, y: w.y, z: w.z, vx: r2(-0.15, 0.15), vy: r2(0.5, 1.2), vz: r2(-0.15, 0.15), drag: 1.4, life: r2(0.35, 0.7),
+            s0: bad ? r2(0.18, 0.28) : r2(0.1, 0.16), s1: 0.02, col: [0xff7a1a, 0xffb02e, 0xffe07a][(Math.random() * 3) | 0] });
+        }
       }
     }
     configure();

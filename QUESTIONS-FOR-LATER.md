@@ -31,3 +31,7 @@ These are the choices I made on my own overnight because you were asleep. Each o
 
 ## Earlier
 13. **Game name:** still "Bonestomp". Earlier ideas: Footfall Fortress, Grave Stomp, Toe-to-Bone.
+
+## Castle and energy (changed on your request)
+15. Running out of energy no longer costs anything except the rest: you carry on at the same wave. Should there be some small downside again (e.g. lose a few seconds of SUPER), or is no downside right?
+16. Barrel Rollers are slower (1.05–1.25 instead of 1.55–1.8) and smashing the barrel knocks the skeleton back; afterwards it walks at normal speed. Still too strong, or now too weak?

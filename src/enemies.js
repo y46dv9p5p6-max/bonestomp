@@ -81,7 +81,7 @@ export const TYPES = {
   balloon: { hp: 1, speed: [0.6, 0.7], coins: 6, size: 0.42, rise: 1.0, h: 2.2, cross: 1, model: 'crew', opts: { variant: 'balloon' }, bones: true },
   viking: { hp: 1, speed: [0.55, 0.65], coins: 6, size: 0.42, rise: 1.1, h: 1.6, cross: 1, model: 'crew', opts: { variant: 'viking' }, bones: true },
   priest: { hp: 1, speed: [0.45, 0.52], coins: 8, size: 0.4, rise: 1.2, h: 1.8, cross: 1, model: 'crew', opts: { variant: 'priest' }, bones: true },
-  barrel: { hp: 1, speed: [1.55, 1.8], coins: 5, size: 0.45, rise: 0.8, h: 0.9, cross: 1, model: 'crew', opts: { variant: 'barrel' }, bones: true },
+  barrel: { hp: 1, speed: [1.05, 1.25], coins: 5, size: 0.45, rise: 0.8, h: 0.9, cross: 1, model: 'crew', opts: { variant: 'barrel' }, bones: true },
   pogo: { hp: 1, speed: [0.95, 1.1], coins: 6, size: 0.38, rise: 1.0, h: 1.7, cross: 1, model: 'crew', opts: { variant: 'pogo' }, bones: true },
   ninja: { hp: 1, speed: [1.0, 1.15], coins: 7, size: 0.36, rise: 0.9, h: 1.4, cross: 1, model: 'crew', opts: { variant: 'ninja' }, bones: true },
   drummer: { hp: 1, speed: [0.48, 0.56], coins: 7, size: 0.42, rise: 1.1, h: 1.8, cross: 1, model: 'crew', opts: { variant: 'drummer' }, bones: true },
@@ -411,7 +411,8 @@ export function createEnemies({ scene, world, sfx, fx, hooks, isNight = () => fa
         break;
       case 'barrel':
         if (e.barrel && !opts.blast) {
-          e.barrel = false; e.m.setBarrel?.(false); e.slow = 1.6; e.panic = 1;
+          // v8g: weaker: smashing the barrel knocks the skeleton back and it walks on at normal skeleton speed (no more sprinting)
+          e.barrel = false; e.m.setBarrel?.(false); e.speed = rnd(0.5, 0.6); e.panic = 0; fling(e);
           hooks.onArmor?.(e, 'barrel', at(e, 0.5)); fx.puff(at(e, 0.4), 6); say(e.x, 'playBarrelBreak');
           hooks.onHit(e, at(e, 0.8), 'barrel');
           return;

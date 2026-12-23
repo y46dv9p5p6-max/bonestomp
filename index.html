@@ -110,6 +110,17 @@ transform:translateX(-50%);width:min(420px,80vw);text-align:center;pointer-event
 @keyframes pow{0%{scale:.2;opacity:0}18%{scale:1.25;opacity:1}30%{scale:1}75%{opacity:1}100%{opacity:0;scale:.9;margin-top:-30px}}
 .coinfly{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 2px #0004)}
 .coinfly svg{width:100%;height:100%}
+/* v8g: castle lives: three small bars */
+.lives{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 6px;background:var(--cream);border-radius:22px;box-shadow:0 4px 0 var(--shadow),0 8px 16px #2d462022}
+.lives .hico{width:26px;height:26px}
+.lives .segs{display:flex;gap:3px}
+.lives .segs i{width:14px;height:16px;border-radius:4px;background:linear-gradient(180deg,#ff7a5c,#e0402a);box-shadow:inset 0 -3px 0 #a8281a,0 1px 0 #fff;transition:background .3s,transform .3s}
+.lives .segs i.off{background:#d8cdb8;box-shadow:inset 0 2px 3px #0002;transform:scale(.85)}
+.lives.danger .segs i:not(.off){animation:lifeBlink .8s ease-in-out infinite}
+.lives.hit{animation:lifeShake .45s ease-out}
+@media (max-width:600px){.energy{flex-basis:calc(100% - 92px)!important}.lives{order:5;padding:4px 8px 4px 5px;gap:4px}.lives .hico{width:22px;height:22px}.lives .segs i{width:11px;height:14px}}
+@keyframes lifeBlink{50%{filter:brightness(1.6);transform:scale(1.12)}}
+@keyframes lifeShake{20%{transform:translateX(-5px) rotate(-3deg)}40%{transform:translateX(5px) rotate(3deg)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
 /* v8f: trophies */
 .trophies{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 10px;font-size:14px}
 .trophies b{margin-right:4px;color:#6a4208}
@@ -283,6 +294,7 @@ img.i3d{width:100%;height:100%;display:block;object-fit:contain;pointer-events:n
   <span class="pill" id="pCoins" title="Coins"><svg viewBox="0 0 20 20"><use href="#i-coin"/></svg><span id="nCoins">0</span></span>
   <span class="pill" id="wave"><i class="hico" id="wIco"></i><span id="waveT">Wave –</span></span>
   <div class="energy" title="Foot energy: drains over time, with every stomp, when an enemy crosses the line, and when you stub your toe"><i class="hico" id="eIco"></i><span>Energy</span><div class="bar" id="eBar"><i id="eFill"></i></div></div>
+  <div class="lives" id="castle" title="Castle lives: a skeleton that reaches the castle takes one. Lose them all and the castle falls." aria-label="Castle lives"><i class="hico" id="cIco"></i><span class="segs" id="cSegs"></span></div>
   <div id="super" title="Super Stomp: fills up as you squash skeletons. When it's full, your next stomp shakes the whole field."><b>SUPER</b><div class="sbar"><i id="sFill"></i></div></div>
   <button id="mapBtn" type="button">Map: lava</button>
   <button id="gfx" type="button">Graphics: fancy</button>

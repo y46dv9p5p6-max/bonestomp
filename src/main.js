@@ -710,6 +710,7 @@ function startRun() {
     run.lives = Math.max(1, run.maxLives - camp.lost);
     world.home?.setDamage?.(castleLevel(), false); updateCastleHud();
   }
+  updateCastleHud();
   startWave(camp ? camp.wave : 1);
   if (camp) setTimeout(() => { if (state === 'run') floater(run.lives < run.maxLives ? `Back at wave ${camp.wave} · castle ${run.lives}/${run.maxLives}` : `Back at wave ${camp.wave}`, new THREE.Vector3(0, 3.2, 0), 'gain'); }, 900);
   if (st.interest && save.coins > 0) {
@@ -723,21 +724,10 @@ function exhausted() {
     banner('Second wind!'); if (sfx.playLevelUp) call('playLevelUp'); else sfx.playUpgrade();
     return;
   }
-  // v8c: you keep your wave, but while the foot rests the skeletons get a free bash at the castle (-1 life, it stays
-  // damaged). If that was its last life it falls and the next run starts over at wave 1. Coins are never taken.
-  // v8e: only skeletons can knock the castle down to zero (that wipes everything). Running out of energy can only take it
-  // down to its last life; once it is on its last life, you are set back 2 waves instead.
-  if (run.lives <= 1) {
-    const back = Math.max(1, run.wave - 2);
-    save.camp = { wave: back, lost: run.maxLives - run.lives };
-    banner('Your foot is worn out!', back < run.wave ? `Your castle is on its last life, so the skeletons push you back to wave ${back}. Upgrade, then carry on.` : 'Your castle is on its last life! Upgrade, then carry on.', 'boss', icon('CASTLE_ICONS', 'castlehit'));
-    endRun(false);
-    return;
-  }
-  const left = run.lives - 1;
-  run.lives = left; save.camp = { wave: run.wave, lost: run.maxLives - left };
-  world.home?.hit?.(1.2); world.home?.setDamage?.(castleLevel(), true); call('playCastleHit', Math.min(3, 4 - left)); addTrauma(0.5); updateCastleHud();
-  banner('Your foot is worn out!', `The skeletons bashed your castle while you rested (${left} ${left === 1 ? 'life' : 'lives'} left). Upgrade, then carry on at wave ${run.wave}.`, 'boss', icon('CASTLE_ICONS', 'castlehit'));
+  // v8g: running out of energy never hurts the castle: only skeletons that reach it do. Your foot rests, you upgrade,
+  // and you carry on at the same wave with the castle exactly as damaged as it was.
+  save.camp = { wave: run.wave, lost: run.maxLives - run.lives };
+  banner('Your foot is worn out!', `Time for a rest. Upgrade, then carry on at wave ${run.wave}.`, 'boss');
   endRun(false);
 }
 function endRun(fell) {
@@ -893,7 +883,7 @@ const PERKS = [
   { id: 'calm', name: 'Calm feet', desc: 'The foot gets tired 15% slower.', icon: 'stretch', apply: s => { s.drain *= 0.85; } },
   { id: 'crit', name: 'Lucky heel', desc: '+8% chance for a MEGA stomp.', icon: 'crit', apply: s => { s.crit += 0.08; } },
   { id: 'heal', name: 'Bone broth', desc: 'Every squashed skeleton gives back a bit of energy.', icon: 'broth', apply: s => { s.killHeal += 0.5; } },
-  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); } },
+  { id: 'patch', name: 'Patch up', desc: 'Repair your castle: +1 life back.', icon: ['CASTLE_ICONS', 'castle'], need: () => run.lives < run.maxLives, apply: () => {}, now: () => { run.lives++; world.home?.setDamage?.(castleLevel(), true); world.home?.hit?.(0.3); updateCastleHud(); } },
   { id: 'stone', name: 'Stone walls', desc: '+1 castle life for this run.', icon: ['CASTLE_ICONS', 'walls'], rare: true, apply: () => {}, now: () => { run.maxLives++; run.lives++; world.home?.setDamage?.(castleLevel(), true); } },
   { id: 'shock', name: 'Aftershock', desc: 'Hitting 3 at once sends out a second shockwave.', icon: 'aftershock', rare: true, apply: s => { s.aftershock = true; } },
   { id: 'quake', name: 'Earthquake', desc: 'Every 8th stomp is a giant quake.', icon: 'tremor', rare: true, apply: s => { s.quake = true; } },
@@ -1146,8 +1136,8 @@ function onHomeHit(e, dmg = 1) {
   world.home?.hit?.(1.2); world.home?.setDamage?.(lvl, true);
   pow(['CRUNCH!', 'KRAK!', 'OUCH!'], top, 'big hurt');
   floater(run.lives === 1 ? 'LAST LIFE! Protect the castle!' : `Castle hit! ${run.lives} lives left`, top.clone().add(new THREE.Vector3(0, 0.6, 0)), 'bad');
-  if (run.lives === 1) { call('playCastleWarning'); $('castle')?.classList.add('danger'); }
-  updateCastleHud();
+  if (run.lives === 1) call('playCastleWarning');
+  updateCastleHud(true);
 }
 // v8d: the castle fell: the run is over for good. Coins and the whole skill tree are gone, back to wave 1
 function wipeOut() {
@@ -1162,10 +1152,14 @@ function castleFell() {
   updateCastleHud();
   endRun(true);
 }
-function updateCastleHud() {
+function updateCastleHud(hit = false) {
   const el = $('castle'); if (!el) return;
-  el.querySelectorAll('i.l').forEach((n, i) => n.classList.toggle('off', i >= run.lives));
-  el.classList.toggle('danger', run.lives === 1);
+  const segs = $('cSegs'), n = Math.max(1, run.maxLives || 3);
+  if (segs.children.length !== n) segs.innerHTML = '<i></i>'.repeat(n);
+  [...segs.children].forEach((c, i) => c.classList.toggle('off', i >= run.lives));
+  el.classList.toggle('danger', run.lives === 1 && state === 'run');
+  el.title = `Castle: ${run.lives} of ${n} lives left. A skeleton that reaches the castle takes one.`;
+  if (hit) { el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit'); }
 }
 // a cannonball landed
 function onCannon(x, z, hitFoot) {
@@ -2080,6 +2074,7 @@ async function start(data) {
   // icons in the HUD pills
   { const c3 = IC.coin3d?.(); const sym = document.getElementById('i-coin'); if (c3 && sym) sym.innerHTML = `<image href="${c3}" x="-2" y="-2" width="24" height="24"/>`; }   // v8: the rendered coin everywhere
   if (HUD_ICONS.energy) $('eIco').innerHTML = HUD_ICONS.energy;
+  $('cIco').innerHTML = icon('CASTLE_ICONS', 'castle') || '';
   if (HUD_ICONS.wave) $('wIco').innerHTML = HUD_ICONS.wave;
   captureLight();
   applyLight(0);
